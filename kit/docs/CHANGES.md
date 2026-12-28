@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 28 December 2026: keys that do another thing in a car, or in a film
+Written by an AI (Claude).
+- **`input::own_keys_at(where, presses)`**: a game with keys of its own (`own_keys`) can say for a place which button each of its keys presses there. On foot W is the left stick, in a car the gas button; Space is cover, the handbrake, or "skip". Only keys: a controller's buttons stay as they are. The key names that the game's hints show follow (`prompt_key`).
+- **`IN_FILM`**, a new answer of `game.where`: a film or scene that nobody steers. Until now such a moment could only be called a menu, and there the game's own keys are off: Esc was "back" and not the film's "pause", and what skips it lay on another key than anybody would try.
+- What a player holds through a film (W, the aim button) goes on after it, because it is no menu.
+- Nothing changes for a game that does not call it. Test `own` of `tests/input`, with 7 planted mistakes, all noticed.
+
 ## 28 December 2026: saved games in Windows' "Saved Games", and a folder "updates or DLC"
 Written by an AI (Claude). Asked for by the owner of this copy, for every port. A port gets both after `build_runtime.py` and `make_exe.py` (or a new release).
 - **Saved games and trophies lie in `Saved Games\PROGRAM`** (`program` of `game.txt`), `savedata` and `trophy` in it. Windows is asked where "Saved Games" is (`saves_of`, `launcher/src/where.h`): it is another folder for each user, may have been moved, and is made if it is missing. PROGRAM.exe and the packed program name the folder in `TMX_SAVES`. Settings, caches and what the game installs stay in `user`.

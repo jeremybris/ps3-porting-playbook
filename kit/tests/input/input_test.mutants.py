@@ -148,4 +148,11 @@
     ('input_devices.cpp', 'return nobody_plays() && !is_pretended(id);', 'return (void)id, false;', 'hidden'), ('input_devices.cpp', 'return nobody_plays() && !is_pretended(id);', 'return (void)id, nobody_plays();', 'hidden'), ('input_devices.cpp', 'return nobody_plays() && !is_pretended(id);', 'return !is_pretended(id);', 'hidden'),
     ('input_devices.cpp', '{ if (!somebody_elses(e.gdevice.which)) arrive(e.gdevice.which); }', 'arrive(e.gdevice.which);', 'hidden'), ('input_devices.cpp', ' && !somebody_elses(e.jdevice.which)) unknown', ') unknown', 'hidden'), ('input_devices.cpp', '!somebody_elses(ids[i]) && ', '', 'hidden'),
     ('input_devices.cpp', '&& !GetEnvironmentVariableA("TMX_REAL_CONTROLLERS", nullptr, 0)', '', 'hidden'), ('input_devices.cpp', 'SDL_SetHintWithPriority(h, "0", SDL_HINT_OVERRIDE); shut', '(void)h; shut', 'hidden'), ('input_devices.cpp', 'SDL_HINT_JOYSTICK_HIDAPI_PS3_SIXAXIS_DRIVER, SDL_HINT_XINPUT', 'SDL_HINT_XINPUT', 'hidden'), ('input_devices.cpp', 'for (auto h : kReal) SDL_ResetHint(h);', '', 'hidden'),
+    ('input.cpp', 'if (at && x < INPUTS) {', 'if (false) {', 'own'),
+    ('input.cpp', 'at = w < WHERES ? own_at[w] : nullptr;\n', 'at = own_at[IN_CAR];\n', 'own'),
+    ('input.cpp', 'press(x, value(tx, Source{ pad, false }, open, w)); continue; }', 'press(at[x], value(tx, Source{ pad, false }, open, w)); continue; }', 'own'),
+    ('input.cpp', 'press(x, value(tx, Source{ pad, false }, open, w)); continue; }', 'press(x, value(tx, src, open, w)); continue; }', 'own'),
+    ('input.cpp', 'if (at[t] == i) if (int c = first(t)) return c; return 0; }', 'if (at[t] == i) if (int c = first(t)) return c; }', 'own'),
+    ('input.cpp', '&& !(own_drives && w == IN_CAR && (i == LX_MINUS || i == LX_PLUS))', '', 'own'),
+    ('input_options.cpp', 'for (auto& x : own_at) x = nullptr; for', 'for', 'own'),
 ]
