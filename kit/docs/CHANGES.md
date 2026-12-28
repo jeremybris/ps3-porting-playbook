@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 27 December 2026: a number cut to 32 bits keeps its sign
+Every older game: **compile the PPU code again** (`ppu.h`). Nothing has to be translated again.
+- **`fctiw`, `fctiwz` extend the sign** through the upper half of the register (`to_s32`). The architecture leaves that half open, and it held FFF80000. But programs hand the result as it is, often within the next few instructions, to `fcfid`, which reads all 64 bits, and got a number near -2^51 instead of 3.
+- **`vlogefp` of a denormal** is minus infinity, as for 0: the vector unit reads a denormal as 0, and `log2f` did not.
+- **The model of the instructions (`tests/ppu/model.py`) was wrong at one edge**: 2^-126 - 2^-150 has 24 bits, stays below the smallest normal number and is zero here, on purpose (head of `ppu.h`). The model rounded it up to 2^-126, so `run.py` failed now and then, by the luck of its random numbers. The runtime did not change there.
+- **`run.py` knows more instructions**: `lhbrx`, `ldbrx`, `lvehx`, `stvebx`, `stvehx`, `stvlx`, `stvrx`, `dcbf`, `dcbst`, `mtcrf`, `vpkuhus`, `vpkuwus`, `vpkshus`, `vpkswss`, `vupkhsb`, `vupklsb`, `vupkhsh`, `vupklsh`, `vmulesh`, `vmulosh`, `vmulouh`, `vmsumuhm`, `vmsumshm`, `vsl`, `vcmpbfp`, `vlogefp`. A program with a `blrl` or a word of 0 in its census stopped the test before it began.
+- Words of all of these are made by the test itself, and a few cases have their results written down by hand (`fixed`): they run with every game, and with `run.py --strings` without one. 14 more planted mistakes in `mutate.py`.
+
 ## 27 December 2026: a reserved line is read as of one moment
 - **A line that an SPU reserves is read as of one moment** (`getllar`, `read_line` in `spu_threads.cpp`): it could come half old and half new when a plain store of the PPU fell between, since such stores do not change the line's version. A program that finds the new count beside the old address in it goes wrong. Test `spuwhole`.
 
