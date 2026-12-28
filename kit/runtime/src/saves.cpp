@@ -114,7 +114,7 @@ static const char* const kKinds[] = { nullptr, nullptr, "ICON0.PNG", "ICON1.PAM"
 static u32 disk_kb() { ULARGE_INTEGER n{}; std::wstring w = folder(""); make_folders(w); if (!GetDiskFreeSpaceExW(w.c_str(), &n, nullptr, nullptr)) { log("the free space on the disk is not known (Windows error %lu)", GetLastError()); n.QuadPart = ~0ull; } return (u32)std::min<u64>(n.QuadPart >> 10, 100u << 20); }   // at most 100 GB, a size the console could have
 static u32 kb(size_t n) { return (u32)((n + 1023) >> 10); }
 static void put_text(u32 at, const std::string& s, u32 room) { memset(g + at, 0, room); memcpy(g + at, s.data(), std::min<size_t>(s.size(), room - 1)); }
-struct Request { const char* what; bool save, automatic; std::string dir; u32 list = 0, errors = 0, buffer = 0, fixed = 0, stat = 0, file = 0, user = 0; bool away = false, named = false; };      // away: `fixed` says what stands in a list, and the player picks from it what is deleted. named: `fixed` names the one that is deleted
+struct Request { const char* what; bool save, automatic; std::string dir; u32 list = 0, errors = 0, buffer = 0, fixed = 0, stat = 0, file = 0, user = 0; bool away = false, named = false, player = false; };      // away: `fixed` says what stands in a list, and the player picks from it what is deleted. named: `fixed` names the one that is deleted. player: as away, but for what is loaded
 struct Paper { u32 at; explicit Paper(u32 size) : at(library_memory.take(size, 16)) { if (!at) stop("no memory for the structures of a saved game"); } ~Paper() { library_memory.give(at); } Paper(const Paper&) = delete; };
 static const u32 SYSTEM_KB = 35;                                      // what the console's own files of a saved game take
 
@@ -124,17 +124,17 @@ static u64 show_error(const Request& q, u32 result_at, u64 error) {
     if (r == NOSPACE) t += " There is not enough free space on the disk" + (need ? ": " + std::to_string(need < 0 ? -(s64)need : (s64)need) + " KB more are needed." : "."); if (r == BROKEN) t += " The data is damaged."; if (r == NODATA) t = "There is no saved game."; if (r == INVALID && own) t = string_at(own, 256);
     if (q.errors == 2 && t == last) return error; last = t; Dialog d; d.text = t; d.buttons = Buttons::OK; d.error = true; dialog_ask(d); return error;
 }
-// What the player deletes. The console shows a list; here one question per saved game, beginning with the one that the game wants marked, and the cursor stands on no. set: { mark: 0 the named one, 1 first, 2 last, 3 newest, 4 oldest,
+// What the player deletes or loads. The console shows a list; here one question per saved game, beginning with the one that the game wants marked, and to delete the cursor stands on no. set: { mark: 0 the named one, 1 first, 2 last, 3 newest, 4 oldest,
 // 5 a new one; its name*; how many; { name[32], list parameter[8], -[8] }*: only these; -; - }. What the game names is only looked for among the folders that are there (`v`): no name of its own ever becomes a path
 static std::string day_and_time(u64 seconds) { std::tm x{}; const __time64_t t = (__time64_t)seconds; char b[32]; return _localtime64_s(&x, &t) || !strftime(b, sizeof b, "%Y-%m-%d %H:%M", &x) ? "?" : b; }
-static u64 pick_to_delete(Request& q, std::vector<Save>& v, u32 set) {
+static u64 pick(Request& q, std::vector<Save>& v, u32 set) {
     const u32 mark = (u32)ld32(g + set), named = (u32)ld32(g + set + 4), n = (u32)ld32(g + set + 8), of = (u32)ld32(g + set + 12); if (mark > 5 || n > 2048 || (n && !of) || (!mark && !named)) return E_PARAM;
     std::vector<Save*> w; for (auto& s : v) for (u32 i = 0; i < n; i++) if (string_at(of + 48 * i, 32) == s.name) { w.push_back(&s); break; }
     if (w.empty()) { Dialog d; d.text = "There is no saved game."; d.buttons = Buttons::OK; dialog_ask(d); return CANCELLED; }
     size_t first = mark == 2 ? w.size() - 1 : 0; const std::string name = mark ? "" : string_at(named, 32); for (size_t i = 0; i < w.size(); i++) if (mark == 0 ? w[i]->name == name : mark == 3 ? w[i]->written > w[first]->written : mark == 4 && w[i]->written < w[first]->written) first = i;
     for (size_t i = 0; i < w.size(); i++) {
         Save& s = *w[(first + i) % w.size()]; const std::string sub = get(s.sfo, "SUB_TITLE"); Dialog d; d.buttons = Buttons::YES_NO; d.cursor_on_no = d.can_cancel = d.destroys = true;
-        d.text = "Do you want to delete \"" + get(s.sfo, "TITLE") + (sub.empty() ? "" : ", " + sub) + "\"" + (w.size() > 1 ? " (" + std::to_string(i + 1) + " of " + std::to_string(w.size()) + ")?" : "?") + "\n" + day_and_time(s.written) + "  " + s.name;      // the titles are often the same
+        if (!q.away) { d.cursor_on_no = d.destroys = false; d.repeats_ok = true; } d.text = std::string("Do you want to ") + (q.away ? "delete" : "load") + " \"" + get(s.sfo, "TITLE") + (sub.empty() ? "" : ", " + sub) + "\"" + (w.size() > 1 ? " (" + std::to_string(i + 1) + " of " + std::to_string(w.size()) + ")?" : "?") + "\n" + day_and_time(s.written) + "  " + s.name;      // the titles are often the same
         const Answer a = dialog_ask(d); if (a == Answer::YES) { q.dir = s.name; return OK; } if (a != Answer::NO) break;
     } return CANCELLED;
 }
@@ -152,8 +152,8 @@ static u64 choose(Ppu& c, Request& q, const Paper& result) {          // the gam
     for (auto& n : names()) for (size_t i = 0, e; (e = p.find('|', i)) != std::string::npos; i = e + 1) if (e > i && n.starts_with(p.substr(i, e - i))) { Save s(n, false); if (s.exists) v.push_back(std::move(s)); break; }   // several beginnings are separated by |
     std::stable_sort(v.begin(), v.end(), [&](const Save& a, const Save& b) { const Save &x = up ? a : b, &y = up ? b : a; return kind ? get(x.sfo, "SUB_TITLE") < get(y.sfo, "SUB_TITLE") : x.written < y.written; });
     u32 n = std::min((u32)v.size(), room); if (n && !to) return E_PARAM; for (u32 i = 0; i < n; i++) { memset(g + to + 48 * i, 0, 48); put_text(to + 48 * i, v[i].name, 32); put_text(to + 48 * i + 32, get(v[i].sfo, "SAVEDATA_LIST_PARAM"), 8); }
-    Paper in(76), out(24); memset(g + in.at, 0, 76); memset(g + out.at, 0, 24); if (q.away && !q.named) st32(g + out.at, 1); st32(g + in.at, v.size()); st32(g + in.at + 4, n); st32(g + in.at + 8, to); guest_call(c, q.fixed, { result.at, in.at, out.at }); s32 r = (s32)ld32(g + result.at); if (r < INVALID || r > LAST) return E_PARAM; if (r < 0) return E_CBRESULT;
-    if (q.away) return r == LAST ? CANCELLED | 1ull << 32 : q.named ? named_to_delete(q, v, out.at) : pick_to_delete(q, v, out.at);
+    Paper in(76), out(24); memset(g + in.at, 0, 76); memset(g + out.at, 0, 24); if (q.player || (q.away && !q.named)) st32(g + out.at, 1); st32(g + in.at, v.size()); st32(g + in.at + 4, n); st32(g + in.at + 8, to); guest_call(c, q.fixed, { result.at, in.at, out.at }); s32 r = (s32)ld32(g + result.at); if (r < INVALID || r > LAST) return E_PARAM; if (r < 0) return E_CBRESULT;
+    if (q.away || q.player) return r == LAST ? CANCELLED | 1ull << 32 : q.named ? named_to_delete(q, v, out.at) : pick(q, v, out.at);
     if (r == LAST && q.automatic) return CANCELLED | 1ull << 32;      // a quiet list: the game wanted to know what is there and nothing more
     u32 name = (u32)ld32(g + out.at), option = (u32)ld32(g + out.at + 8); q.dir = name ? string_at(name, 32) : ""; if (!good_name(q.dir, 32) || option > 1) return E_PARAM; if (r == LAST) return CANCELLED | 1ull << 32;
     if (option == 0 && !q.automatic) { Dialog d; d.buttons = Buttons::YES_NO; d.can_cancel = true; d.text = q.save ? "Do you want to save the game?" : "Do you want to load the saved game?"; d.repeats_ok = true; if (dialog_ask(d) != Answer::YES) return CANCELLED; } return OK;
@@ -208,6 +208,7 @@ static u32 on_stack(const Ppu& c, u32 k) { return (u32)ld64(g + (u32)c.r[1] + 0x
 LIB(cellSaveDataUserAutoLoad) { return start(c, { "load", false, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }      // (version, user, folder*, errors, buffer*, stat, file, container; the game's own)
 LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataFixedLoad2) { return start(c, { "load", false, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }   // (version, list*, buffer*, fixed, stat, file, container, the game's own): errors are always shown
+LIB(cellSaveDataListLoad2) { return start(c, { "load", false, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7), false, false, true }); }      // the same, but the player picks
 LIB(cellSaveDataFixedSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }
 // The quiet forms with a list: the game picks the folder itself, and nobody is asked. (version, errors, list*, buffer*, fixed, stat, file, container; on the stack: the game's own), and with a user as the second value
 LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }

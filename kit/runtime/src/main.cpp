@@ -1,5 +1,5 @@
 // Starts the game: loads the program into guest memory, connects its imports with the runtime, runs its entry function on the first thread.
-//   tmx [PROGRAM.elf]     (else the first program of game.txt)     TMX_PROGRAM=name: another program of the game, TMX_TRACE=1 logs every call, TMX_SECONDS=n reports all threads after n seconds and ends, TMX_LOG=file, TMX_USER=folder for what the game writes
+//   tmx [PROGRAM.elf]     (else the first program of game.txt)     TMX_PROGRAM=name: another program of the game, TMX_TRACE=1 logs every call, TMX_PLACES=1: a stop also shows the memory that the registers point to, TMX_SECONDS=n reports all threads after n seconds and ends, TMX_LOG=file, TMX_USER=folder for what the game writes
 #include "../../launcher/code/parts.h"
 #include "game.h"
 #include "handover.h"

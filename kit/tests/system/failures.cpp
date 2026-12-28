@@ -13,8 +13,10 @@ static void fail(const std::string& how) {
     if (how == "windows") { auto f = (void(WINAPI*)(void*, size_t, int))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlFillMemory"); f((void*)0x10, 100, 1); }
     if (how == "named") std::thread([] { SetThreadDescription(GetCurrentThread(), L"a helper"); *(volatile int*)0x10 = 1; }).join(); if (how == "nameless") { CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { *(volatile int*)0x10 = 1; return 0; }, nullptr, 0, nullptr)); Sleep(20000); }
 }
-static void failures(Ppu&) {
-    if (const char* how = getenv("TMX_FAILS"); how && *how) { fail(how); return; }
+static void failures(Ppu& c) {
+    if (const char* how = getenv("TMX_FAILS"); how && *how) {
+        if (!strcmp(how, "places")) { _putenv("TMX_PLACES=1"); const u32 a = mem(256); st32(g + a + 252, 0x1234ABCD); c.r[5] = a; c.r[6] = 0x7FF00000; stop("a stop with places"); }      // r6: no memory there, which must not end the report
+        fail(how); return; }
     char me[MAX_PATH]; GetModuleFileNameA(nullptr, me, MAX_PATH);
     auto child = [&](const char* how, int& code) {
         _putenv((std::string("TMX_FAILS=") + how).c_str()); std::string t; u64 a = micros(); FILE* f = /* cmd takes the outer quotes away: the name of a game may hold & or () */ _popen(("\"\"" + std::string(me) + "\" failures\"").c_str(), "rb"); char b[4096];
@@ -23,6 +25,7 @@ static void failures(Ppu&) {
         { "own", 3, { "the port itself failed: exception C0000005 at exe+", "write to address 10, thread ", "; came from exe+", " < exe+" } }, { "guest", 3, { "write to guest address 7FF00000, which has no memory (host code at exe+", "; came from exe+", " < exe+" } },
         { "windows", 3, { "C0000005 at ntdll.dll+", "; came from ntdll.dll+", " < exe+" } }, { "nowhere", 3, { "C0000005 at no module at 10, jump to address 10", "came from no module at 10 < exe+" } }, { "named", 3, { "thread \"a helper\" (", "; came from exe+" } },
         { "nameless", 3, { "thread without a name (", "started at exe+", "; came from exe+" } }, { "ruined", 3, { "C0000005 at exe+", "; came from exe+" } }, { "frame", 3, { "C0000005 at exe+", "; came from exe+" } },
+        { "places", 3, { "STOPPED: a stop with places", "registers", "r5 ", " 1234ABCD" } },
         { "deep", 4, { "host stack overflow at exe+", "; came from exe+", " < exe+" } } };
     for (auto& x : all) { int code; std::string t = child(x.how, code); bool good = code == x.code; for (auto* w : x.words) good &= !w || t.find(w) != t.npos; CHECK(good); if (!good) printf("  %s: exit %d\n%s\n", x.how, code, t.substr(0, 1500).c_str()); }
 }

@@ -151,6 +151,8 @@ void find_code(Program& p, const std::set<u32>& extra) {
     if (tocs.size() > 1) { printf("%zu TOCs:", tocs.size()); for (auto& t : tocs) printf(" %X (%u descriptors)", t.first, t.second); printf("\n"); }
     if (m.toc) for (auto& s : m.segs) if (s.type == 1) for (u64 o = s.off; o + 8 <= s.off + s.fsz; o += 4)
         if (tocs.count(m.be(o + 4)) && m.code(m.be(o)) && s.va + (o - s.off) >= m.text_end) { p.starts.insert(m.be(o)); p.descriptors++; }
+    // Functions written in assembler may have theirs in the code, right before them: { the address behind itself, 0 }. They use no TOC (seen in the decoder of a sound library: 107 of them).
+    for (u32 a = m.text; a + 12 <= m.text_end; a += 4) if (m.w(a) == a + 8 && !m.w(a + 4)) { p.starts.insert(a + 8); p.descriptors++; }
     for (u32 a = m.text; a < m.text_end; a += 4) if (m.w(a) == 0x4E800420) {
         Table t; if ((m.toc && read_table(m, a, t)) || read_row(m, a, t)) { p.tables[a] = t; continue; }
         auto s = p.stubs.upper_bound(a); if (s == p.stubs.begin() || a - (--s)->first >= 32) p.loose.push_back(a);      // the last word of an import stub is none: it is written as a call of the import

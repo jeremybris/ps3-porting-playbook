@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 27 December 2026: calls of an early game, functions with their descriptor in the code, and the memory behind a stop
+Every older game: build the runtime again. Whoever translates again may get more functions than before (that is the point).
+- **`cellSaveDataListLoad2`** (`saves.cpp`): the player picks the saved game to load, one question for each, beginning with the one that the game wants marked. It shares `pick` with the one that deletes; only there the cursor stands on no and a yes is never made up. Loading with nobody there takes the marked one. Test `savelist`.
+- **`cellKbClearBuf`, `cellDiscGameRegisterDiscChangeCallback`, `cellDiscGameUnregisterDiscChangeCallback`**: no keyboard, and a disc that is never changed. Test `earlycalls`.
+- **A descriptor right before its function, inside the code** (`analyze.cpp`): { the address behind itself, 0 }. Functions written in assembler may have it there (107 in the decoder of a sound library). They were not found, and a call through a pointer to one of them stopped the program. Test `tests/ppu/tocs_test.py`.
+- **`TMX_PRESS="20:p2.start"`** (tests): the second controller is plugged in with its first press, from a text or a file. With `p2=` it is there from the start, as before. Test `padsecond`.
+- **`TMX_PLACES=1`**: a stop also writes the 256 bytes behind each register that points to memory. Test `failures`.
+- The tests of the system and of the graphics card, like the runtime before, no longer compile a function that forgets its `return`.
+
 ## 27 December 2026: 31 calls that one port had and the kit had not
 They stood in a port's own copy of the kit, with their tests, and were never sent; a second game stopped at `cellMouseGetInfo`.
 - `cellGcmInitDefaultFifoMode`, `cellGcmGetTimeStamp`, `cellMsgDialogClose` (a message that closes by itself), `cellAudioOutGetSoundAvailability2`, `cellPadPeriphGetInfo`, `cellMouseGetInfo` and `GetData` (no mouse is plugged in), `cellKey2Char*`, `cellVoice*Ex` and the attributes of its ports, `sys_spu_elf_get_information` and `_segments`. Test `morecalls`.

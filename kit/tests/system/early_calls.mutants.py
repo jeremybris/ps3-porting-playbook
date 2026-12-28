@@ -1,0 +1,1 @@
+[('pads', 'LIB(cellKbClearBuf) { return !keyboards ? KB_NOT_STARTED : ', 'LIB(cellKbClearBuf) { return ', 'earlycalls'), ('pads', 'A(0) >= MOST_PADS ? KB_BAD : KB_NO_DEVICE; }\nLIB(cellKbRead)', 'KB_NO_DEVICE; }\nLIB(cellKbRead)', 'earlycalls')]

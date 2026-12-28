@@ -1,4 +1,5 @@
 [
+    ('pads', '(seconds() >= second_from ? 2 : 0)', '(second_from < 1e30 ? 2 : 0)', 'padsecond'), ('pads', '(PadInput)i, port, percent });', '(PadInput)i, 0, percent });', 'padsecond'),
     ('pads', 'ports[p].news = ports[p].resend = true;', 'ports[p].resend = true;', 'padconnect'),
     ('pads', 'x.news = false; st32(m + i + 40', 'st32(m + i + 40', 'padconnect'),
     ('pads', 'PAD_NO_DEVICE : OK; }', 'OK : OK; }', 'padconnect'),
@@ -17,7 +18,7 @@
     ('pads', 'input::rumble(A(0), p[0], p[1])', 'input::rumble(A(0), p[1], p[0])', 'padrumble'),
     ('pads', 'press[i] = x.press[i];', 'press[i] = x.press[i] ? 255 : 0;', 'paddata'),
     ('pads', 'b[20 + i] = x.motion[i];', 'b[20 + i] = 512;', 'paddata'),
-    ('pads', 'if (press_text || input::works_behind()) return false;', 'if (press_text) return false;', 'padkeys'),
+    ('pads', 'if (press_text || plug_text || input::works_behind()) return false;', 'if (press_text) return false;', 'padkeys'),
     ('pads', 'if (taken && !on) { letting_go = true;', 'if (false) { letting_go = true;', 'padkeys'),
     ('pads', 'most = 0; hush(); return OK;', 'most = 0; return OK;', 'padrumble'),
     ('pads', 'if (sending && now >= send_until) sending = 0; else if (!sending)', 'if (!sending)', 'padsend'), ('pads', 'send_mask.exchange(0)', 'send_mask.load()', 'padsend'), ('pads', 'guard_held |= bit << 16 * (port & 1); press[i] = 0;', 'press[i] = 0;', 'padsend'), ('pads', 'if (mask & bit && press[i] && !(guard_held & bit << 16 * (port & 1))) guard_seen |= bit;', 'if (mask & bit && press[i]) guard_seen |= bit;', 'padsend'), ('pads', 'seconds() < guard_until ? guard_mask.load() : 0', 'guard_mask.load()', 'padsend'),
@@ -27,6 +28,6 @@
     ('pads', 'if (who && !(who & (who - 1))) notice_stays(t); else notice(t, 0);', 'notice(t, 0);', 'playerlost'),
     ('pads', 'if (who && !(who & (who - 1))) notice_stays(t); else notice(t, 0);', 'notice_stays(t);', 'playerlost'),
     ('pads', 'notice_stays("");', '', 'playerlost'),
-    ('dialogs', 'notices.begin() + (notices.front().until == STAYS)', 'notices.begin()', 'playerlost'),
+    ('dialogs', '6000000 }); if (notices.size() > 5) notices.erase(notices.begin() + (notices.front().until == STAYS))', '6000000 }); if (notices.size() > 5) notices.erase(notices.begin())', 'playerlost'),
     ('pads', 'if (who && !(who & (who - 1))) notice_stays(t); else notice(t, 0);', '', 'playerdialogs'),
 ]

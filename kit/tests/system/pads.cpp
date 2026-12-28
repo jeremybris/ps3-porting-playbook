@@ -29,6 +29,13 @@ static void pad_connect(Ppu& c) {
     CHECK(L(cellPadGetData, 200, data) == 0xFFFFFFFF80121102ull); CHECK(L(cellPadGetData, 1, 0) == 0xFFFFFFFF80121102ull); CHECK(L(cellPadGetInfo2, 0) == 0xFFFFFFFF80121102ull); CHECK(L(cellPadClearBuf, 5) == 0xFFFFFFFF80121107ull);
     CHECK(!L(cellPadEnd)); CHECK(L(cellPadEnd) == 0xFFFFFFFF80121104ull); CHECK(L(cellPadGetInfo2, info) == 0xFFFFFFFF80121104ull); CHECK(L(cellPadGetData, 0, data) == 0xFFFFFFFF80121104ull); CHECK(L(cellPadInit, 0) == 0xFFFFFFFF80121102ull); CHECK(L(cellPadInit, 128) == 0xFFFFFFFF80121102ull); CHECK(!L(cellPadInit, 7)); CHECK(status(c, 0) == 3); fresh(c);
 }
+namespace tmx::rt { void pads_script(const char* text); }
+static void pad_second(Ppu& c) {                                       // TMX_PRESS with "p2.": the second controller is there from its first press on, and only it gets that press
+    fresh(c, false); front = false; static const char file[] = "build/tests/system/presses.txt"; FILE* f = fopen(file, "wb"); CHECK(f); if (!f) return; fputs("0.1:cross/60,1.0:p2.start/60\n", f); fclose(f); tmx::rt::pads_script("@build/tests/system/presses.txt");
+    CHECK(soon([&] { return status(c, 0) == 1; })); CHECK(soon([&] { L(cellPadClearBuf, 0); L(cellPadGetData, 0, data); return value(3) == 0x40; })); CHECK(status(c, 1) == 0); CHECK(rd(info + 4) == 1);
+    CHECK(soon([&] { return (status(c, 1) & 1) != 0; })); CHECK(rd(info + 4) == 2); CHECK(soon([&] { L(cellPadClearBuf, 1); L(cellPadGetData, 1, data); return value(2) == 8 && value(3) == 0; })); L(cellPadClearBuf, 0); L(cellPadGetData, 0, data); CHECK(value(2) == 0 && value(3) == 0x40);
+    tmx::rt::pads_script(nullptr); remove(file); CHECK(soon([&] { return !(status(c, 1) & 1); })); fresh(c);
+}
 static void pad_data(Ppu& c) {
     fresh(c, false); front = false; u32 p = plug(input::DUALSHOCK_4); CHECK(soon([&] { return status(c, 0) == 1; })); using namespace input;
     static const struct { int code; u32 first, second, pressure; } k[] = { { PAD_CODE + 4, 1, 0, 0 }, { PAD_CODE + 7, 2, 0, 0 }, { PAD_CODE + 8, 4, 0, 0 }, { PAD_CODE + 6, 8, 0, 0 }, { PAD_CODE + 11, 0x10, 0, 10 }, { PAD_CODE + 14, 0x20, 0, 8 }, { PAD_CODE + 12, 0x40, 0, 11 }, { PAD_CODE + 13, 0x80, 0, 9 },
@@ -79,4 +86,4 @@ static void music(Ppu& c) {
     for (int i = 0; i < 2; i++) { if (i) CHECK(!L(cellMusicInitialize2SystemWorkload, 0, f, 77, p, p, 0)); else CHECK(!L(cellMusicInitialize2, 0, 40, f, 77)); hear(1, 0); CHECK(!L(cellMusicSelectContents2)); hear(3, 1); CHECK(!L(cellMusicSetPlaybackCommand2, 1, 0)); hear(4, 0x8002C104); CHECK(!L(cellMusicSetPlaybackCommand2, 0, 0)); hear(4, 0); CHECK(L(cellMusicSetPlaybackCommand2, 7, 0) == 0xFFFFFFFF8002C102ull);
         c.f[1] = 0.25; CHECK(!L(cellMusicSetVolume2)); hear(5, 0); CHECK(!L(cellMusicGetVolume2, p)); CHECK(rd(p) == 0x3E800000); CHECK(!L(cellMusicFinalize2)); hear(2, 0); CHECK(!L(cellMusicFinalize2)); L(cellSysutilCheckCallback); CHECK(heard.empty()); }
 }
-static Test t1("padconnect", pad_connect), t2("paddata", pad_data), t3("padkeys", pad_keys), t4("padrumble", pad_rumble), t8("padsend", pad_send), t6("keyboard", console_keyboard), t7("music", music);
+static Test t1("padconnect", pad_connect), t2("paddata", pad_data), t9("padsecond", pad_second), t3("padkeys", pad_keys), t4("padrumble", pad_rumble), t8("padsend", pad_send), t6("keyboard", console_keyboard), t7("music", music);

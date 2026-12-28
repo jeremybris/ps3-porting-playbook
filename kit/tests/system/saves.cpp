@@ -166,6 +166,17 @@ static void t_savedelete(Ppu& c) {
     // the older call with the console's own list
     make(one, 9); make(two, 6); CHECK(old({}) == 1 && there() == "AB"); CHECK(old({ NO, YES }) == 0 && there() == "A"); CHECK(old({ Answer::CANCEL }) == 1 && there() == "A");
 }
+// The player picks one to load: nobody is there, so the first one asked about is taken, and that is the one that the game wants marked
+static void t_savelist(Ppu& c) {
+    Home h; static u32 st = native_descriptor(stat_back), fi = native_descriptor(file_back), li = native_descriptor(list_back); u32 list = mem(16); memset(g + list, 0, 16); st32(g + list + 8, str("TEST")); int hours = 9;
+    for (const char* n : { "TEST-A", "TEST-B", "TEST-C" }) { G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, std::string(n + 5) + "data" } }; CHECK(with(c, true, [] {}, n) == 0); fs::last_write_time(h.save(n), fs::file_time_type::clock::now() - std::chrono::hours(hours)); hours -= 3; }
+    const std::vector<const char*> all = { "TEST-A", "TEST-B", "TEST-C" }; auto load = [&](u32 mark, const char* named, std::vector<const char*> of, s32 result = 0) { P = { mark, named, of, result, 0, 0 }; again(); G.param = false; G.steps = { { 0, 0, "SYS-DATA", 0, 5, 5, "" } }; memset(g + buffer, '-', 5); u32 b = set_buffer(4, 2, 256); const u64 r = L(cellSaveDataListLoad2, 0, list, b, li, st, fi, ~0u, 7); CHECK(P.seen == 3 && P.first == 1); return r; };
+    auto got = [] { return std::string((const char*)g + buffer, 5); };
+    CHECK(load(3, nullptr, all) == 0 && got() == "Cdata"); CHECK(load(4, nullptr, all) == 0 && got() == "Adata"); CHECK(load(0, "TEST-B", all) == 0 && got() == "Bdata" && G.user == 7);      // newest, oldest, by name
+    CHECK(load(1, nullptr, all) == 0 && got() == "Cdata"); CHECK(load(2, nullptr, all) == 0 && got() == "Adata"); CHECK(load(1, nullptr, { "TEST-B" }) == 0 && got() == "Bdata");      // first and last (the newest stands first), and only what the game names
+    st32(g + list + 4, 1); CHECK(load(1, nullptr, all) == 0 && got() == "Adata"); CHECK(load(3, nullptr, all) == 0 && got() == "Cdata"); st32(g + list + 4, 0);      // the oldest first: the newest is still found
+    CHECK(load(1, nullptr, {}) == 1 && got() == "-----"); CHECK(load(1, nullptr, { "OTHER" }) == 1 && !G.files); CHECK(load(1, nullptr, all, 1) == 0 && got() == "-----"); CHECK(load(1, nullptr, all, -2) == 0xFFFFFFFF8002B401ull); CHECK(load(9, nullptr, all) == 0xFFFFFFFF8002B404ull); CHECK(load(0, nullptr, all) == 0xFFFFFFFF8002B404ull);
+}
 static void t_noyes(Ppu&) {   // a yes that loses something is never made up, wherever the cursor stands
     Dialog d; d.buttons = Buttons::YES_NO; d.text = "Go on?"; CHECK(dialog_ask(d) == Answer::YES); d.destroys = true; for (bool no : { false, true }) for (bool repeats : { false, true }) { d.cursor_on_no = no; d.repeats_ok = repeats; d.text += "?"; CHECK(dialog_ask(d) == Answer::NO); }
     CHECK(player_says({ Answer::YES }, [&] { d.can_cancel = d.cursor_on_no = true; return (u64)dialog_ask(d); }) == (u64)Answer::YES);
@@ -269,4 +280,4 @@ static void t_gamma(Ppu& c) {
     u32 f = native_descriptor(on_button), k = mem(40); answers = 0; CHECK(L(cellWebBrowserInitialize, f, ~0u) == 0 && !answers); pump(c); CHECK(answers == 1 && button == 1); CHECK(L(cellWebBrowserShutdown) == 0); pump(c); CHECK(answers == 2 && button == 4); memset(g + k, 0xEE, 40);
     CHECK(L(cellWebBrowserConfigWithVer, k, 0x100) == 0 && L(cellWebBrowserConfigSetHeapSize, k, 5) == 0 && L(cellWebBrowserConfigSetFunction, k, 6) == 0 && L(cellWebBrowserConfigSetDisableTabs, k) == 0 && rd(k) == 0x100 && rd(k + 4) == 5 && rd(k + 16) == 6 && rd(k + 20) == 1 && rd(k + 36) == 0xEEEEEEEE && L(cellWebBrowserDestroy2) == 0);
 }
-static Test tests[] = { { "savegame", t_savegame }, { "savecases", t_savecases }, { "saveparts", t_saveparts }, { "savecrash", t_savecrash }, { "savefixed", t_savefixed }, { "savedelete", t_savedelete }, { "noyes", t_noyes }, { "savebusy", t_savebusy }, { "saveclose", t_saveclose }, { "saveheld", t_saveheld }, { "saveforeign", t_saveforeign }, { "users", t_users }, { "trophies", t_trophies }, { "messages", t_messages }, { "typing", t_typing }, { "gameerrors", t_gameerrors }, { "gamma", t_gamma } };
+static Test tests[] = { { "savegame", t_savegame }, { "savecases", t_savecases }, { "saveparts", t_saveparts }, { "savecrash", t_savecrash }, { "savefixed", t_savefixed }, { "savelist", t_savelist }, { "savedelete", t_savedelete }, { "noyes", t_noyes }, { "savebusy", t_savebusy }, { "saveclose", t_saveclose }, { "saveheld", t_saveheld }, { "saveforeign", t_saveforeign }, { "users", t_users }, { "trophies", t_trophies }, { "messages", t_messages }, { "typing", t_typing }, { "gameerrors", t_gameerrors }, { "gamma", t_gamma } };

@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools')); import where; K = where.enter(); SRC = where.sources(K); T = Path(os.environ.get('TMX_TESTS', K / 'tests/gpu')); O = Path(os.environ.get('TMX_TEST_OUT', 'build/tests/gpu')); CAP = 'build/capture'; FRAMES = [100, 600, 1000, 1300, 1600, 2200, 2900]
 CL = where.CLANG_CL; MSYS = str(where.SHADER_TOOLS)
-FLAGS = '-nologo -std:c++20 -O2 -EHsc -arch:AVX2 -clang:-ffp-contract=off -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -w'.split() + [f'-I{K}/runtime/include', f'-I{K}/third_party', '-Ibuild/made', '-I.']
+FLAGS = '-nologo -std:c++20 -O2 -EHsc -arch:AVX2 -clang:-ffp-contract=off -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -w -Werror=return-type'.split() + [f'-I{K}/runtime/include', f'-I{K}/third_party', '-Ibuild/made', '-I.']
 ENV = dict(os.environ, VK_ADD_LAYER_PATH=MSYS, TMX_SHADERC=MSYS + '/libshaderc_shared.dll', TMX_HIDDEN_WINDOW='1')
 GAME = ['game_file', 'game_text', 'upscale', 'moves']                                      # what stands in game.txt; surfaces.cpp asks for the title
 PROGRAMS = {  # its own files, files of the runtime. window_test and keys take surfaces.cpp and shaders.cpp in with #include

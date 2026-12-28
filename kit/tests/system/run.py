@@ -8,7 +8,7 @@ O = Path(os.environ.get('TMX_TEST_OUT', 'build/tests/system')); O.mkdir(parents=
 SDL = os.environ.get('TMX_SDL', f'{K.as_posix()}/launcher/third_party/sdl3')
 CL = where.CLANG_CL
 EXE = game_file.of().game.program + '.exe'                            # called like the game (program in game.txt). It was system.exe for every game, like a part of Windows, and Microsoft Defender took it for malware and deleted it
-FLAGS = '-nologo -std:c++20 -O2 -EHsc -arch:AVX2 -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -Wno-unused-lambda-capture -Wno-c++11-narrowing -Wno-deprecated-volatile -Wno-unused-value'.split() + [f'-I{SDL}/include', f'-I{K}/runtime/include', f'-I{K}/third_party', f'-I{K}/third_party/fsr3/made', '-Ibuild/made', '-I.']
+FLAGS = '-nologo -Werror=return-type -std:c++20 -O2 -EHsc -arch:AVX2 -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -Wno-unused-lambda-capture -Wno-c++11-narrowing -Wno-deprecated-volatile -Wno-unused-value'.split() + [f'-I{SDL}/include', f'-I{K}/runtime/include', f'-I{K}/third_party', f'-I{K}/third_party/fsr3/made', '-Ibuild/made', '-I.']
 OUT = (TEST / 'left_out.txt').read_text().split() if (TEST / 'left_out.txt').exists() else []      # sources of the game that the tests stand in for
 PARTS = [p.stem for p in SRC.glob('*.cpp') if p.stem not in ('main', 'modules', 'menu_book', 'menu_movie', 'menu_calibration', 'upscale_menu', *OUT)]; TESTS = [p.stem for p in sorted(TEST.glob('*.cpp'), key=lambda p: p.stem != 'system')]   # system first: its tests register first
 def cc(src, obj): r = subprocess.run([CL, *FLAGS, *SRC.includes, *TEST.includes, '-c', str(src), f'-Fo{obj}'], capture_output=True, text=True); return r.returncode, r.stdout + r.stderr

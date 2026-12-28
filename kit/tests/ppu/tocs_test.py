@@ -6,8 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools')); import w
 a = [Path(x).resolve() for x in sys.argv[1:]]; where.enter(); EXE = a[0] if a else Path('build/tools/ppu.exe').resolve(); bad = 0
 def say(ok, what): global bad; bad += not ok; print('ok  ' if ok else 'BAD ', what)
 TEXT, DATA, SIZE = 0x10000, 0x20000, 0x8000; BLR, INSIDE = 0x4E800020, 0x38600000      # INSIDE: li r3, 0: whoever stands behind it stands in the middle of a function
-def run(groups, steps=()):                                             # (how many functions, the word behind each address, the instruction in front of each function, how often each stands there); the distances that the stubs between two TOCs add
-    groups = [(*x, *(BLR, 1)[len(x) - 2:]) for x in groups]; code = struct.pack('>I', BLR) + b''.join(struct.pack('>2I', x[2], BLR) for x in groups for _ in range(x[0]))[8:] + b''.join(struct.pack('>4I', 0xF8410028, 0x3C420000 | (x + 0x8000 >> 16 & 0xFFFF), 0x38420000 | x & 0xFFFF, BLR) for x in steps); b = bytearray(SIZE); at = 0; f = 0; entry = None      # function 0 stands at the first address of the code, each other one behind its instruction
+def run(groups, steps=(), own=()):                                             # (how many functions, the word behind each address, the instruction in front of each function, how often each stands there); the distances that the stubs between two TOCs add
+    groups = [(*x, *(BLR, 1)[len(x) - 2:]) for x in groups]; code = struct.pack('>I', BLR) + b''.join(struct.pack('>2I', x[2], BLR) for x in groups for _ in range(x[0]))[8:] + b''.join(struct.pack('>4I', 0xF8410028, 0x3C420000 | (x + 0x8000 >> 16 & 0xFFFF), 0x38420000 | x & 0xFFFF, BLR) for x in steps); code += b''.join(struct.pack('>3I', TEXT + len(code) + 12 * i + past, word, BLR) for i, (past, word) in enumerate(own)); b = bytearray(SIZE); at = 0; f = 0; entry = None      # function 0 stands at the first address of the code, each other one behind its instruction
     for k, toc, _, times in groups:
         if toc == A and entry is None: entry = DATA + at
         for _ in range(k): struct.pack_into(f'>{2 * times}I', b, at, *(TEXT + 8 * f, toc) * times); at += 8 * times; f += 1
@@ -33,4 +33,7 @@ for what, groups, steps, want, records in (('records whose first word lies insid
                                            ('a stub leads there: as it was', [(10, A), (70, B, INSIDE)], [B - A], 80, 80),
                                            *((f'a second TOC behind {w}', [(10, A), (64, B, x)], [], 74, 74) for w, x in (('bctr', 0x4E800420), ('b', 0x48000100), ('b backwards', 0x4BFFFF00), ('zero words', 0), ('nops', 0x60000000)))):
     got = run(groups, steps); say(got == (want, records), f'{what}: {want} functions, {records} descriptors' + ('' if got == (want, records) else f'   but {got}'))
+# Assembler functions with their descriptor in the code right before them: { the address behind itself, 0 }
+for what, own, want in (('three descriptors in the code', [(8, 0)] * 3, 13), ('none: a word behind it that is not 0', [(8, 4)] * 3, 10), ('none: another address than the one behind it', [(12, 0), (0, 0), (4, 0)], 10)):
+    got = run([(10, A)], (), own); say(got == (want, want), f'{what}: {want} functions' + ('' if got == (want, want) else f'   but {got}'))
 print('all right' if not bad else f'{bad} bad'); sys.exit(bad != 0)

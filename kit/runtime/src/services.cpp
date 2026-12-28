@@ -30,6 +30,9 @@ static void put_size(u8* m, u32 at) { if (!at) return; ULARGE_INTEGER n{}; GetDi
 static std::string content;
 // Which disc was started: { title id[10], -, -, parental level, reserved[16] }, 32 bytes. The places of the title id and of the number are read in a game that uses them, and so is the size: its next variable begins there. That the number is
 // the parental level, and that the reserved bytes are 0, is from memory and not checked. Always the disc's own PARAM.SFO, also with an update
+// (taken out, put in): what the game does when the player changes the disc. Here it is a folder that is always there, so neither is ever called
+LIB(cellDiscGameRegisterDiscChangeCallback) { return OK; }
+LIB(cellDiscGameUnregisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameGetBootDiscInfo) {
     if (!A(0)) return 0xFFFFFFFF8002BD03ull;                          // CELL_DISCGAME_ERROR_PARAM, as the game's own text names it
     std::map<std::string, std::string> t; std::map<std::string, u32> n; load_sfo(paths.disc + "/PS3_GAME/PARAM.SFO", t, n); memset(m + A(0), 0, 32); put_text(m, A(0), t["TITLE_ID"], 10); st32(m + A(0) + 12, n["PARENTAL_LEVEL"]); return OK;

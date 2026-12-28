@@ -57,3 +57,5 @@ cellMic: cellMicReadDsp cellMicSetSignalAttr
 sysBdMediaId: sys_get_bd_media_id
 sys_net: sys_net_abort_resolver
 cellCelpEnc: cellCelpEncQueryAttr cellCelpEncOpen cellCelpEncClose cellCelpEncStart cellCelpEncEnd cellCelpEncEncodeFrame cellCelpEncWaitForOutput cellCelpEncGetAu
+cellSysutil: cellDiscGameUnregisterDiscChangeCallback
+cellSync: cellSyncLFQueueGetDirection
