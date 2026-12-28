@@ -16,7 +16,7 @@
 #include <algorithm>
 #pragma comment(lib, "synchronization.lib")
 
-namespace tmx { extern bool (*spu_recognise)(Spu&, const u8*, u32); }
+namespace tmx { extern bool (*spu_recognise)(Spu&, const u8*, u32), (*spu_moved)(Spu&, const u8*, u32); }
 namespace tmx::rt {
 enum : u32 { EV_TAG = 1, EV_STALL = 2, EV_MAILBOX = 0x10, EV_DECREMENTER = 0x20, EV_SIGNAL2 = 0x100, EV_SIGNAL1 = 0x200, EV_LOST = 0x400 };
 constexpr u32 LS = 0x40000; constexpr u64 USER_KEY = 0xFFFFFFFF53505501ull, RUN_KEY = 0xFFFFFFFF53505500ull;
@@ -140,10 +140,35 @@ static void look_for_wanderers(u32 ea, u32 size) {
         AcquireSRWLockExclusive(&wander_lock); if (ImageAt& a = images[w.number]; !a.size) { a.begin = ea - from; const u32 n = (u32)w.code.size(); for (u32 k = a.begin >> 12; k <= (a.begin + n - 1) >> 12; k++) image_page[k] = image_page[k] || w.number >= 254 ? 255 : (u8)(w.number + 1); image_high = std::max(image_high, a.begin + n); _ReadWriteBarrier(); a.size = n; wandering--; log("SPU program %s stands at %X", kSpuList[w.number]->name, a.begin); } ReleaseSRWLockExclusive(&wander_lock);
     }
 }
+// A job can also move without a transfer: Sony's job manager loads the next job behind the one that runs, and when that has ended copies it down to the beginning of its buffer, with plain loads and stores. Another program was known there, and its
+// translation would run in place of the job. So every job is compared at its beginning with the program it is taken for: its first 128 bytes, and 64 at its entry if that lies behind them (the translator gives every job the entry 0). The rest only where something is not as it was,
+// so a job that differs from the known one only further on is still taken for it. Not solved either: a job that begins inside an older program, exactly where that one can be entered but not at its entry. Nobody compares there, and the older program's translation runs
+static const u8* image_bytes(const SpuProgram& q) { if (q.guest) return g + spu_place(q) + q.file; for (Wanderer& w : wanderers) if (kSpuList[w.number] == &q) return w.code.data(); return nullptr; }
+static bool begins(const u8* ls, const u8* image, const SpuProgram& q, u32 bias) { const u32 n = q.hi - q.lo, e = q.entry - q.lo; return !memcmp(ls + q.lo + bias, image, std::min(n, 128u)) && (e < 128 || !memcmp(ls + q.entry + bias, image + e, std::min(n - e, 64u))); }
+static void stands(Spu& c, const SpuProgram& q, u32 bias) { spu_load(c, &q, bias, q.lo + bias, q.hi + bias); map_code(*(SpuThread*)((u8*)&c - offsetof(SpuThread, c))); }
+static bool job_at(Spu& c, const u8* ls, u32 pc) {                     // a whole job that begins at pc
+    for (u32 i = 0; i < kSpuProgramCount; i++) {
+        const SpuProgram& q = *kSpuList[i]; if (q.kind != 1 || !q.relocatable || !spu_is_ours(i) || pc < q.entry - q.lo) continue; const u32 bias = pc - q.entry; if (bias & 15 || q.hi + bias > LS || q.lo + bias > pc) continue;
+        if (const u8* image = image_bytes(q); image && begins(ls, image, q, bias) && !memcmp(ls + q.lo + bias, image, q.hi - q.lo)) { stands(c, q, bias); return true; } }
+    return false;
+}
+static bool as_image(const u8* ls, const SpuProgram& q, u32 bias, u32 lo, u32 hi) {      // is the code of it that is still known in local store what its image says? Between the pieces of code lies data, which may change
+    const u8* image = image_bytes(q); if (!image) return true; for (u32 i = 0; i < q.run_count; i++) { const u32 a = std::max(q.runs[i][0] + bias, lo), b = std::min({ q.runs[i][1] + bias, hi, LS }); if (a < b && memcmp(ls + a, image + (a - bias - q.lo), b - a)) return false; } return true;
+}
+static bool moved(Spu& c, const u8* ls, u32 pc) {                      // a job begins at pc. true: something else stands there than was known, look again
+    u32 k = 0; while (k < c.loaded_count && !(pc >= c.loaded[k].lo && pc < c.loaded[k].hi && spu_find(*c.loaded[k].program, c.loaded[k].bias, pc))) k++; if (k == c.loaded_count) return false;
+    const auto l = c.loaded[k]; const SpuProgram& q = *l.program; const u8* image = image_bytes(q); if (!image || q.hi + l.bias > LS) return false;
+    if (begins(ls, image, q, l.bias)) { if ((l.lo == q.lo + l.bias && l.hi == q.hi + l.bias) || memcmp(ls + q.lo + l.bias, image, q.hi - q.lo)) return false; stands(c, q, l.bias); return true; }      // it is there as a whole again
+    if (job_at(c, ls, pc)) return true;
+    static std::atomic<bool> said; if (!said.exchange(true)) log("%s: at %X stands no longer %s, but a job that nobody knows: interpreted", ((SpuThread*)((u8*)&c - offsetof(SpuThread, c)))->name, pc, q.name);
+    spu_overwritten(c, k, l.lo, l.hi);      // nobody knows how long the new one is: it may also cover what was known further on (the place it was copied from, say), and a branch to there would run the old translation on its data
+    for (u32 i = c.loaded_count; i--;) if (const auto o = c.loaded[i]; o.lo > pc && !as_image(ls, *o.program, o.bias, o.lo, o.hi)) spu_overwritten(c, i, o.lo, o.hi);
+    map_code(*(SpuThread*)((u8*)&c - offsetof(SpuThread, c))); return true;
+}
 // A program is known by where its bytes come from. Not seen: what is put back from a copy (a task of SPURS that had to make room), and of a program into whose middle something was written only the larger half stays known. So before the interpreter begins, the code itself is
 // compared with the images: at most once for each time it begins
 static bool recognise(Spu& c, const u8* ls, u32 pc) {
-    for (u32 k = 0; k < c.loaded_count; k++) if (pc >= c.loaded[k].lo && pc < c.loaded[k].hi) return false;      // known, but nobody can enter there
+    for (u32 k = 0; k < c.loaded_count; k++) if (pc >= c.loaded[k].lo && pc < c.loaded[k].hi) return job_at(c, ls, pc);      // known, but nobody can enter there: only a whole job can have been copied into it. If nobody knows that one either, nothing is forgotten, neither here nor further on
     if (static const char* folder = getenv("TMX_SPU_STRANGE"); folder) { static std::atomic<u32> had[8]; bool fresh = false; for (auto& h : had) { u32 none = 0; if (h == pc + 1) break; if (h.compare_exchange_strong(none, pc + 1)) { fresh = true; break; } }      // TMX_SPU_STRANGE=folder: the local store at the first eight addresses where code begins that nobody knows
         if (fresh) spu_keep(ls, c.r, (std::string(folder) + "/strange" + std::to_string(pc)).c_str()); }
     auto same = [&](const SpuProgram& q, const u8* image, u32 bias) {
@@ -158,6 +183,7 @@ static bool recognise(Spu& c, const u8* ls, u32 pc) {
     for (auto* all : { &wanderers, &movable }) for (Wanderer& w : *all) for (u32 at = pc & ~15u, n = 0; n < 8 && at < LS; at += 16, n++) {      // on to the next 16 bytes only where these stand in the program more than once
         std::array<u64, 2> x; memcpy(&x, ls + at, 16); auto i = w.at.find(x); if (i == w.at.end()) break; if (i->second == ~0u) continue;
         const SpuProgram& q = *kSpuList[w.number]; const u32 bias = at - i->second - q.lo; if (at >= i->second + (q.lo & 15) && (all == &movable ? all_code(q, w.code.data(), bias) : same(q, w.code.data(), bias))) return true; break; }
+    if (job_at(c, ls, pc)) return true;
     return false;
 }
 static u32 image_of(u32 ea, u32 size) {                                // the one program whose code can lie there, ~0: several can, or none does
@@ -378,7 +404,7 @@ static void find_images() {                                           // all_loc
     auto moves = [&](u32 i) { if (readable(images[i].begin, images[i].size)) movable.push_back(wanderer(i, std::vector<u8>(g + images[i].begin, g + images[i].begin + images[i].size))); }; for (u32 i = 0; i < kSpuProgramCount; i++) if (images[i].size && kSpuList[i]->relocatable) moves(i);
     for (u32 i = 0; i < kSpuProgramCount; i++) if (spu_is_ours(i)) { const SpuProgram& q = *kSpuList[i]; for (u32 k = 0; k < q.repair_count; k++) if (u32 there = 0; const int r = spu_repair(q, k, g, there)) { if (r < 0) stop("%s: at %X stands %08X, not %08X: the repair does not fit", q.name, q.guest + q.repairs[k].at, there, q.repairs[k].was); log("%s: a mistake of the game at %X is put right", q.name, q.guest + q.repairs[k].at); } }
     for (u32 i = 0; i < kSpuProgramCount; i++) if (images[i].size && kSpuList[i]->relocatable && kSpuList[i]->repair_count) moves(i);      // as it is now too: the game may copy it before or after
-    spu_recognise = recognise; if (wandering) image_low = 0;      // they may stand anywhere: the table covers all of the console's memory then
+    spu_recognise = recognise; spu_moved = moved; if (wandering) image_low = 0;      // they may stand anywhere: the table covers all of the console's memory then
     if (image_high > image_low) { image_page.resize(wandering ? 0x100000 : ((image_high - 1 - image_low) >> 12) + 1); for (u32 i = 0; i < kSpuProgramCount; i++) if (images[i].size) for (u32 x = (images[i].begin - image_low) >> 12; x <= (images[i].begin + images[i].size - 1 - image_low) >> 12; x++) image_page[x] = image_page[x] || i >= 254 ? 255 : (u8)(i + 1); }
 }
 SYS(170, spu_thread_group_create) {  // (id*, threads, priority, { name length, name, type, container })
