@@ -282,7 +282,7 @@ static constexpr u32 kBands = 32;
 struct Surface : Image, Place {
     Scale scale; u32 across(u32 x) const { return grown(x, scale.x); } u32 edge(u32 y) const { return grown(y, scale.y); }
     bool numbers = false;                                             // holds the bytes of a depth picture, though it looks like colour: a mean of such pixels would be nonsense
-    Form form; Kept kept; bool temporary; Region valid, dirty, hollow; u64 painted; u64 used, checked, settled, bound, looked, remembered; Rect settled_at; bool settled_stencil, old_stencil; u32 aa_x, aa_y; u64 sample[kBands]; std::vector<std::pair<u32, u64>> partly; u8 doubt, lost_beside;      // partly: pages that hold other things too, with a sum of our bytes in them. temporary: a copy in another form or size, for a texture; never dirty
+    Form form; Kept kept; bool temporary; Region valid, dirty, hollow; u64 painted; u64 used, checked, settled, bound, looked, remembered, marked; Rect settled_at; bool settled_stencil, old_stencil; u32 aa_x, aa_y; u64 sample[kBands]; std::vector<std::pair<u32, u64>> partly; u8 doubt, lost_beside;      // partly: pages that hold other things too, with a sum of our bytes in them. temporary: a copy in another form or size, for a texture; never dirty
                                                                       // hollow: parts that count as valid although nothing was brought there (strips_are_lost, fetch). settled_stencil: the last writing was only of the stencil; old_stencil: of a copy of a depth picture as colour, its lowest byte (blue) is behind
 };
 static u64 paint_clock;                                               // Surface::painted, never the same twice: a texture that was copied out of a picture on the card knows whether it is still the same picture
@@ -310,6 +310,20 @@ static void remember(Surface& s) {                                    // before 
     if (!exact || s.space == MAIN || s.temporary) return;
     if (current(s)) return; s.remembered = page_clock; s.doubt = s.lost_beside = 0; s.partly.clear(); u32 a = s.offset >> 12, b = (u32)((last(s) - 1) >> 12); Rect m[3]; auto one = [&](u32 p) { u32 n = lines(s, (u64)p << 12, (u64)(p + 1) << 12, m); if (n && bytes_in(m, n) < 4096) s.partly.push_back({ p, sum(s, m, n) }); };
     if (s.row == s.pitch) { one(a); if (b != a) one(b); } else for (u32 p = a; p <= b; p++) one(p);
+}
+// A picture with gaps between its lines shares every page with others. Is a page written and our bytes in it are as before, then that was a neighbour, or somebody wrote the very bytes that memory still had from a picture ago. One game draws a layer 1280x704 with 10240 bytes a line,
+// and in the same picture its SPUs write the finished light there, 8 bytes a pixel: where nothing moved that was the same light, our layer stayed, and its bytes shone through in green. So before such a picture begins to count, the bytes under it, which nobody may read any more, get a
+// mark every 256 bytes. Who writes there takes the marks away. Another picture may lie in the same pages and be newer than memory (the light of the last picture, of which this layer covered only the left half): for that one the marks are no news. So what others
+// wrote is taken note of before, and the marks themselves are taken out of the record of written pages
+static bool look(Space space, u64 from, u64 to);
+static void mark_old(Surface& s, const Rect& r) {
+    if (!exact || s.space == MAIN || s.temporary || s.swizzled || s.row == s.pitch || (s.marked && s.marked == s.remembered && current(s))) return; look(LOCAL, s.offset, last(s));
+    Rect m[3], i; for (u32 p = s.offset >> 12, e = (u32)((last(s) - 1) >> 12); p <= e; p++) {      // a page that is all ours needs none: whoever writes there is always news
+        const u32 n = lines(s, (u64)p << 12, (u64)(p + 1) << 12, m); if (!n || bytes_in(m, n) >= 4096) continue;
+        for (u32 k = 0; k < n; k++) if (meet(m[k], r, i)) for (u32 y = i.y0; y < i.y1; y++) for (u32 x = align(i.x0, 8); x + 8 <= i.x1; x += 256) { const u32 at = s.offset + y * s.pitch + x; const u64 mark = (at ^ 0x9D5A3C71u) * 0x9E3779B97F4A7C15ull; memory->write(LOCAL, at, &mark, 8); }
+    }
+    static std::vector<u32> own; own.clear(); memory->written(LOCAL, s.offset, (u32)(last(s) - s.offset), own); for (Surface* x : surfaces) if (x != &s && near_to(*x, s) && !x->dirty.empty()) { x->remembered = 0; remember(*x); }
+    s.remembered = 0; remember(s); s.marked = s.remembered;
 }
 static void news(Surface& s, u32 from, u32 to) {                      // the pages from..to were written
     Rect m[3]; bool any = false; for (u32 p = std::max(from, s.offset >> 12), e = std::min(to, (u32)((last(s) - 1) >> 12) + 1); p < e; p++) {
@@ -631,10 +645,10 @@ static void written(Surface& s, const Rect& r, bool only_stencil) {
     for (size_t i = 0; i < surfaces.size(); i++) if (Surface* x = surfaces[i]; x != &s && near_to(*x, s) && !x->valid.empty()) {
         if (like(*x, s)) { Rect m[2]; const bool keeps = only_stencil && shows_stencil(*x, s); for (u32 k = onto(s, r, *x, m); k-- > 0;) if (keeps) x->old_stencil |= touches(x->valid, m[k]); else if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); changed = true; } } else { Rect w; bool one = whole_lines(s, r, w); if (!one) { if (crumbs(*x, s) && s.row == s.pitch && (u64)(r.x1 - r.x0) * 4 >= (u64)s.row * 3) one = true, w = { 0, r.y0, s.row, r.y1 }; else w = r; } u64 a = s.offset + (u64)w.y0 * s.pitch + w.x0, b = s.offset + (u64)(w.y1 - 1) * s.pitch + w.x1; if (a >= last(*x) || x->offset >= b) continue;
             if (shadows_leave_nothing && x->swizzled && x->form.depth && !s.form.depth && s.offset + (u64)r.y0 * s.pitch + r.x0 < last(*x) && x->offset < s.offset + (u64)(r.y1 - 1) * s.pitch + r.x1) { x->dirty.clear(); x->valid.clear(); changed = true; continue; }
-            if (one) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } if (gone) { changed = true; if (!(w == r)) { if (s.dirty.empty()) remember(s); add(s.valid, w); add(s.dirty, w); cut(s.hollow, w); } } continue; }      // every byte from a to b is new, or is right here. Of a folded picture (a shadow map) the rest stays valid too: its bytes lie in one row; a game may still read them
+            if (one) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } if (gone) { changed = true; if (!(w == r)) { if (s.dirty.empty()) { mark_old(s, w); remember(s); } add(s.valid, w); add(s.dirty, w); cut(s.hollow, w); } } continue; }      // every byte from a to b is new, or is right here. Of a folded picture (a shadow map) the rest stays valid too: its bytes lie in one row; a game may still read them
             if (!x->dirty.empty()) { statistics.forced_stores++; store_for = &s; store_why = "drawn over"; store_part = r; store(x); } x->valid.clear(); changed = true; }
     }
-    if (changed) { if (s.dirty.empty()) remember(s); add(s.valid, r); add(s.dirty, r); stamp++; if (s.dirty.size() > 24) store(&s); if (s.valid.size() > 48) s.valid = s.dirty; } s.settled = stamp; s.settled_at = r; s.settled_stencil = only_stencil;
+    if (changed) { if (s.dirty.empty()) { mark_old(s, r); remember(s); } add(s.valid, r); add(s.dirty, r); stamp++; if (s.dirty.size() > 24) store(&s); if (s.valid.size() > 48) s.valid = s.dirty; } s.settled = stamp; s.settled_at = r; s.settled_stencil = only_stencil;
 }
 static void memory_changed(const Place& p) {                          // rows of memory were written. Everything of images there that these bytes do not touch stays
     for (Surface* x : surfaces) if (near_to(*x, p) && !x->valid.empty()) {

@@ -1,0 +1,15 @@
+[
+    ('tiles.h', '((line >> 2 ^ x32 >> 1) & 1) << 7', '((line >> 2) & 1) << 7', 'tiles'),
+    ('tiles.h', 'a ^= ((a >> 12 ^ odd) & 1) << 9;', 'a ^= ((a >> 12) & 1) << 9;', 'tiles'),
+    ('tiles.h', 'a ^= (a >> 11 & 1) << 10;', '', 'tiles'),
+    ('tiles.h', '(k == 1 ? 2 : k == 2 ? 1 : k) + y', '(k == 1 ? 2 : k == 2 ? 1 : k)', 'tiles'),
+    ('tiles.h', '(k == 1 ? 2 : k == 2 ? 1 : k)', 'k', 'tiles'),
+    ('tiles.h', 'if (power == 2) k = (k + (y & 1) * 2) & 3;', '', 'tiles'),
+    ('tiles.h', '((k + bank) & 3) << 14', 'k << 14', 'tiles'),
+    ('tiles.h', 'number = y * n + x + first;', 'number = y * n + x;', 'tiles'),
+    ('gcm', 'LIB(cellGcmUnbindTile) { tiles.bind(A(0), false);', 'LIB(cellGcmUnbindTile) {', 'tiles'),
+    ('gcm', 'tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7) & 3);', '', 'tiles'),
+    ('tiles.h', 'where[k]), *b', 'where[k ^ 1]), *b', 'tiles'),
+    ('tiles.h', 'if (stands < all) { if (kOut) memcpy(rows + k, area + stands, m);', 'if (stands < all) { if (kOut) memcpy(rows + k, area + stands + 32, m);', 'tiles'),
+    ('gcm', 'if (const u32 a = place(s, t.from, t.to - t.from)) {', 'if (const u32 a = place(s, t.from, 1)) {', 'tiles'),
+]

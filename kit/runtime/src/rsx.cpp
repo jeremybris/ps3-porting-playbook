@@ -645,6 +645,7 @@ void chip_method(State& s, u32 method, u32 value) {
     }
 }
 void chip_tell(u32 method) { kind_of[method >> 2] |= TOLD; }
+void chip_gate(State& s) { statistics.gates++; chip_waited(s); }
 void chip_waited(State&) { if (!chip) return; memory_may_have_changed(); changed_outside(*chip); }
 void chip_before_label(State& s, bool counts) {
     if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](u32 at) { return glance(at); }); c.recorded = true; changed_outside(c); } if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();

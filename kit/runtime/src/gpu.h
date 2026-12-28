@@ -200,7 +200,7 @@ u64 recording_number();                                               // the num
 u64 state_number();                                                   // changes when a new command buffer has begun or this part has drawn itself: everything bound or set in the command buffer is gone
 extern void (*before_render_end)();                                   // called just before vkCmdEndRendering, also when a copy or a full ring ends it: to end a query. May be null
 extern u32 validation_messages;                                       // counted while Settings::check is on
-struct Statistics { u64 passes, barriers, submits, transfers, loads, loaded, stores, stored, forced_stores, block_copies, reshapes, begun_anew, images_again, uploads, uploaded, hashed, copies, blits, ring_waits, found_changed, asked, ask_ticks, pages_written, surfaces_made, chains, presents, waited, direct, shelved, shelves, imports_dropped, doubts, looks, resized, card_work, images, blocks, bytes; }; extern Statistics statistics;   // since the start; the last three: now
+struct Statistics { u64 passes, barriers, submits, transfers, loads, loaded, stores, stored, forced_stores, block_copies, reshapes, begun_anew, images_again, uploads, uploaded, hashed, copies, blits, ring_waits, found_changed, asked, ask_ticks, pages_written, surfaces_made, chains, presents, waited, direct, shelved, shelves, imports_dropped, doubts, gates, looks, resized, card_work, images, blocks, bytes; }; extern Statistics statistics;   // since the start; the last three: now
 
 // ---- for effects of a game on the graphics card, and for a game that wants another shape of the picture
 // surfaces.cpp: the image that holds this part of memory (bytes: of a pixel) and where in it. write: all of it is going to be written, image_filled must follow; else it is brought up to date. false: there is none
@@ -217,6 +217,7 @@ u32 chip_values(State&, u32 method, u32 step, const u8* words, u32 n);   // the 
 // The same for whole commands as they stand in the queue, header after header, at most `most`: returns the bytes of the commands that are done, headers: how many. It stops before a command that is more than values; done: so many values of that one are taken already
 u32 chip_run(State&, const u8* commands, u32 bytes, u32 most, u32& headers, u32& done);
 void chip_tell(u32 method);                                            // from now on method() in gcm.cpp hears this one too (the graphics thread)
+void chip_gate(State&);                                               // the same for a gate in the commands (a jump to itself) that somebody has opened
 void chip_waited(State&);                                             // the chip has waited for a label (0x68), and the wait is over: what the CPU or an SPU wrote meanwhile counts from here on
 inline u32 counting_label = 0;                                        // a label (its place, 1D6C) in which the game counts how far the chip is, before every draw. No picture is brought back to memory at it; the next other label or the end of the picture does that. Only for a game that has another label between the last draw into a picture
                                                                       // and the moment when a processor reads it: whoever waits for this count alone gets the old picture. 0: there is none
