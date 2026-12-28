@@ -155,7 +155,7 @@ float dot0(vec4 a, vec4 b) { precise vec4 p = mul0(a, b); precise float r = p.x 
     { "real(", "float real(int at) { return uintBitsToFloat(word(at)); }\n" },
     { "short_real(", "float short_real(int at) { return unpackHalf2x16(half_word(at)).x; }\n" },
     { "whole(", "float whole(int at) { return float(int(half_word(at) << 16) >> 16); }\n" },
-    { "fraction(", "float fraction(int at) { return max(whole(at) / 32767.0, -1.0); }\n" },
+    { "fraction(", "float fraction(int at) { return (whole(at) * 2.0 + 1.0) / 65535.0; }\n" },      // 0 is 1/65535, not 0: games divide by it (as RPCS3 found, its pull request 12450)
     { "one_byte(", "float one_byte(int at) { return float(data[at >> 2] >> (uint(at & 3) * 8u) & 255u); }\n" },
     { "packed_normal(", "vec3 packed_normal(int at) { int w = int(word(at)); return max(vec3(w << 21 >> 21, w << 10 >> 21, w >> 22) / vec3(1023.0, 1023.0, 511.0), vec3(-1.0)); }\n" },
     // general shaders (gpu.h): what the others have in their text is a value here
@@ -288,12 +288,13 @@ struct VertexTranslator {
             if (i.end() && pc != (u32)last) body += "return;\n";
         }
     }
+    // The places to return to stand in `back` and `further`, the last one first. An array with a counted index hangs the compiler of Intel's driver (Arc, 27 December 2026) at a program with two calls
     void numbered() {
         std::bitset<kProgram + 1> start; u32 first = s(0x1EA0) % kProgram; start[first] = true; for (u32 pc = 0; pc < kProgram; pc++) if (reached[pc]) { VertexWords i = at(pc); if (i.jump() || i.call()) start[i.target()] = start[pc + 1] = true; else if (i.scalar() == S_RET || i.end()) start[pc + 1] = true; }
-        body += "int next = " + n(first) + ", stack[8], depth = 0;\nfor (int steps = 0; steps < 65536; steps++) switch (next) {\n"; bool open = false;                        // the chip ends programs that run too long
+        body += "int next = " + n(first) + ", depth = 0; ivec4 back = ivec4(0), further = ivec4(0);\nfor (int steps = 0; steps < 65536; steps++) switch (next) {\n"; bool open = false;                        // the chip ends programs that run too long
         for (u32 pc = 0; pc <= (u32)last; pc++) { if (!reached[pc]) { if (open) body += "return;\n"; open = false; continue; } if (start[pc] || !open) body += "case " + n(pc) + ":\n"; open = true; VertexWords i = at(pc); one(pc);
-            if (i.jump()) body += "if (" + taken(i) + ") { next = " + n(i.target()) + "; continue; }\n"; else if (i.call()) body += "if (" + taken(i) + " && depth < 8) { stack[depth++] = " + n(pc + 1) + "; next = " + n(i.target()) + "; continue; }\n";
-            else if (i.scalar() == S_RET) body += "if (" + taken(i) + ") { if (depth == 0) return; next = stack[--depth]; continue; }\n"; if (i.end()) body += "return;\n"; }
+            if (i.jump()) body += "if (" + taken(i) + ") { next = " + n(i.target()) + "; continue; }\n"; else if (i.call()) body += "if (" + taken(i) + " && depth < 8) { further = ivec4(back.w, further.xyz); back = ivec4(" + n(pc + 1) + ", back.xyz); depth++; next = " + n(i.target()) + "; continue; }\n";
+            else if (i.scalar() == S_RET) body += "if (" + taken(i) + ") { if (depth == 0) return; depth--; next = back.x; back = ivec4(back.yzw, further.x); further = ivec4(further.yzw, 0); continue; }\n"; if (i.end()) body += "return;\n"; }
         body += "default: return;\n}\n";
     }
     string fetch(u32 k) {                                             // attribute k as vec4: missing parts are 0, 0, 0, 1

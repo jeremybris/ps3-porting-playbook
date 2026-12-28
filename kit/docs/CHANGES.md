@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 27 December 2026: shorts as fractions, and a hang in Intel's driver
+- **Vertex values of type 1 (S1)** are (2 x + 1) / 65535, so 0 is 1/65535 and both ends are exactly 1 and -1. It was x / 32767, not below -1. As RPCS3 found (its pull request 12450; the fact only). Test `steps`.
+- **Vertex programs with calls** (`numbered`, shaders.cpp) kept the places to return to in an array with a counted index. The compiler of Intel's driver never came back from that, so `steps` did not finish on such a card, and a game with such a program would stand still there. Two vectors that are shifted do the same.
+
 ## 27 December 2026: encrypted SPU programs, saved games that a list leaves out, three small calls
 - **System calls 156 and 260 with an encrypted SPU program** open the decrypted copy that game.txt names as [data] (`open_decrypted`, files.cpp). The program ended there before. Only a program that is a file of its own, not one in the middle of another file. Test `encryptedspu`.
 - **A list no longer passes over a saved game that another program holds, or a damaged one, without a word**: it is logged, and the player hears that there is one which cannot be read if nothing else is there. If the game then saves over one that was held, the state it never saw is kept as `~kept`. Test `saveunseen`.
