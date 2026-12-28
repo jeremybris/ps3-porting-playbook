@@ -123,6 +123,7 @@ static u64 list_back(Ppu& c, u8*) {
     const u32 r = (u32)c.r[3], in = (u32)c.r[4], out = (u32)c.r[5]; P.first = rd(out); P.seen = rd(in); const u32 of = mem(48 * 8); memset(g + of, 0, 48 * 8); for (size_t i = 0; i < P.of.size(); i++) strcpy(text(g, of + 48 * (u32)i), P.of[i]);
     st32(g + out, P.mark); st32(g + out + 4, P.named ? str(P.named) : 0); st32(g + out + 8, (u32)P.of.size()); st32(g + out + 12, P.of.empty() ? 0 : of); st32(g + r, (u32)P.result); return 0;
 }
+static struct { const char* name; u32 option; s32 result; u32 seen; } N; static u64 name_back(Ppu& c, u8*) { const u32 r = A(0), in = A(1), out = A(2); N.seen = rd(in + 4); st32(g + out, N.name ? str(N.name) : 0); st32(g + out + 8, N.option); st32(g + r, (u32)N.result); return 0; }
 static u32 gone_calls, gone_user, gone_kb; static s32 gone_result; static std::string gone_name; static u64 gone_back(Ppu& c, u8*) { gone_calls++; gone_user = rd(A(0) + 16); gone_name = text(g, A(1) + 4); gone_kb = rd(A(1) + 36); CHECK(rd(A(1) + 40)); st32(g + A(0), (u32)gone_result); return 0; }
 static void t_savedelete(Ppu& c) {
     Home h; const std::string id = game_file().title_id, one = id + "-A", two = id + "-B"; static u32 li = native_descriptor(list_back), back = native_descriptor(gone_back); u32 list = mem(16); memset(g + list, 0, 16);
@@ -156,6 +157,12 @@ static void t_savedelete(Ppu& c) {
     CHECK(ask("*", all, 2, { NO, YES }) == 0 && there() == "BO" && gone_calls == 1 && gone_name == one && gone_user == 7); make(one, 9);      // the newest is asked about first
     CHECK(ask("*", all, 2, { YES }, 0, 4) == 0 && there() == "BO" && gone_name == one); make(one, 9); CHECK(ask("*", all, 2, { YES }, 0, 2) == 0 && there() == "BO"); make(one, 9); CHECK(ask("*", all, 2, { YES }, 0, 3) == 0 && there() == "AO" && gone_name == two);      // the oldest, the last, the newest
     CHECK(ask("*", all, 1, { YES }) == 0 && there() == "O"); CHECK(ask("*", all, 0, { YES }) == 1 && there() == "O" && !gone_calls); CHECK(ask("OTHER", all, 1, { YES }) == 0 && there().empty() && gone_name == "OTHER-GAME");      // another game's only when the game asks for it by name
+    // the game names the one that goes, and says whether the player is still asked
+    make(one, 9); make(two, 6); make("OTHER-GAME", 3); static u32 nm = native_descriptor(name_back); auto fixed = [&](const char* name, u32 option, std::vector<Answer> answers, s32 result = 0, const char* prefix = "*") {
+        st32(g + list + 8, str(prefix)); N = { name, option, result, 99 }; gone_calls = 0; const u32 b = set_buffer(8, 2, 48 * 8); return player_says(answers, [&] { return L(cellSaveDataFixedDelete, list, b, nm, back, ~0u, 7); }); };
+    CHECK(fixed(two.c_str(), 0, {}) == 1 && N.seen == 2 && there() == "ABO" && !gone_calls); CHECK(fixed(two.c_str(), 0, { NO }) == 1 && asked == 1 && there() == "ABO"); CHECK(fixed(two.c_str(), 1, {}, 1) == 0 && there() == "ABO" && !gone_calls); CHECK(fixed(two.c_str(), 1, {}, -4) == 0xFFFFFFFF8002B401ull && there() == "ABO");
+    CHECK(fixed(nullptr, 1, {}) == BAD && fixed(two.c_str(), 2, { YES }) == BAD && there() == "ABO"); for (const char* n : { "", ".", "..", "*", "../savedata", "OTHER-GAME", "C:" }) CHECK(fixed(n, 1, { YES }) == 1 && !gone_calls && there() == "ABO");
+    CHECK(fixed(two.c_str(), 0, { YES }) == 0 && asked == 1 && there() == "AO" && gone_calls == 1 && gone_name == two && gone_user == 7 && gone_kb == 36); CHECK(fixed(one.c_str(), 1, {}) == 0 && asked == 0 && there() == "O" && gone_name == one); CHECK(fixed("OTHER-GAME", 1, {}, 0, "OTHER") == 0 && there().empty());
     // the older call with the console's own list
     make(one, 9); make(two, 6); CHECK(old({}) == 1 && there() == "AB"); CHECK(old({ NO, YES }) == 0 && there() == "A"); CHECK(old({ Answer::CANCEL }) == 1 && there() == "A");
 }
