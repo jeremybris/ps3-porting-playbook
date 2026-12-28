@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: a number that the chip draws and the processor reads
+- **A target of one pixel in graphics memory gets into memory by itself**, a picture or so later and without anybody waiting (`glance`, `glances_arrive`, surfaces.cpp). A game with automatic exposure shrinks the picture down to one pixel, the mean brightness, and its processor may read that from graphics memory. No command tells of it, so the value never came and the scene stayed at the first exposure: 30 to 57 % of the picture was plain white. What the processor writes there itself meanwhile stays. Tests: `rsx`, "one pixel for the CPU" (which targets count, and when), with seven planted mistakes; `holes`, cases 6 to 6e, on the graphics card.
+
 ## 27 December 2026: small functions of the system that one more game asked for
 - `SBCSstoUTF8s` (tables 5 and 29), `cellGameGetSizeKB`, `cellSysutilEnableBgmPlayback`, `cellSysutilDisableBgmPlayback`, `cellSysutilGetBgmPlaybackStatus2`, `cellFsUtime` (as system call 815), `cellVoiceSetMuteFlag`, system calls 630 and 631 (lamps and switches of a developer's console: always 0). Tests: `l10n`, `smallcalls`, `voice`, `clock`.
 - `sceNpInit` and `sceNp2Init` may both be started, the older one first, as on the console; the second one was refused before, and a game with both ended its network library. Test: `npsignedout`.
