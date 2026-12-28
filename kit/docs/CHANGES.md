@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 27 December 2026: exact answers to a game's questions about what is visible
+- **`TMX_EXACT_REPORTS`** (`report_noted`, gcm.cpp): questions whose answers go into the library's places or its window in main memory used to get the newest value that was there, a picture old. A game that takes the next 200 places in every picture got the answer for another thing: patches of water and rocks were left out, sometimes for seconds, while the rest looked right. With the variable these questions are noted like those that go straight into memory, and one wait answers all of them. Measured in such a game: 58 pictures a second before and after; one wait for each question, as the variable did until now, brought 20 to 25.
+- Off unless a game asks for it: `set = TMX_EXACT_REPORTS 1` in `[start]`. **How to see that a game needs it:** things in plain sight come and go; record two pictures (`TMX_CAPTURE`) and compare the places in their commands 0x1800: other places in the next picture = it needs it. Test `exactreports` (the choice; the answers themselves: `rsx`, "reports together").
+
 ## 27 December 2026: shorts as fractions, and a hang in Intel's driver
 - **Vertex values of type 1 (S1)** are (2 x + 1) / 65535, so 0 is 1/65535 and both ends are exactly 1 and -1. It was x / 32767, not below -1. As RPCS3 found (its pull request 12450; the fact only). Test `steps`.
 - **Vertex programs with calls** (`numbered`, shaders.cpp) kept the places to return to in an array with a counted index. The compiler of Intel's driver never came back from that, so `steps` did not finish on such a card, and a game with such a program would stand still there. Two vectors that are shifted do the same.

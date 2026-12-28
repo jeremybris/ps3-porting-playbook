@@ -21,4 +21,10 @@ static void old_report(Ppu& c) {
     { u64 t = micros(); while (rd(control + 4) != rd(control) && micros() - t < 2000000) Sleep(1); } CHECK(!L(cellGcmIoOffsetToAddress, rd(control), h)); st32(g + rd(h), 0x20000000 | AT); _ReadWriteBarrier(); st32(g + control, at - io + AT); u64 t = micros(); while (rd(control + 8) != 550002 && micros() - t < 2000000) Sleep(1); CHECK(rd(control + 8) == 550002);
     CHECK(ld64(g + main_at)); CHECK(ld64(g + local_at)); CHECK(ld64(g + own)); CHECK(!ld64(g + place + 0x4340) && !ld64(g + local + 0x4320)); for (u32 i = 0; i < 8; i += 4) st32(g + local_at + i, 0);
 }
+// Which questions are noted for an exact answer: always those that go straight into memory, the library's own places (0x66626660, and the window in main memory) only when the game's file asks for it
+namespace tmx::rt { bool report_noted(u32 to, const char* exact); }
+static void noted(Ppu&) {
+    for (const char* e : { (const char*)nullptr, "", "0", "1" }) { CHECK(tmx::rt::report_noted(0xFEED0001, e)); CHECK(tmx::rt::report_noted(0xFEED0000, e)); const bool all = e && *e == '1'; CHECK(tmx::rt::report_noted(0x66626660, e) == all); CHECK(tmx::rt::report_noted(0xBAD68000, e) == all); }
+}
+static Test t3("exactreports", noted);
 static Test t1("oldflip", old_flip), t2("oldreport", old_report);

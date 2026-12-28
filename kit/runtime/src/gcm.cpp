@@ -102,6 +102,7 @@ struct Waiting { u32 what, rounds = 0; u64 since = 0; ~Waiting() { if (since) wa
 static u32 semaphore_place(u32 dma, u32 offset) { return (dma == 0x56616660 || dma == 0x56616661 ? device : labels) + (offset & 0xFFF); }
 static u64 spent[4];                                                  // ticks of the thread: draws, before labels (sending, waiting for the chip, giving memory back), flips, looking at memory after waits
 static void write_report(u32 a, u64 samples) { st32(g + a + 8, (u32)samples); st32(g + a + 12, 0); _ReadWriteBarrier(); st64(g + a, micros() * 1000); if (game.reported) game.reported(a, samples); }
+bool report_noted(u32 to, const char* exact) { return to == 0xFEED0001 || to == 0xFEED0000 || (exact && *exact && *exact != '0'); }      // to: register 0x1A8; exact: TMX_EXACT_REPORTS. Is the answer noted and written exactly, or is the newest one there good enough?
 static void answer_reports() { if (drawing) gpu::chip_answers(chip, write_report); }
 static void before_label(bool counts = false) { gpu::Ticks t{ spent[1] }; answer_reports(); gpu::chip_before_label(chip, counts); }
 static u64 idled;
@@ -190,7 +191,9 @@ static void method(Thread& t, u32 at, u32 x) {
     case 0x1D70: before_label(gpu::counting_label && chip(0x1D6C) == gpu::counting_label); st32(g + semaphore_place(0, chip(0x1D6C)), (x & 0xFF00FF00) | (x & 0xFF) << 16 | (x >> 16 & 0xFF)); break;
     case 0x1D74: before_label(); st32(g + semaphore_place(0, chip(0x1D6C)), x); break;
     case 0x1800: { const u32 to = chip(0x1A8), o = x & 0xFFFFFF, a = to == 0xBAD68000 ? io_address(0x0E000000 + o) : to == 0xFEED0001 ? io_address(o) : to == 0xFEED0000 ? kLocal + o : reports + (o & 0x7FFF); if (!a) { log("report to %X, which is not mapped", x); break; }      // where to: a window for reports in main memory, main memory itself (an early game waits 0.2 s for each that does not come), graphics memory, the library's own place
-        if (drawing && (to == 0xFEED0001 || to == 0xFEED0000)) { if (game.asked) game.asked(a); gpu::chip_ask(x, a); break; } before_label(); u64 samples = 0; gpu::chip_report(chip, x >> 24, samples); write_report(a, samples); break; }
+        // The other two places give the newest value that is there, a picture old: right for a game that asks about the same thing at the same place every time. One that takes the next places round and round gets the answer for another
+        // thing, and what stands in plain sight is left out, a patch here and a patch there. Such a game sets TMX_EXACT_REPORTS=1 ([start]): its questions are noted too, and one wait answers all of them
+        static const char* exact = getenv("TMX_EXACT_REPORTS"); if (drawing && report_noted(to, exact)) { if (game.asked) game.asked(a); gpu::chip_ask(x, a); break; } before_label(); u64 samples = 0; gpu::chip_report(chip, x >> 24, samples); write_report(a, samples); break; }
     case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); close_when_asked(); break; }
     case 0xEB00: before_label(); if (u32 f = user_handler) interrupt(f, x); break;
     }
