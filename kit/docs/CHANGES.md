@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 28 December 2026: room for what the game installs itself, and a trophy card in the game's own look
+Written by an AI (Claude). Found while the setup of James Bond 007: Blood Stone (BLUS30289) was made.
+- **`installs` below `[disc]` in game.txt**: megabytes that the game copies to the console's hard disk by itself at its first start (3.7 GB there). The setup did not count them: a drive with room for the setup only was accepted, and the game ran out of room later. `space_for` (`launcher/src/app.cpp`) adds what is not there yet, and recomplauncher.json says it. A game without the line: nothing changes.
+- **The card of a trophy takes the colours of `launcher/look/colours.h`** (KEY, PAPER, DIM) and has a straight edge and no rust when the game has a look of its own. Until now it was the first game's brown sheet metal in every port. A game without a look keeps it as it was. Test `tests/trophies/card_test.py`.
+- **A program built with `build_runtime.py` has the colours of the game's messages too.** Only the packed one had them, so whoever made the port judged another look than the players'. Its headlines stay in Windows' letters: the lettering is packed into the release only.
+
 ## 28 December 2026: the last row of a small picture whose size does not come out even
 Written by an AI (Claude). Found in Army of TWO: The 40th Day (BLUS30408).
 - **A purple and green band along the lower edge** at 1600x900 and 2880x1620, never at 1080p or 1440p, and only after the pause menu had been open. The glow of the picture is made in small steps; one has 91 rows, at 125 % that is 113.75, and the image has 114. The viewport was 113.75 high, and the graphics card (seen on an Intel Arc B390) did not draw row 114, though its centre lies inside. What the memory held there before, numbers that are none among it, went through every blur after it. So long as that memory was still empty nobody saw it.
