@@ -78,11 +78,13 @@ static bool older_program_at(const u8* p, size_t bytes, size_t& whole, Program* 
     return true;
 }
 static bool older_head(const u8* p) { return !p[0] && !p[1] && p[2] == 0x1B && (p[3] == 0x5B || p[3] == 0x5C); }
+// Byte 11 of the head is flags (what else the compiler wrote behind the text), not a kind of program: 3 is common, other games have others. The text begins behind the head whatever it is
 static bool program_at(const u8* p, size_t bytes, size_t& whole, Program* to) {          // whole: how many bytes would be needed, 0 = no program starts here
-    whole = 0; if (older_head(p)) return older_program_at(p, bytes, whole, to); if (memcmp(p, "CGB", 4) || big(p + 4, 4) || p[10] > 1 || p[11] != 3) return false; u32 n = (u32)big(p + 8, 2); if (!n || n & 15 || (p[10] ? n > 1024 * 16 : n > 512 * 16)) return false; whole = 32 + (size_t)n; if (bytes < whole) return false;
+    whole = 0; if (older_head(p)) return older_program_at(p, bytes, whole, to); if (memcmp(p, "CGB", 4) || big(p + 4, 4) || p[10] > 1 || p[11] > 7) return false; u32 n = (u32)big(p + 8, 2); if (!n || n & 15 || (p[10] ? n > 1024 * 16 : n > 512 * 16)) return false; whole = 32 + (size_t)n; if (bytes < whole) return false;
     const u8* t = p + 32; if (!p[10]) { for (u32 i = 0; i < n; i += 16) if ((t[i + 15] & 1) != (i + 16 == n)) return whole = 0, false; }                     // only the last instruction ends the program
     if (to) { to->fragment = p[10]; memcpy(to->head, p, 32); to->text.assign(t, t + n); } return true;
 }
+bool program_from(const u8* head, Program& to) { size_t whole; return program_at(head, 32 + 1024 * 16, whole, &to); }
 void programs_in(const u8* d, size_t bytes, std::vector<Program>& to) {
     Program x; size_t whole; const u8* end = d + bytes; auto next = [&](const u8* p, u8 mark) { const u8* q = p < end ? (const u8*)memchr(p, mark, (size_t)(end - p)) : nullptr; return q ? q : end; };
     for (const u8 *p = d, *c = next(d, 'C'), *o = next(d, 0x1B);;) {                                     // the next one of either form: "CGB", or 00 00 1B 5B or 5C
