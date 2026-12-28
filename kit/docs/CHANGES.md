@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 27 December 2026: signals to an SPU, and programs that a game moves about
+- **A signal to an SPU that waits for it is handed over at once** (`signal`, spu_threads.cpp). On the console the SPU has it in the same moment. Here its thread has to wake up first, and a second signal replaced the first one meanwhile: a loader that sends the numbers of its jobs like this stood still now and then. Test: `spusignals`.
+- **ELF images whose name ends in `.pic`, linked for the very beginning, run anywhere** (`spu_programs.py`), and the functions of their own table are entries. Sony's sound library brings its effects like this.
+- **Programs that run anywhere are also known by their bytes** (`movable`, `recognise`), when the game copied them somewhere else in its memory first. Until now they were interpreted: 59 % of the sound came late, then none of 73,197 blocks. All of their code has to be there: several begin alike, and the first that fits a little would run on where another one's code stands. Tests: `spu_programs_test.py`, `spucopied`.
+
 ## 27 December 2026: a number that the chip draws and the processor reads
 - **A target of one pixel in graphics memory gets into memory by itself**, a picture or so later and without anybody waiting (`glance`, `glances_arrive`, surfaces.cpp). A game with automatic exposure shrinks the picture down to one pixel, the mean brightness, and its processor may read that from graphics memory. No command tells of it, so the value never came and the scene stayed at the first exposure: 30 to 57 % of the picture was plain white. What the processor writes there itself meanwhile stays. Tests: `rsx`, "one pixel for the CPU" (which targets count, and when), with seven planted mistakes; `holes`, cases 6 to 6e, on the graphics card.
 
