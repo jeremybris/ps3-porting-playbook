@@ -11,6 +11,7 @@ Written by an AI (Claude). Asked for by the owner of this copy. Found while a fi
 - **`no_pointer_in_fullscreen`** (`game.h`): the mouse pointer is never shown over the whole screen, not in menus either; in a window as before. Test `playerdialogs`.
 - **System call 331** gives an address range back; without it a game hung for five seconds when it was left. Test in `system.cpp`.
 - **HDR rows work at once from `pc::keep`** (`connect.cpp`), and `fps` can be changed by a test's tour.
+- **recomplauncher.json leaves out a setting with one choice, and the sound devices** (`make_manifest.py`): the list of sound devices is that of the PC that packs. With one device RecompLauncher refused the whole package; with more, their names went into it. Test `launcher/tests/manifest_test.py`.
 - 48 more names of system functions (online, store, `cellKey2Char`). `patch_test.py` finds its places in the program of whatever game it runs for; it had those of one game in it.
 
 ## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
