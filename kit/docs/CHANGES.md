@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 27 December 2026: small functions of the system that one more game asked for
+- `SBCSstoUTF8s` (tables 5 and 29), `cellGameGetSizeKB`, `cellSysutilEnableBgmPlayback`, `cellSysutilDisableBgmPlayback`, `cellSysutilGetBgmPlaybackStatus2`, `cellFsUtime` (as system call 815), `cellVoiceSetMuteFlag`, system calls 630 and 631 (lamps and switches of a developer's console: always 0). Tests: `l10n`, `smallcalls`, `voice`, `clock`.
+- `sceNpInit` and `sceNp2Init` may both be started, the older one first, as on the console; the second one was refused before, and a game with both ended its network library. Test: `npsignedout`.
+
 ## 27 December 2026: SPURS jobs of an early SDK
 - **`tools/scan/spu_programs.py`** finds jobs without a JOBCRT header (seen in a program for system software 1.93). They are known by the four words behind the signature, in both forms seen there: the fourth is a branch to the next instruction, or further on inside the image. They were listed as UNKNOWN before and not translated. A word in the data that points to one with a length behind it gives the size, but makes no job of an image that begins otherwise: images linked for a fixed place are named in the same way. Those stay under UNKNOWN, now with the length that was found. Test: `tests/scan/spu_programs_test.py`.
 
