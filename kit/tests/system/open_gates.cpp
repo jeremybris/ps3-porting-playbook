@@ -29,7 +29,7 @@ static u32 open_them(Ppu& c, u32 io, u32 way, const Room& r) {
 }
 static void open_gates(Ppu& c) {
     u32 p = mem(16), ring = user_memory.take(0x100000, 0x100000), io = user_memory.take(0x100000, 0x100000); CHECK(!L(_cellGcmInitBody, p, 0x10000, 0x100000, ring)); CHECK(!L(cellGcmMapEaIoAddress, io, 0x0B000000, 0x100000));
-    CHECK(gate_word(io) == 0x2B000000); CHECK(gate_word(io + 0xFFFFC) == 0x2B0FFFFC); CHECK(gate_word(ring + 0x80000) == 0x20080000); CHECK(!gate_word(mem(128)));      // memory that the chip does not see has no gates
+    CHECK(gate_word(io) == 0x2B000000); CHECK(gate_word(io + 0xFFFFC) == 0x2B0FFFFC); const u32 z = mem(24); CHECK(!L(cellGcmGetConfiguration, z)); CHECK(gate_word(rd(z + 4) + 0x80000) == 0x20080000); CHECK(!gate_word(mem(128)));      // memory that the chip does not see has no gates. The configuration knows the ring: only the first _cellGcmInitBody counts, and that may have been an earlier test's
     const Room line{ 0, 128, { 0 }, "a line" }, inside{ 0, 128, { 0x14 }, "a gate inside" }, two{ 0, 128, { 0, 0x54 }, "two gates" }, eight{ 0, 1024, { 0, 0x80, 0x100, 0x180, 0x200, 0x280, 0x300, 0x380 }, "eight lines" }, part{ 0x20, 0x1B0, { 0x20, 0x80, 0x100, 0x180 }, "from the middle of a line to the middle of another" }, none{ 0, 128, { 0 }, "no gate", false };
     for (u32 way : { 0x20u, 0x24u, 0xB0u, 0xB4u }) for (const Room* r : { &line, &inside, &two, &eight, &part, &none }) { if (r->bytes != 128 && way >= 0xB0) continue; const u32 early = open_them(c, io, way, *r); printf("  way %02X, %s: %u early\n", way, r->what, early); CHECK(!early); }
 }
