@@ -214,6 +214,13 @@ LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2),
 LIB(cellSaveDataListAutoSave) { return start(c, { "save", true, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataUserListAutoLoad) { return start(c, { "load", false, true, "", A(3), A(2), A(4), A(5), A(6), A(7), on_stack(c, 1) }); }      // (version, user, errors, list*, buffer*, fixed, stat, file; container, the game's own)
 LIB(cellSaveDataUserListAutoSave) { return start(c, { "save", true, true, "", A(3), A(2), A(4), A(5), A(6), A(7), on_stack(c, 1) }); }
+LIB(cellSaveDataEnableOverlay) { return OK; }                          // whether the console's windows lie over the game's picture: ours always do
+LIB(cellSaveDataGetListItem) {  // (folder*, { read, written, made, folder[32] }*, { title[128], sub title[128], detail[1024], attribute, -, list parameter[8], - [256] }*, bound to somebody else*, KB*): what a list would show of one saved game
+    static const u64 NO_DATA = 0xFFFFFFFF8002B40Bull; const std::string n = DIR(0); if (!good_name(n, 32)) return E_PARAM; Save s(n); if (s.held) return E_ACCESS; if (s.damaged) return E_BROKEN; if (!s.exists) return NO_DATA;
+    if (u32 a = A(1)) { st64(m + a, s.read); st64(m + a + 8, s.written); st64(m + a + 16, s.made); put_text(a + 24, n, 32); }
+    if (u32 a = A(2)) { memset(m + a, 0, 1552); put_text(a, get(s.sfo, "TITLE"), 128); put_text(a + 128, get(s.sfo, "SUB_TITLE"), 128); put_text(a + 256, get(s.sfo, "DETAIL"), 1024); st32(m + a + 1280, number(s.sfo, "ATTRIBUTE")); put_text(a + 1288, get(s.sfo, "SAVEDATA_LIST_PARAM"), 8); }
+    if (A(3)) st32(m + A(3), 0); if (A(4)) { u32 total = SYSTEM_KB; for (auto& f : s.files) total += kb(f.second.data.size()); st32(m + A(4), total); } return OK;
+}
 LIB(cellSaveDataDelete2) {  // the console lists what can be deleted; here one question per saved game, and nobody is asked twice
     if (working.exchange(true)) return E_BUSY; u64 r = CANCELLED;
     for (auto& n : names()) { Save s(n, false); Dialog d; d.buttons = Buttons::YES_NO; d.cursor_on_no = d.can_cancel = d.destroys = true; d.text = "Delete the saved game \"" + get(s.sfo, "TITLE") + "\" (" + n + ")?"; Answer a = dialog_ask(d); if (a == Answer::CANCEL) break; if (a == Answer::YES && delete_save(n)) r = OK; }

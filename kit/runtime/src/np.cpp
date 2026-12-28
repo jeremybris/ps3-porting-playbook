@@ -54,6 +54,10 @@ MANAGER(sceNpManagerGetTicket, !A(1), return NP_INVALID_STATE)        // no tick
 MANAGER(sceNpManagerGetTicketParam, !A(1), return NP_INVALID_STATE)
 MANAGER(sceNpManagerSubSignin, !A(1), return NP_OFFLINE)              // (user, callback, argument, flags) for a second player: refused at once, because after OK the game waits for the callback
 MANAGER(sceNpManagerSubSignout, !A(0), return NP_ID_NOT_FOUND)
+MANAGER(sceNpManagerGetOnlineId, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetOnlineName, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetEntitlementIdList, !A(0), return NP_INVALID_STATE)      // read out of a ticket: none has come
+MANAGER(sceNpManagerGetEntitlementById, !A(0), return NP_INVALID_STATE)
 
 // ---- basic: presence, friends, messages
 #define BASIC(name, bad_argument, answer) LIB(name) { NpLock l; if (!np_on) return BASIC_NOT_INITIALIZED; if (!basic_on) return BASIC_NOT_REGISTERED; if (bad_argument) return BASIC_INVALID_ARGUMENT; return answer; }
@@ -78,8 +82,16 @@ BASIC(sceNpBasicGetBlockListEntryCount, !A(0), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetBlockListEntry, !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetPlayersHistoryEntryCount, !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetPlayersHistoryEntry, !A(2), NP_ID_NOT_FOUND)
+BASIC(sceNpBasicSetPresenceDetails, !A(0), OK)                        // like sceNpBasicSetPresence
+BASIC(sceNpBasicSetPresenceDetails2, !A(0), OK)
+BASIC(sceNpBasicAddPlayersHistory, !A(0), BASIC_NOT_CONNECTED)
+BASIC(sceNpBasicGetFriendListEntry, !A(1), NP_ID_NOT_FOUND)
+BASIC(sceNpBasicGetFriendPresenceByNpId, !A(0) || !A(1), NP_ID_NOT_FOUND)
+BASIC(sceNpBasicGetMessageEntryCount, !A(1), NP_ID_NOT_FOUND)
+BASIC(sceNpBasicMarkMessageAsUsed, false, BASIC_INVALID_DATA_ID)
 
 LIB(sceNpCustomMenuRegisterActions) { NpLock l; return np_on ? (u64)OK : NP_NOT_INITIALIZED; }      // entries for the menu of a friend, which nobody opens here
+LIB(sceNpCustomMenuActionSetActivation) { NpLock l; return np_on ? (u64)OK : NP_NOT_INITIALIZED; }
 
 // ---- clans: the library starts and gives out requests, and each one is refused: nobody is signed in. The numbers of its errors are from memory
 static bool clans_on; static u32 clan_requests;                       // a bit for each request that is open, numbers from 1 on
@@ -148,6 +160,7 @@ REQUEST(sceNpLookupNpId, lookup) REQUEST(sceNpLookupNpIdAsync, lookup) REQUEST(s
 REQUEST(sceNpTusSetMultiSlotVariableAsync, storage) REQUEST(sceNpTusSetMultiSlotVariableVUserAsync, storage) REQUEST(sceNpTusGetMultiSlotVariableAsync, storage) REQUEST(sceNpTusGetMultiSlotVariableVUserAsync, storage)
 REQUEST(sceNpTusDeleteMultiSlotVariableAsync, storage) REQUEST(sceNpTusDeleteMultiSlotVariableVUserAsync, storage) REQUEST(sceNpTusSetDataAsync, storage) REQUEST(sceNpTusSetDataVUserAsync, storage)
 REQUEST(sceNpTusGetDataAsync, storage) REQUEST(sceNpTusGetDataVUserAsync, storage) REQUEST(sceNpTusDeleteMultiSlotDataAsync, storage) REQUEST(sceNpTusDeleteMultiSlotDataVUserAsync, storage)
+REQUEST(sceNpTusGetMultiSlotDataStatusAsync, storage) REQUEST(sceNpTusGetMultiSlotDataStatusVUserAsync, storage) REQUEST(sceNpLookupAvatarImageAsync, lookup)
 
 // ---- the shop: a context needs an account, so none exists and nothing can be bought or browsed
 static bool commerce_on;

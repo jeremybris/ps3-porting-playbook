@@ -7,7 +7,7 @@
 namespace tmx::rt {
 // ---- the dialogs that are open
 static const u64 MOMENT = 500000, AT_ONCE = 10000000;                 // microseconds: until the answer; within this time a question counts as coming back
-struct Open { Dialog d; Then then; u64 due; Answer answer = Answer::NONE; };
+struct Open { Dialog d; Then then; u64 due; Answer answer = Answer::NONE; u64 ends = ~0ull; };      // ends: when it closes by itself
 static SRWLOCK dialogs_lock = SRWLOCK_INIT; static std::map<u32, Open> dialogs; static u32 dialog_ids; static std::deque<std::function<void(Ppu&)>> calls;
 std::atomic<bool> player_decides{ false }, dialogs_give_up{ false }; std::atomic<u32> dialog_changes{ 1 }; static std::deque<Notice> notices;
 
@@ -19,6 +19,7 @@ static void show(u32 id, const Dialog& d) {
 // or "delete saved data and try again?" would go round for ever on a full disk. A no only turns into a yes with TMX_YES=1, for runs without a player ("Confirm movie skip?"),
 // and never where something would be lost for good (`destroys`).
 static Answer decide(const Open& o) {
+    if (micros() >= o.ends) return Answer::CANCEL;
     if (dialogs_give_up) return Answer::CANCEL; if (player_decides) return o.answer;
     static std::string last_yes; static u64 when; if (o.d.buttons == Buttons::NONE || micros() < o.due) return Answer::NONE; if (o.d.buttons == Buttons::OK) return Answer::YES; if (o.d.destroys) return Answer::NO; static const bool always_yes = getenv("TMX_YES") != nullptr; if (always_yes && o.d.cursor_on_no) return Answer::YES; if (o.d.cursor_on_no) return Answer::NO; if (o.d.repeats_ok) return Answer::YES;
     if (o.d.text == last_yes && o.due - MOMENT - when < AT_ONCE) { last_yes.clear(); return Answer::NO; } last_yes = o.d.text; when = micros(); return Answer::YES;
@@ -45,6 +46,7 @@ Answer dialog_wait(u32 id) {
 }
 void dialog_progress(u32 id, u32 bar, u32 percent) { Lock l(dialogs_lock); auto i = dialogs.find(id); if (i == dialogs.end() || bar >= i->second.d.bars.size()) return; percent = std::min(percent, 100u); log("DIALOG %u: %s %u%%", id, i->second.d.bars[bar].c_str(), percent); i->second.d.percent[bar] = percent; dialog_changes++; }
 void dialog_close(u32 id) { Lock l(dialogs_lock); if (dialogs.erase(id)) { log("DIALOG %u: closed", id); dialog_changes++; } }
+static void dialog_close_in(u32 id, u64 us) { Lock l(dialogs_lock); if (auto i = dialogs.find(id); i != dialogs.end()) i->second.ends = micros() + us; }
 void at_check_callback(std::function<void(Ppu&)> f) { Lock l(dialogs_lock); calls.push_back(std::move(f)); }
 void run_system_calls(Ppu& c) {
     for (;;) {
@@ -73,6 +75,9 @@ LIB(cellMsgDialogOpenErrorCode) {  // (number of the error, callback, the game's
     c.r[3] = 0x20; c.r[4] = at; c.r[5] = f; c.r[6] = user; c.r[7] = 0; const u64 r = lib_cellMsgDialogOpen2(c, m); library_memory.give(at); return r;
 }
 LIB(cellMsgDialogAbort) { Lock l(message_lock); if (message && dialog_is_open(message)) { dialog_close(message); system_event(EVENT_DRAWING_END, 0); } message = 0; return OK; }  // the game calls it at any time, nothing open is no error; the callback is not called
+LIB(cellMsgDialogClose) {  // (milliseconds, a float): closes by itself after a while, and then the callback is called as for a button
+    const double ms = c.f[1]; Lock l(message_lock); if (!message || !dialog_is_open(message)) return NOT_OPENED; dialog_close_in(message, ms > 0 ? (u64)(std::min(ms, 1e6) * 1000) : 0); return OK;
+}
 
 // ---- cellOskDialog: text input. The game waits for FINISHED, fetches the text by unloading, and waits for UNLOADED
 enum : u32 { OSK_LOADED = 0x502, OSK_FINISHED = 0x503, OSK_UNLOADED = 0x504 }; enum : u32 { OSK_OK = 0, OSK_CANCELLED = 1, OSK_ABORTED = 2 };

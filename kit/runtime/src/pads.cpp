@@ -148,6 +148,7 @@ LIB(cellPadGetData) {  // (port, { length, value[64] }): length 0 = nothing new.
 }
 LIB(cellPadClearBuf) { Lock l; if (!most) return PAD_NOT_STARTED; look(); if (u64 r = check(A(0))) return r; ports[A(0)].resend = true; return OK; }   // what is held is told again
 LIB(cellPadSetPortSetting) { Lock l; if (!most) return PAD_NOT_STARTED; if (A(0) >= MOST_PADS) return PAD_BAD; if (A(0) < PORTS) ports[A(0)].setting = A(1) & (PRESS_ON | SENSOR_ON); return OK; }
+LIB(cellPadPeriphGetInfo) { u64 r = lib_cellPadGetInfo2(c, m); if (r == OK) memset(m + A(0) + 12 + 16 * PORTS, 0, 8 * PORTS); return r; }      // the same list, then what kind of steering wheel, guitar and so on [7] and its features [7]: 0, an ordinary controller
 // The older forms. The old list: { most, connected, system info, maker[127], product[127], status[127] }, half words and bytes; status is only "there"
 LIB(cellPadGetInfo) {
     Lock l; if (!most) return PAD_NOT_STARTED; show_pictures(); u32 i = A(0), n = 0, count = std::min<u32>(most, PORTS); if (!i) return PAD_BAD; look(); memset(m + i, 0, 12 + 5 * MOST_PADS); st32(m + i, count); st32(m + i + 8, intercepted() ? INTERCEPTED : 0);
@@ -176,6 +177,12 @@ LIB(cellKbGetInfo) { if (!keyboards) return KB_NOT_STARTED; if (!A(0)) return KB
 static std::atomic<bool> mice, usb;
 LIB(cellMouseInit) { if (!A(0) || A(0) > MOST_PADS) return 0xFFFFFFFF80121202ull; return mice.exchange(true) ? 0xFFFFFFFF80121203ull : OK; }      // the numbers are those of the keyboard's errors, one row further: from memory
 LIB(cellMouseEnd) { return mice.exchange(false) ? OK : 0xFFFFFFFF80121204ull; }
+LIB(cellMouseGetInfo) { if (!mice) return 0xFFFFFFFF80121204ull; if (!A(0)) return 0xFFFFFFFF80121202ull; memset(m + A(0), 0, 12 + 5 * MOST_PADS); return OK; }      // { most, connected, system info, maker[127], product[127], status[127] }: none is plugged in
+LIB(cellMouseGetData) { return !mice ? 0xFFFFFFFF80121204ull : A(0) >= MOST_PADS || !A(1) ? 0xFFFFFFFF80121202ull : 0xFFFFFFFF80121207ull; }
+// cellKey2Char turns the keyboard's keys into letters. No keyboard is plugged in, so nobody asks for a letter: that function is not there and would stop the program. The game's structure is ours to use: one byte says that it is open
+LIB(cellKey2CharOpen) { if (!A(0)) return 0xFFFFFFFF80121302ull; m[A(0) + 8] = 1; return OK; }
+LIB(cellKey2CharSetMode) { return !A(0) ? 0xFFFFFFFF80121302ull : !m[A(0) + 8] ? 0xFFFFFFFF80121305ull : A(1) > 2 ? 0xFFFFFFFF80121303ull : OK; }
+LIB(cellKey2CharClose) { if (!A(0)) return 0xFFFFFFFF80121302ull; if (!m[A(0) + 8]) return 0xFFFFFFFF80121305ull; m[A(0) + 8] = 0; return OK; }
 LIB(cellUsbdInit) { return usb.exchange(true) ? 0xFFFFFFFF80110002ull : OK; }
 LIB(cellUsbdEnd) { return usb.exchange(false) ? OK : 0xFFFFFFFF80110001ull; }
 LIB(cellUsbPspcmCalcPoolSize) { return 0xFFFFFFFF80110404ull; }      // a PSP on a cable, which a PC has none of: no memory for it. The game says that it cannot connect

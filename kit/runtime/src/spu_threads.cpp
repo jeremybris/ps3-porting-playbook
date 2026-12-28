@@ -601,6 +601,15 @@ LIB(sys_spu_image_import) {
     for (u32 i = 0; i < n; i++, ph += 32) { u32 kind = (u32)ld32(m + ph), off = (u32)ld32(m + ph + 4), va = (u32)ld32(m + ph + 8), fs = (u32)ld32(m + ph + 16), ms = (u32)ld32(m + ph + 20); if (kind == 1) { if (fs) add(1, va, fs, at + off); if (ms > fs) add(2, va + fs, ms - fs, 0); } else if (kind == 4) add(4, 0, fs, at + off); }
     st32(m + A(0), 0); st32(m + A(0) + 4, (u32)ld32(e + 24)); st32(m + A(0) + 8, list); st32(m + A(0) + 12, k); return OK;
 }
+// The same for a game that has its own list: how many segments there are, and then the segments. Notes in the file (kind 4) are not counted
+static u32 elf_segments(u8* m, u32 at, u32 list, u32 most, u32& k) {      // false: no SPU program
+    const u8* e = m + at; k = 0; if (!at || ld32(e) != 0x7F454C46 || e[4] != 1 || ld16(e + 18) != 23 || !ld16(e + 44)) return false; u32 ph = at + (u32)ld32(e + 28);
+    auto add = [&](u32 kind, u32 to, u32 size, u32 from) { if (k < most) { u32 s = list + 24 * k; memset(m + s, 0, 24); st32(m + s, kind); st32(m + s + 4, to); st32(m + s + 8, size); st32(m + s + 16, from); } k++; };
+    for (u32 i = 0, n = (u32)ld16(e + 44); i < n; i++, ph += 32) { u32 kind = (u32)ld32(m + ph), off = (u32)ld32(m + ph + 4), va = (u32)ld32(m + ph + 8), fs = (u32)ld32(m + ph + 16), ms = (u32)ld32(m + ph + 20); if (kind == 1) { if (fs) add(1, va, fs, at + off); if (ms > fs) add(2, va + fs, ms - fs, 0); } }
+    return true;
+}
+LIB(sys_spu_elf_get_information) { u32 k; if (!elf_segments(m, A(0), 0, 0, k)) return 0xFFFFFFFF80010009ull; st32(m + A(1), (u32)ld32(m + A(0) + 24)); st32(m + A(2), k); return OK; }      // (file, entry*, segments*)
+LIB(sys_spu_elf_get_segments) { u32 k; return !elf_segments(m, A(0), A(1), A(2), k) ? 0xFFFFFFFF80010009ull : k > A(2) ? ENOMEM_ : OK; }      // (file, list*, room)
 // An image goes into the local store of a raw SPU, and the SPU will begin at its entry: a game that calls this writes only the run control afterwards. (number, image*)
 LIB(sys_raw_spu_image_load) {
     const u32 k = A(0); if (k >= RAW_COUNT || !A(1)) return EINVAL_; AllLocked l; RawSpu& r = raws[k]; if (!r.made) return ESRCH_; Gate in(r); if (r.runs) stop("raw SPU %u gets an image while it runs", k); SpuThread& t = *r.t; const u32 entry = (u32)ld32(m + A(1) + 4), n = (u32)ld32(m + A(1) + 12); u32 s = (u32)ld32(m + A(1) + 8);

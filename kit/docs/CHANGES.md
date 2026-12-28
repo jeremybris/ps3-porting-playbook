@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 27 December 2026: 31 calls that one port had and the kit had not
+They stood in a port's own copy of the kit, with their tests, and were never sent; a second game stopped at `cellMouseGetInfo`.
+- `cellGcmInitDefaultFifoMode`, `cellGcmGetTimeStamp`, `cellMsgDialogClose` (a message that closes by itself), `cellAudioOutGetSoundAvailability2`, `cellPadPeriphGetInfo`, `cellMouseGetInfo` and `GetData` (no mouse is plugged in), `cellKey2Char*`, `cellVoice*Ex` and the attributes of its ports, `sys_spu_elf_get_information` and `_segments`. Test `morecalls`.
+- Saved games: `cellSaveDataGetListItem`, `cellSaveDataEnableOverlay`.
+- 15 calls of sceNp that say that nobody is signed in. Test `offlinecalls` tries some of them.
+- Not checked against a console: the error numbers of the mouse and of `cellKey2Char`.
+
 ## 27 December 2026: a flip in two halves, and other calls of later games
 - **`cellGcmSetPrepareFlip` and `cellGcmSetFlipImmediate`** (gcm.cpp): the first half stands in the queue and answers with a number, the game makes the second half itself when it likes. Here the picture goes to the window with the first half, up to a beat early, and the second one tells the game that it is shown. A second half without a first one stops the program with a message. That the command behind it is 0xE940 is from memory, not read. Tests `halfflips` (without a card) and `rsx` (that the reader of the commands hands it over). No game has been seen with it on this kit yet.
 - **`cellSaveDataUserAutoLoad`, `cellSaveDataUserAutoSave`**: like the forms without a user (there is only one here), but the game's own value is the ninth and stands on the stack. Test `saveofuser`.

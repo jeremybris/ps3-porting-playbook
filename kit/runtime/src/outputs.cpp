@@ -24,6 +24,7 @@ LIB(cellAudioOutGetDeviceInfo) { if (A(0) > 1) return 0xFFFFFFFF8002B242ull; if 
 LIB(cellAudioOutGetState) { if (A(0) > 1) return 0xFFFFFFFF8002B242ull; if (A(0) == 1 || A(1)) return 0xFFFFFFFF8002B244ull; u8* p = m + A(2); memset(p, 0, 20); put_sound_mode(p + 12); return OK; }      // { state 0 = on, coding, 6 bytes, mix-down (32 bits), mode }
 LIB(cellAudioOutGetConfiguration) { if (A(0)) return 0xFFFFFFFF8002B244ull; u8* p = m + A(1); memset(p, 0, 16); p[0] = sound_out == 2 ? 2 : 8; return OK; }      // { channels, coding, 10 bytes, mix-down (32 bits) }
 LIB(cellAudioOutGetSoundAvailability) { return A(0) == 0 && A(1) == 0 ? 2 : 0; }  // linear PCM, two channels
+LIB(cellAudioOutGetSoundAvailability2) { return A(0) == 0 && A(1) == 0 && A(2) == 4 && A(3) == 2 ? 2 : 0; }      // (output, coding, rates, channels, -): the one mode that the list has
 // Two channels without mix-down: the console plays the first two and nothing else. The surround mixer that the games use for their films puts the whole stereo mix there and once more on 4 and 5, in one game 4.6 ms later: added up here, voices
 // sounded as if spoken through a tube. A recording of a PS3 has no trace of that second one
 LIB(cellAudioOutConfigure) { u8* p = m + A(1); sound_out = p[0] == 2 && !ld32(p + 4) ? 2 : SOUND_CHANNELS; log("sound: %u channels, encoder %u, mix-down %X", p[0], p[1], (u32)ld32(p + 4)); return OK; }

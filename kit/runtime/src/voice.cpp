@@ -3,7 +3,7 @@
 // has and waits 32 ms for an event, which it only takes out of the queue.
 #include "rt.h"
 namespace tmx::rt {
-constexpr u64 VOICE_NOT_INIT = 0xFFFFFFFF80310801ull, VOICE_INITIALIZED = 0xFFFFFFFF80310802ull, VOICE_ARGUMENT = 0xFFFFFFFF80310805ull, VOICE_TOPOLOGY = 0xFFFFFFFF80310807ull, VOICE_RESOURCE = 0xFFFFFFFF80310808ull, VOICE_DETACHED = 0xFFFFFFFF8031080Bull, VOICE_EVENT_QUEUE = 0xFFFFFFFF8031080Full;
+constexpr u64 VOICE_NOT_INIT = 0xFFFFFFFF80310801ull, VOICE_INITIALIZED = 0xFFFFFFFF80310802ull, VOICE_ARGUMENT = 0xFFFFFFFF80310805ull, VOICE_TOPOLOGY = 0xFFFFFFFF80310807ull, VOICE_RESOURCE = 0xFFFFFFFF80310808ull, VOICE_DETACHED = 0xFFFFFFFF8031080Bull, VOICE_EVENT_QUEUE = 0xFFFFFFFF8031080Full, VOICE_NO_DEVICE = 0xFFFFFFFF80310811ull /* from memory */;
 enum : u32 { IN_MIC, IN_PCM, IN_VOICE, OUT_PCM, OUT_VOICE, OUT_SECONDARY, KINDS };
 enum : u32 { IDLE = 0, READY = 1, RUNNING = 3, SERVICE_ATTACHED = 8, SERVICE_DETACHED = 16, ROOM = 1024 };   // ROOM: what a port to the headset takes at once; nobody listens, so it is empty again immediately
 namespace { struct VoicePort { u32 kind; std::vector<u32> edges; }; struct VoiceHold { VoiceHold(); ~VoiceHold(); }; }
@@ -16,8 +16,11 @@ static VoicePort* output(u32 id) { VoicePort* p = port(id); return p && p->kind 
 static void tell(u64 what) { for (auto& [key, source] : listeners) if (u32 q = event_queue_by_key(key)) event_send(q, source, what, 0, 0); }
 static void stop_service() { if (started) { started = false; tell(SERVICE_DETACHED); } }
 LIB(cellVoiceInit) { VoiceHold hold; if (ready) return VOICE_INITIALIZED; if (!A(0)) return VOICE_ARGUMENT; ready = true; return OK; }
+LIB(cellVoiceInitEx) { return lib_cellVoiceInit(c, m); }
 LIB(cellVoiceEnd) { VOICE; stop_service(); voice_ports.clear(); listeners.clear(); made = 0; ready = false; return OK; }
-LIB(cellVoiceStart) { VOICE; if (!started) { started = true; tell(SERVICE_ATTACHED); } return OK; }
+static u64 VoiceStarted() { if (!started) { started = true; tell(SERVICE_ATTACHED); } return OK; }
+LIB(cellVoiceStart) { VOICE; return VoiceStarted(); }
+LIB(cellVoiceStartEx) { VOICE; if (!A(0)) return VOICE_ARGUMENT; return VoiceStarted(); }      // ({ container })
 LIB(cellVoiceStop) { VOICE; stop_service(); return OK; }
 
 LIB(cellVoiceCreateNotifyEventQueue) {  // (id*, key*)
@@ -34,6 +37,8 @@ LIB(cellVoiceCreatePort) {  // (id*, { kind, silence below(16), mute(16), volume
     voice_ports[id] = { kind, {} }; st32(m + A(0), id); return OK;
 }
 LIB(cellVoiceDeletePort) { VOICE; u32 id = A(0) & 0xFFFF; if (!voice_ports.erase(id)) return VOICE_TOPOLOGY; for (auto& [_, p] : voice_ports) std::erase(p.edges, id); return OK; }
+LIB(cellVoiceGetPortAttr) { VOICE; return port(A(0)) ? VOICE_NO_DEVICE : VOICE_TOPOLOGY; }      // (id, which, value*): properties of a microphone, and there is none
+LIB(cellVoiceSetPortAttr) { VOICE; return port(A(0)) ? VOICE_NO_DEVICE : VOICE_TOPOLOGY; }
 LIB(cellVoiceResetPort) { VOICE; return port(A(0)) ? OK : VOICE_TOPOLOGY; }   // there is never anything in one
 LIB(cellVoiceSetMuteFlag) { VOICE; return port(A(0)) ? OK : VOICE_TOPOLOGY; }      // (id, mute): nothing is ever heard from a port, muted or not
 LIB(cellVoiceConnectIPortToOPort) { VOICE; u32 i = A(0) & 0xFFFF, o = A(1) & 0xFFFF; VoicePort *a = input(i), *b = output(o); if (!a || !b) return VOICE_TOPOLOGY; std::erase(a->edges, o); std::erase(b->edges, i); a->edges.push_back(o); b->edges.push_back(i); return OK; }

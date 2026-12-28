@@ -310,6 +310,7 @@ LIB(cellGcmGetTiledPitchSize) { for (u32 e = 0x100; e <= 0x10000; e *= 2) for (u
 LIB(cellGcmGetDefaultCommandWordSize) { return 0x400; }
 LIB(cellGcmGetDefaultSegmentWordSize) { return 0x100; }
 LIB(cellGcmSetDefaultFifoSize) { log("queue size %X, segment %X", A(0), A(1)); return OK; }
+LIB(cellGcmInitDefaultFifoMode) { log("queue mode %d", (s32)A(0)); return OK; }      // how the library refills its own queue: ours always does it the same way
 LIB(cellGcmSetDisplayBuffer) { if (A(0) > 7) return GCM_FAILURE; screens[A(0)] = { A(1), A(2), A(3), A(4) }; log("screen %u: offset %X, pitch %u, %ux%u", A(0), A(1), A(2), A(3), A(4)); return OK; }
 LIB(cellGcmSetFlipMode) { flip_mode = A(0); if (game.display_set) game.display_set(g); return OK; }        // the last thing the game does when it sets up the display
 LIB(cellGcmGetFlipStatus) { while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; Sleep(2); } return flip_status; }   // held here too: the game asks 250000 times (688398) and then believes that the chip hangs
@@ -324,6 +325,7 @@ LIB(cellGcmGetLastFlipTime) { return last_flip; }                     // microse
 LIB(cellGcmSetGraphicsHandler) { if (A(0)) log("a function for errors of the graphics chip at %X: never called, ours has none", A(0)); return OK; }
 LIB(cellGcmSetDebugOutputLevel) { return OK; }
 LIB(cellGcmGetReport) { return ld32(m + reports + (A(1) & 0x7FF) * 16 + 8); }      // (kind, number): the answer as the chip wrote it; the kind only says what was asked
+LIB(cellGcmGetTimeStamp) { return ld64(m + reports + (A(0) & 0x7FF) * 16); }      // (number): the first half of the same answer, when it was written
 LIB(cellGcmMapMainMemory) {  // (address, bytes, offset*): the first free piece of the table that is long enough
     u32 ea = A(0), n = A(1) >> 20; if (ea & 0xFFFFF || A(1) & 0xFFFFF || !n) return GCM_FAILURE;
     for (u32 p = 0, run = 0; p < 0xE0; p++) { run = ea_of_io[p] == 0xFFFF ? run + 1 : 0; if (run == n) { u32 io = (p + 1 - n) << 20; if (u64 r = map_io(ea, io, A(1))) return r; st32(m + A(2), io); return OK; } } return GCM_FAILURE;
