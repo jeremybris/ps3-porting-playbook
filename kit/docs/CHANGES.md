@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: a graphics card that opens late
+- `_cellGcmInitBody` comes back when the thread "graphics" reads commands, not before. The console's chip reads from the first moment on, but opening a card took 6 to 73 seconds here. A game that ran on meanwhile wrote over commands that nobody had read yet: the pictures it had sent into graphics memory never came there, and everything stayed black. Test `latecard`; `TMX_CARD_LATE=400` makes the card late by so many milliseconds.
+
 ## 27 December 2026: MPEG-2 films, and each picture named once
 - **`mpeg2.cpp`**: a decoder for MPEG-2 video (main profile, 4:2:0) behind `cellVdec`, written from ISO/IEC 13818-2. Windows has one, but refuses it without a licence (C004F011). Whole pictures are compared with another decoder on real films; field pictures and interlaced ones are written, but no film with them was there to test, only a flat I field with a P field, made by a test. Sizes above 1920 x 1088 are refused before memory is taken, and after a sequence extension that is refused nothing is decoded until a new sequence header. A field that stays alone before the end of a sequence no longer takes the next field into its frame.
 - **`cellVdecGetPicItem`** describes each picture once, fetched or not, and then answers EMPTY; the descriptions of up to 60 pictures stay side by side. Before, a player that asks until EMPTY when a film is skipped stood still for ever. A picture that came as two fields is described with the type and the `vbv_delay` of each.
