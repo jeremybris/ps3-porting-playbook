@@ -169,7 +169,10 @@ void read(uint32_t port, Pad& o) {
     if (const bool p = value(T_PHOTO, src, open, w) != 0; p != photo_was[port]) { photo_was[port] = p; photo_asked |= p; }
     uint8_t way[INPUTS]{}; auto press = [&](int i, uint8_t v) { if (i >= 0) way[i] = std::max(way[i], v); };
     const bool drives = own_drives && w == IN_CAR; const Target left = drives ? (Target)LX_MINUS : T_LEFT, right = drives ? (Target)LX_PLUS : T_RIGHT;      // the keys that turn a wheel
-    for (int x = 0; x < TARGETS; x++) { auto tx = (Target)x; if (tx == left || tx == right || tx == T_LEFT || tx == T_RIGHT || tx == T_TURBO || tx == T_DASH) continue; if (uint8_t v = on(tx)) { Presses p = presses(tx, w, scheme); press(p.a, v); press(p.b, v); } }
+    const uint8_t* const at = w < WHERES ? own_at[w] : nullptr;
+    for (int x = 0; x < TARGETS; x++) { auto tx = (Target)x; if (tx == left || tx == right || tx == T_LEFT || tx == T_RIGHT || tx == T_TURBO || tx == T_DASH) continue;
+        if (at && x < INPUTS) { if (at[x] < INPUTS && go.all) press(at[x], value(tx, Source{ nullptr, keyboard }, open, w)); press(x, value(tx, Source{ pad, false }, open, w)); continue; }      // own_keys_at
+        if (uint8_t v = on(tx)) { Presses p = presses(tx, w, scheme); press(p.a, v); press(p.b, v); } }
     if (keyboard && w != IN_MENU) for (int c : config.key[T_MENU_OK]) if (key_value(c, false)) { bool other = false; for (int x = 0; x < T_MENU_UP; x++) if (active((Target)x, w)) for (int k : config.key[x]) other |= k == c; if (!other) press(CROSS, 255); }   // Enter says yes to screens within a match, unless it has a job there
 
     if (farewell[port]) { if (w == IN_MENU) farewell[port] = 0; else { if (!host.lost) press(START, 255); farewell[port]--; } }
@@ -256,7 +259,8 @@ int pad_code(Input i) { if (i >= 16) return 0; Lock l; return config.pad[i].empt
 int prompt_key(Input i, uint32_t port) { return prompt_key(i, where_of(port), scheme_of(port)); }
 int prompt_key(Input i, Where w, Scheme s) {
     Lock l; auto first = [&](int t) { return config.key[t].empty() ? 0 : config.key[t][0]; };
-    for (int t = INPUTS; t < TARGETS; t++) if (active((Target)t, w)) { Presses p = presses((Target)t, w, s); if ((p.a == (int)i && p.b < 0) || ((t == T_FIRE || t == T_SIDEARM) && (p.a == (int)i || p.b == (int)i))) if (int c = first(t)) return c; } return first(i);
+    for (int t = INPUTS; t < TARGETS; t++) if (active((Target)t, w)) { Presses p = presses((Target)t, w, s); if ((p.a == (int)i && p.b < 0) || ((t == T_FIRE || t == T_SIDEARM) && (p.a == (int)i || p.b == (int)i))) if (int c = first(t)) return c; }
+    if (const uint8_t* at = w < WHERES ? own_at[w] : nullptr; at && !(own_drives && w == IN_CAR && (i == LX_MINUS || i == LX_PLUS))) { for (int t = 0; t < INPUTS; t++) if (at[t] == i) if (int c = first(t)) return c; return 0; } return first(i);
 }
 int prompt_key(Target t) { Lock l; return t >= TARGETS || config.key[t].empty() ? 0 : config.key[t][0]; }
 std::string prompt(Input i, uint32_t port) { Pictures p = pictures(port); return p == KEYBOARD ? key_name(prompt_key(i, port)) : label(p, i); }

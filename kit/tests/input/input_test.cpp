@@ -266,6 +266,17 @@ static void own_keys_of_a_game() {
         feed_key('D', true); for (int i = 0; i < 40; i++) { Sleep(10); p = pad(); } CHECK(p.stick[2] == 255); feed_key('D', false); pad(); feed_mouse(200, 0); CHECK(pad().stick[0] > 170); for (int i = 0; i < 70; i++) { Sleep(10); pad(); } CHECK(resting(pad())); CHECK(set("key_steering", "100")); where_ = IN_AIM; feed_key('A', true); CHECK(pad().stick[2] == 0); feed_key('A', false); pad();
         own_keys(k); CHECK(!has("mouse_car") && !has("key_steering"));
     }
+    {   // a game whose buttons do other things in a car: there a key presses the button that drives, and a controller's buttons stay
+        static uint8_t d[INPUTS]; for (int i = 0; i < INPUTS; i++) d[i] = (uint8_t)i; d[LY_MINUS] = R2; d[CROSS] = CIRCLE; d[R1] = CROSS; d[R3] = d[LX_MINUS] = INPUTS; own_keys(k, false, true); own_keys_at(IN_CAR, d); where_ = IN_CAR; pad();
+        feed_key('W', true); Pad q = pad(); CHECK(pressed(q) == 1 << R2 && q.stick[3] == 128); feed_key('W', false); pad(); feed_key(VK_SPACE, true); CHECK(pressed(pad()) == 1 << CIRCLE); feed_key(VK_SPACE, false); pad(); feed_key(VK_LBUTTON, true); CHECK(pressed(pad()) == 1 << CROSS); feed_key(VK_LBUTTON, false); pad();
+        feed_key(VK_RBUTTON, true); CHECK(resting(pad())); feed_key(VK_RBUTTON, false); pad(); feed_key('A', true); Sleep(150); pad(); Sleep(150); CHECK(pad().stick[2] < 60); feed_key('A', false); pad(); feed_key(VK_ESCAPE, true); CHECK(pressed(pad()) == 1 << START); feed_key(VK_ESCAPE, false); pad();
+        CHECK(prompt_key(R2, IN_CAR, CLASSIC) == 'W' && prompt_key(CIRCLE, IN_CAR, CLASSIC) == VK_SPACE && prompt_key(CROSS, IN_CAR, CLASSIC) == VK_LBUTTON && !prompt_key(R3, IN_CAR, CLASSIC) && prompt_key(LX_MINUS, IN_CAR, CLASSIC) == 'A' && prompt_key(CROSS, AT_GUN, CLASSIC) == VK_SPACE);
+        const uint32_t c = plug(XBOX_ONE); pretend_button(c, PAD_CODE + 0, 255); CHECK(soon([&] { return pressed(pad()) == 1 << CROSS; })); pretend_button(c, PAD_CODE + 0, 0); CHECK(soon([&] { return resting(pad()); })); unplug(c);
+        where_ = AT_GUN; pad(); feed_key('W', true); q = pad(); CHECK(!pressed(q) && q.stick[3] == 0); feed_key('W', false); pad(); feed_key(VK_SPACE, true); CHECK(pressed(pad()) == 1 << CROSS); feed_key(VK_SPACE, false); pad(); where_ = IN_MENU; pad(); feed_key('W', true); CHECK(pressed(pad()) == 1 << UP); feed_key('W', false); pad();
+        where_ = IN_CAR; own_keys(k, false, true); pad(); feed_key('W', true); q = pad(); CHECK(!pressed(q) && q.stick[3] == 0); feed_key('W', false); pad();      // own_keys forgets it
+        static uint8_t f[INPUTS]; memset(f, INPUTS, sizeof f); f[START] = START; f[CROSS] = TRIANGLE; own_keys_at(IN_FILM, f); where_ = IN_FILM; pad(); feed_key(VK_ESCAPE, true); CHECK(pressed(pad()) == 1 << START); feed_key(VK_ESCAPE, false); pad(); feed_key(VK_SPACE, true); CHECK(pressed(pad()) == 1 << TRIANGLE); feed_key(VK_SPACE, false); pad();      // a film: stop and skip
+        feed_key('W', true); feed_mouse(300, 0); CHECK(resting(pad())); feed_key('W', false); pad(); CHECK(prompt_key(TRIANGLE, IN_FILM, CLASSIC) == VK_SPACE); feed_key('W', true); pad(); where_ = AT_GUN; CHECK(pad().stick[3] == 0); feed_key('W', false); pad();      // what is held through a film goes on after it
+    }
     own_keys(nullptr); CHECK(options().size() == many && get("key.forward") == "W" && get("key.cross") == "none"); where_ = IN_CAR;
 }
 static void motion() {  // the flick: z has to fall by more than 5 % of its range from one look to the next, below the middle
