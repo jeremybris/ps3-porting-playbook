@@ -98,4 +98,11 @@
     ('spu_threads', 'if (!hold.every || ea != hold.line ||', 'if (!hold.every ||', 'spuholds'), ('spu_threads', '|| !was_free || !ld32(g + ea) ||', '|| was_free ||', 'spuholds'), ('spu_threads', 'hold %u", name, hold.ms, ea, n); Sleep(hold.ms);', 'hold %u", name, hold.ms, ea, n);', 'spuholds'),
     ('spu_threads', ' || (bytes && from + bytes > ea && from < ea + size)', '', 'spunews'), ('spu_threads', 'spu_sleep(t, before, false, 1000); }', 'spu_sleep(t, before, false, 0); }', 'spunews'),
     ('spu_threads', '!= 0 || (u32)ld32(g + also) != value;', '!= 0;', 'spunews'), ('spu_threads', 'if (!there) spu_sleep(t, before, false, 1000); }', '}', 'spunews'), ('spu_threads', 'die_if_told(t); if (news()) return;', 'die_if_told(t); return;', 'spunews'),
+    # code that a program writes for itself, done in one go
+    ('spu_run', '(w & 0xFFFFC07F) == 0x35000000', '(w & 0xFFF3C07F) == 0x35000000', 'spuowncode'),
+    ('spu_run', 'if (l.lo > pc && l.lo < end) end = l.lo; ', '', 'spuowncode'),
+    ('spu_run', 'for (SpuUntil* u = c.until; u; u = u->outer) if (u->pc > pc && u->pc < end) end = u->pc;', '', 'spuowncode'),
+    ('spu_run', 'u; u = u->outer) if (u->pc > pc && u->pc < end)', 'u; u = nullptr) if (u->pc > pc && u->pc < end)', 'spuowncode'),
+    ('spu_run', 'c.interpreted += (pc - from) / 4; ', '', 'spuowncode'),
+    ('spu_run', '!spu_moves_at_once || c.int_enabled ||', '!spu_moves_at_once ||', 'spuowncode'),
 ]
