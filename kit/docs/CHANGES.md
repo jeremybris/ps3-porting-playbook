@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: the default queue and a reader inside a called list
+- **`next_segment` (`gcm.cpp`) also looks at where the reader comes back to.** Before it gives the writer a segment, it waits until the reader has left it, but it looked only at the reader's own place. While the reader is in a called list that place is outside of the queue, so the segment behind the call looked free. A writer a full round ahead wrote over it, and the reader came back into the middle of other commands: "a return without a call", or on through zeros until "offset ... is not mapped". The reader now says its place and its way back in one piece (`reader_at`). Test: `calledlist`, which holds the reader in a list, and once in the queue itself, while the writer goes round.
+
 ## 27 December 2026: raw SPU images without a header
 Tests: `tests/scan/images_test.py` (new), `tests/game_file/game_file_test.py`. Nothing changes for a game that does not name the list.
 - **`images` below `[spu]` in game.txt**, a list for `tools/scan/spu_programs.py --images`: raw SPU images that say nothing about themselves, for example the jobs of a game's own scheduler. The search listed them under UNKNOWN and they were not translated. Now a line says where the image stands, how long it is, its SHA-1, and the place and the entry in local store, which somebody has to read in the code that loads it (`docs/INTERFACE.md`, "The lists"). `module` is an image for any fixed place, `policy` one for A00. Another image at that address, a place outside of local store or an image that overlaps another program (also a job or an ELF file that the search finds by itself) stops everything, with the number of the line.
