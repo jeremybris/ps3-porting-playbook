@@ -3,10 +3,10 @@ TMX_GEN, TMX_OUT, TMX_INC, TMX_RUN: other places for the generated code, the obj
 of the programs (spu.h, SPU_ISA)"""
 import os, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent)); import game_file, where; K = where.enter().as_posix(); game_file.make(); E = os.environ.get
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import built_with, game_file, where; K = where.enter().as_posix(); game_file.make(); E = os.environ.get
 q = lambda p: Path(p).as_posix().replace(':', '$:').replace(' ', '$ ')
 O = Path(E('TMX_OUT', 'build/spu')); O.mkdir(parents=True, exist_ok=True); src = sorted(Path(E('TMX_GEN', 'generated/spu')).glob('*.cpp')) + [Path(E('TMX_RUN', f'{K}/runtime/src/spu_run.cpp'))]
-INC = E('TMX_INC', f'{K}/runtime/include'); INC = f'"-I{INC}"' if ' ' in INC else f'-I{INC}'
+INC = E('TMX_INC', f'{K}/runtime/include'); HEADERS = INC; INC = f'"-I{INC}"' if ' ' in INC else f'-I{INC}'
 flags = ('' if E('TMX_WIDE', '1') != '0' else '-DTMX_SPU_ONLY_NARROW ') + f'-nologo -std:c++20 -O2 -clang:-ffp-contract=off -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -Wno-unused-label {INC} -Ibuild/made {E("TMX_FLAGS", "")}'
 n = f'''builddir = {q(O)}
 rule cc
@@ -22,4 +22,6 @@ WIDE = E('TMX_WIDE', '1') != '0'; wide = [s for s in src if WIDE and s.stem[0] =
 for s in wide: n += f'build {q(O)}/obj/{s.stem}w.obj: cc {q(s)}\n  isa = -clang:-march=x86-64-v4 -clang:-mavx512vbmi -clang:-mprefer-vector-width=256\n'
 for s in src: n += f'build {q(O)}/obj/{s.stem}.obj: cc {q(s)}\n  isa = -arch:AVX2\n'
 n += f'build {q(O)}/spu.lib: lib ' + ' '.join(objs) + '\n'; (O / 'build.ninja').write_text(n, newline='\n')
-sys.exit(subprocess.call([where.NINJA, '-f', O / 'build.ninja', '-j', sys.argv[1] if len(sys.argv) > 1 else '20', '-k', '10']))
+r = subprocess.call([where.NINJA, '-f', O / 'build.ninja', '-j', sys.argv[1] if len(sys.argv) > 1 else '20', '-k', '10'])
+if not r: built_with.made(O / 'spu.lib', HEADERS)
+sys.exit(r)

@@ -1,7 +1,10 @@
 """Compiles the runtime and links the game: python ../kit/tools/build_runtime.py [JOBS]    in the folder of the game  ->  build/runtime/tmx.exe, for development; the program for players: launcher/build.py   (first: tools/build_game.py, tools/build_spu.py)"""
 import os, shutil, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent)); import game_file, where; K = where.enter().as_posix(); G = game_file.make(); sys.path.insert(0, f'{K}/tools/nid'); import imports
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import built_with, game_file, where; K = where.enter().as_posix(); G = game_file.make(); sys.path.insert(0, f'{K}/tools/nid'); import imports
+GAME_LIBS, SPU_LIBS = os.environ.get('TMX_GAME_OUT', 'build/game'), os.environ.get('TMX_SPU_OUT', 'build/spu')
+old = [w for w in [built_with.stale(f'{GAME_LIBS}/{Path(p.code).name}.lib', f'{K}/runtime/include', p.code) for p in G.programs] + [built_with.stale(f'{SPU_LIBS}/spu.lib', f'{K}/runtime/include', 'generated/spu')] if w]
+if old and os.environ.get('TMX_OLD_LIBS') != '1': sys.exit('\n'.join(old) + '\nfirst: tools/build_game.py and tools/build_spu.py (short when nothing has changed). TMX_OLD_LIBS=1: link them all the same')
 SRC = where.sources(K)                                                 # TMX_SRC: changed files, taken instead of those of the same name
 O = Path(os.environ.get('TMX_OUT', 'build/runtime')); B = O.as_posix().replace(':', '$:'); O.mkdir(parents=True, exist_ok=True); known = imports.names()
 names = '#include <tmx/ppu.h>\nnamespace tmx::rt { const char* library_name(u32 n) { switch (n) {\n' + ''.join(f'case 0x{n:08X}: return "{x}";\n' for n, x in sorted(known.items())) + 'default: return ""; } } }\n'
@@ -25,7 +28,7 @@ rule link
 '''
 for s in src: n += f'build {B}/{s.stem}.obj: cc {s.as_posix().replace(":", "$:")}\n'
 for s in libs: n += f'build {B}/{s.parent.name}_{s.stem}.obj: lib {s.as_posix()}\n'
-n += f'build {B}/tmx.exe: link ' + ' '.join([f'{B}/{s.stem}.obj' for s in src] + [f'{B}/{s.parent.name}_{s.stem}.obj' for s in libs]) + ''.join(f' {os.environ.get("TMX_GAME_OUT", "build/game")}/{Path(p.code).name}.lib' for p in G.programs) + f' {os.environ.get("TMX_SPU_OUT", "build/spu")}/spu.lib\n'
+n += f'build {B}/tmx.exe: link ' + ' '.join([f'{B}/{s.stem}.obj' for s in src] + [f'{B}/{s.parent.name}_{s.stem}.obj' for s in libs]) + ''.join(f' {GAME_LIBS}/{Path(p.code).name}.lib' for p in G.programs) + f' {SPU_LIBS}/spu.lib\n'
 (O / 'build.ninja').write_text(n, newline='\n')
 env = dict(os.environ)
 if 'LIB' not in env:                                                  # lld-link finds the Windows libraries through the developer prompt's settings
