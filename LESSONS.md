@@ -157,6 +157,8 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 
 **5.16 An old answer belonged to another lamp.** A count of visible pixels that wasn't there yet was answered with the count that its place had held before. But the game gives the places to its lamps in turn. 1,748 of 2,395 late answers were wrong by more than a fifth, the glow became far too strong, and the picture went white beside a fire. **Rule:** an old answer may only stand in for a new one if both belong to the same object. The same address doesn't prove that.
 
+**5.17 The emulator looked brighter, and it was the screenshot.** In a dark place the emulator's window was about twice as bright as ours, and hours went into looking for lost light. The display was in HDR mode: Windows then lifts ordinary windows to its own white level, and a capture of the window (PrintWindow) had that lift in it, 4 times in linear light on that PC. Our pictures were written by the renderer and had none. Undone, both were the same within a few of 255. **Rule:** before comparing brightness, compare a picture that must be the same in both, such as the title screen. If all of it differs by one factor in linear light, the capture did it. Work the factor out from that picture, undo it, or switch HDR off for the comparison. The white level that Windows reports later need not be the one of the capture.
+
 ## 6. Things tied to the frame rate
 
 **6.1 There is no single switch.** About 580 lines had changed in the end. **Rule:** plan the search by kinds ([PLAYBOOK.md, step 11](PLAYBOOK.md#11-unlocked-frame-rate)).

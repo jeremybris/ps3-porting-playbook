@@ -111,7 +111,7 @@ static void close_when_asked() {                                      // before 
 }
 template <class F> static void wait_a_little(u32 round, u32 at, F ready) { if (round < (long_waits_sleep & WAITS_OF_READER ? 20u : 1000u)) rest_until(g + at, 50, ready); else sleep_roughly(100); }   // for a word of guest memory; after 0.05 s without news the thread really sleeps, or after a millisecond if the game wants that (game.h)
 static void answer_reports();
-struct Waiting { u32 what, rounds = 0; u64 since = 0; ~Waiting() { if (since) waited[what] += micros() - since; } template <class F> void a_little(u32 at, F ready) { if (!since) { say_flipped(); answer_reports(); since = micros(); } wait_a_little(rounds++, at, ready); if (!(rounds & 63)) close_when_asked(); } };   // for the reader of the queue
+struct Waiting { u32 what, rounds = 0; u64 since = 0; ~Waiting() { if (since) waited[what] += micros() - since; } template <class F> void a_little(u32 at, F ready) { if (!since) { say_flipped(); answer_reports(); if (drawing) gpu::chip_idle(chip); since = micros(); } wait_a_little(rounds++, at, ready); if (!(rounds & 63)) { if (drawing) gpu::chip_idle(chip); close_when_asked(); } } };   // for the reader of the queue
 static u32 semaphore_place(u32 dma, u32 offset) { return (dma == 0x56616660 || dma == 0x56616661 ? device : labels) + (offset & 0xFFF); }
 static u64 spent[4];                                                  // ticks of the thread: draws, before labels (sending, waiting for the chip, giving memory back), flips, looking at memory after waits
 static void write_report(u32 a, u64 samples) { st32(g + a + 8, (u32)samples); st32(g + a + 12, 0); _ReadWriteBarrier(); st64(g + a, micros() * 1000); if (game.reported) game.reported(a, samples); }
@@ -147,6 +147,7 @@ static void statistics(u32 n) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); if (const std::string t = threads_work(300); !t.empty()) log("  threads at work, ms of a processor a picture: %s", t.c_str()); counting = false; }).detach();
 #endif
     static u64 own; const u64 mine = on ? own_time() - idled : 0; if (on && before) log("  the thread itself needed %.2f ms of a processor for a picture", (mine - own) / 1e4 / 300); own = mine;
+    static const bool swap = [] { const char* e = getenv("TMX_SWAP_PIXELS"); return e && atoi(e); }(); if (swap) { if (on && before) log("  these 300 pictures: named pixels %s", gpu::pixels_waited ? "waited for" : "late"); gpu::pixels_waited = !gpu::pixels_waited; }
     before = now; memcpy(w, waited, sizeof w); memcpy(w2, spent, sizeof w2); ticks = t; c = x; y = z;
 }
 static std::atomic<bool> match_seen; static void look_for_match() { if (!match_seen && somebody_in_match()) { match_seen = true; log("the first match begins to load: somebody has a vehicle"); } }      // tests and the scripts that play look for these words

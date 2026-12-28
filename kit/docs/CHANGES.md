@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 28 December 2026: one-pixel targets in main memory without a wait for the card
+Written by an AI (Claude). Goes with "a number that the chip draws and the processor reads" of 27 December.
+- **A target of one pixel in main memory may come late, if the game names it** (`gpu::late_pixels`, filled before main). A target in main memory is brought back at the next label, and that waits for the card. With the mean brightness as the last draw of a picture, card and processor never worked at the same time. A named pixel arrives a picture or so later. Name only a place that nobody but the chip writes to and that nobody waits for: a loop that looks at it until it changes would wait for the next command.
+- **A pixel that the processor waits for** (`gpu::fence_pixels`): a game draws a counter into one pixel and looks at it until the card has come that far. Its copy is sent at once and the thread "answers" writes it when the card is done; the reader of the commands goes on. `chip_idle` sends what is left when the reader runs dry. If there is no room, it comes with a wait, as before.
+- Which list a place belongs to has to be seen in the game's code. Both are off without names, so no older game changes. `TMX_LATE_PIXELS=0` and `TMX_FENCE_PIXELS=0` switch them off, and `TMX_SWAP_PIXELS=1` (with `TMX_STATS=1`) changes both every 300 pictures, so that one run compares them in the same scene and under the same load. Tests: `rsx`, `holes` 6f to 6o.
+- In the game that needed it (30 pictures a second, fixed): 1.5 ms less work for the reader's thread in a picture, in 13 of 13 comparisons with the neighbouring 300 pictures.
+
 ## 28 December 2026: commands that are written over, tiled main memory, gates, and light that SPUs write under a picture
 Written by an AI (Claude). Found in one game (Frostbite 2); there each of them was seen in runs with the graphics card, before and after.
 - **Commands behind a label are fetched before the label can be seen** (`Kept`, gcm.cpp), up to 64 words, a gate or a wait for a label. The console's chip fetches ahead. A game that writes "this picture is done" before its flip may write the next commands over the flip and the jump behind it at once; the reader then met half of another command: "graphics command ... is not one", "flip to screen 16843009". It happened when the PC was busy, in a few starts of many. Test `fetched`.
@@ -17,6 +24,11 @@ Written by an AI (Claude). A header of the kit changed, so the translated code i
 - **A game's own `standard` counts at the first start too**, and wherever `settings.ini` has no usable value for a row. Before, the kit's default counted there. The settings menu and the program for players go by it as well (`pc::standards`), and a row whose `standard` is "" is hidden there. Tests `playersettings`, `pc_settings_test`.
 - **F9 or 0 records what is on the screen** when `TMX_CAPTURE` and `TMX_CAPTURE_KEY=1` are set, five times at most. A 0 typed into a text dialog stays a 0.
 - `cellSyncLFQueueClear` has its name.
+
+## 28 December 2026: the player picks where a game is saved
+Written by an AI (Claude).
+- **`cellSaveDataListSave2`** was missing: a program that calls it ended there. The console shows a list; here it is one question for each saved game that the game lists, and another for the new one it offers, beginning with the one that it wants marked. Nothing is written over without a yes to exactly that, and without a player only the new one is taken. The layout of the new one's description is as in RPCS3 (from memory). A new one whose name is there already is asked about like any other: that is a guess. Test `savepick`.
+- **`cellOskDialogSetInitialKeyLayout`** was missing too. The player has a keyboard, so it changes nothing. Test `typing`.
 
 ## 27 December 2026: a game of 60 pictures a second, a game with its own keys and its own settings
 Written by an AI (Claude). Nothing changes for a game that fills in none of this, but for the last three points.

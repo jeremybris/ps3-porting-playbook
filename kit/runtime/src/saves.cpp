@@ -114,7 +114,7 @@ static const char* const kKinds[] = { nullptr, nullptr, "ICON0.PNG", "ICON1.PAM"
 static u32 disk_kb() { ULARGE_INTEGER n{}; std::wstring w = folder(""); make_folders(w); if (!GetDiskFreeSpaceExW(w.c_str(), &n, nullptr, nullptr)) { log("the free space on the disk is not known (Windows error %lu)", GetLastError()); n.QuadPart = ~0ull; } return (u32)std::min<u64>(n.QuadPart >> 10, 100u << 20); }   // at most 100 GB, a size the console could have
 static u32 kb(size_t n) { return (u32)((n + 1023) >> 10); }
 static void put_text(u32 at, const std::string& s, u32 room) { memset(g + at, 0, room); memcpy(g + at, s.data(), std::min<size_t>(s.size(), room - 1)); }
-struct Request { const char* what; bool save, automatic; std::string dir; u32 list = 0, errors = 0, buffer = 0, fixed = 0, stat = 0, file = 0, user = 0; bool away = false, named = false, player = false, left_out = false; };      // away: `fixed` says what stands in a list, and the player picks from it what is deleted. named: `fixed` names the one that is deleted. player: as away, but for what is loaded. left_out: a saved game is there that could not be read
+struct Request { const char* what; bool save, automatic; std::string dir; u32 list = 0, errors = 0, buffer = 0, fixed = 0, stat = 0, file = 0, user = 0; bool away = false, named = false, player = false, left_out = false; };      // away: `fixed` says what stands in a list, and the player picks from it what is deleted. named: `fixed` names the one that is deleted. player: as away, but for what is loaded or saved. left_out: a saved game is there that could not be read
 struct Paper { u32 at; explicit Paper(u32 size) : at(library_memory.take(size, 16)) { if (!at) stop("no memory for the structures of a saved game"); } ~Paper() { library_memory.give(at); } Paper(const Paper&) = delete; };
 static const u32 SYSTEM_KB = 35;                                      // what the console's own files of a saved game take
 
@@ -138,6 +138,23 @@ static u64 pick(Request& q, std::vector<Save>& v, u32 set) {
         const Answer a = dialog_ask(d); if (a == Answer::YES) { q.dir = s.name; return OK; } if (a != Answer::NO) break;
     } return CANCELLED;
 }
+// Where the player saves. set: as for pick, and at 16 the new one that the game offers: { 0 before the list, 1 behind it; its name*; icon*; - }*, or none. Without an answer nothing is written over: only the new one is taken then.
+// That the name of a new one which is there already means that one is a guess: it is asked about like any other
+static u64 pick_to_save(Request& q, std::vector<Save>& v, u32 set) {
+    const u32 mark = (u32)ld32(g + set), named = (u32)ld32(g + set + 4), n = (u32)ld32(g + set + 8), of = (u32)ld32(g + set + 12), fresh = (u32)ld32(g + set + 16); if (mark > 5 || n > 2048 || (n && !of) || (!mark && !named)) return E_PARAM;
+    const std::string fresh_name = fresh && ld32(g + fresh + 4) ? string_at((u32)ld32(g + fresh + 4), 32) : ""; if (fresh && (ld32(g + fresh) > 1 || !good_name(fresh_name, 32))) return E_PARAM;
+    std::vector<Save*> w; bool known = false; for (auto& s : v) { bool in = s.name == fresh_name; known |= in; for (u32 i = 0; i < n && !in; i++) in = string_at(of + 48 * i, 32) == s.name; if (in) w.push_back(&s); }
+    if (fresh && !known) w.insert(ld32(g + fresh) ? w.end() : w.begin(), nullptr);      // nullptr: the new one
+    if (w.empty()) { Dialog d; d.text = q.left_out ? "There is a saved game, but it cannot be read. It is damaged, or another program is using it." : "There is no saved game."; d.buttons = Buttons::OK; dialog_ask(d); return CANCELLED; }
+    size_t first = mark == 2 ? w.size() - 1 : 0; const std::string name = mark ? "" : string_at(named, 32); const Save* best = nullptr;
+    for (size_t i = 0; i < w.size(); i++) if (const Save* s = w[i]; !s ? mark == 5 || (mark == 0 && name == fresh_name) : mark == 0 ? s->name == name : (mark == 3 && (!best || s->written > best->written)) || (mark == 4 && (!best || s->written < best->written))) first = i, best = s;
+    for (size_t i = 0; i < w.size(); i++) {
+        const Save* s = w[(first + i) % w.size()]; Dialog d; d.buttons = Buttons::YES_NO; d.can_cancel = true; const std::string part = w.size() > 1 ? " (" + std::to_string(i + 1) + " of " + std::to_string(w.size()) + ")?" : "?";
+        if (!s) { d.repeats_ok = true; d.text = "Do you want to make a new saved game" + part; }
+        else { const std::string sub = get(s->sfo, "SUB_TITLE"); d.cursor_on_no = d.destroys = true; d.text = "Do you want to write over \"" + get(s->sfo, "TITLE") + (sub.empty() ? "" : ", " + sub) + "\"" + part + "\n" + day_and_time(s->written) + "  " + s->name; }
+        const Answer a = dialog_ask(d); if (a == Answer::YES) { q.dir = s ? s->name : fresh_name; return OK; } if (a != Answer::NO) return CANCELLED;
+    } return CANCELLED;
+}
 // The game names the one that goes: { name*, icon*, 0 the player is asked, 1 the game has asked already }. It is only looked for among the folders that are there and that the game's own list may hold (`v`)
 static u64 named_to_delete(Request& q, std::vector<Save>& v, u32 set) {
     const u32 name = (u32)ld32(g + set), option = (u32)ld32(g + set + 8); if (!name || option > 1) return E_PARAM; const std::string which = string_at(name, 32);
@@ -153,7 +170,7 @@ static u64 choose(Ppu& c, Request& q, const Paper& result) {          // the gam
     std::stable_sort(v.begin(), v.end(), [&](const Save& a, const Save& b) { const Save &x = up ? a : b, &y = up ? b : a; return kind ? get(x.sfo, "SUB_TITLE") < get(y.sfo, "SUB_TITLE") : x.written < y.written; });
     u32 n = std::min((u32)v.size(), room); if (n && !to) return E_PARAM; for (u32 i = 0; i < n; i++) { memset(g + to + 48 * i, 0, 48); put_text(to + 48 * i, v[i].name, 32); put_text(to + 48 * i + 32, get(v[i].sfo, "SAVEDATA_LIST_PARAM"), 8); }
     Paper in(76), out(24); memset(g + in.at, 0, 76); memset(g + out.at, 0, 24); if (q.player || (q.away && !q.named)) st32(g + out.at, 1); st32(g + in.at, v.size()); st32(g + in.at + 4, n); st32(g + in.at + 8, to); guest_call(c, q.fixed, { result.at, in.at, out.at }); s32 r = (s32)ld32(g + result.at); if (r < INVALID || r > LAST) return E_PARAM; if (r < 0) return E_CBRESULT;
-    if (q.away || q.player) return r == LAST ? CANCELLED | 1ull << 32 : q.named ? named_to_delete(q, v, out.at) : pick(q, v, out.at);
+    if (q.away || q.player) return r == LAST ? CANCELLED | 1ull << 32 : q.named ? named_to_delete(q, v, out.at) : q.save ? pick_to_save(q, v, out.at) : pick(q, v, out.at);
     if (r == LAST && q.automatic) return CANCELLED | 1ull << 32;      // a quiet list: the game wanted to know what is there and nothing more
     u32 name = (u32)ld32(g + out.at), option = (u32)ld32(g + out.at + 8); q.dir = name ? string_at(name, 32) : ""; if (!good_name(q.dir, 32) || option > 1) return E_PARAM; if (r == LAST) return CANCELLED | 1ull << 32;
     if (option == 0 && !q.automatic) { Dialog d; d.buttons = Buttons::YES_NO; d.can_cancel = true; d.text = q.save ? "Do you want to save the game?" : "Do you want to load the saved game?"; d.repeats_ok = true; if (dialog_ask(d) != Answer::YES) return CANCELLED; } return OK;
@@ -209,6 +226,7 @@ LIB(cellSaveDataUserAutoLoad) { return start(c, { "load", false, true, DIR(2), 0
 LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataFixedLoad2) { return start(c, { "load", false, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }   // (version, list*, buffer*, fixed, stat, file, container, the game's own): errors are always shown
 LIB(cellSaveDataListLoad2) { return start(c, { "load", false, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7), false, false, true }); }      // the same, but the player picks
+LIB(cellSaveDataListSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7), false, false, true }); }
 LIB(cellSaveDataFixedSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }
 // The quiet forms with a list: the game picks the folder itself, and nobody is asked. (version, errors, list*, buffer*, fixed, stat, file, container; on the stack: the game's own), and with a user as the second value
 LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
