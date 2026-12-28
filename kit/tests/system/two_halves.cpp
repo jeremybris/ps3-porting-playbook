@@ -12,6 +12,7 @@ static void half_flips(Ppu& c) {
     st32(g + io + 8, 0x4EB00); st32(g + io + 12, 0x1234); st32(g + io + 16, 0x40050); st32(g + io + 20, 660001); CHECK(!L(cellGcmIoOffsetToAddress, rd(control), h)); L(cellGcmResetFlipStatus); st32(g + label, 0x55); const u32 shown = flips_shown; st32(g + rd(h), 0x20000000 | AT); _ReadWriteBarrier(); st32(g + control, AT + 24);
     CHECK(soon(2000000, [&] { return rd(control + 8) == 660001; })); CHECK(soon(1000000, [] { return seen_mark == 0x1234; })); Sleep(50); CHECK(L(cellGcmGetFlipStatus) == 1); CHECK(!flips_told); CHECK(rd(label) == 0x55); CHECK(flips_shown == shown + 1);      // the first half: the picture is in the window, but the game is not told yet
     const u64 before = L(cellGcmGetLastFlipTime); CHECK(L(cellGcmSetFlipImmediate, 9) == 0xFFFFFFFF802100FFull); CHECK(!L(cellGcmSetFlipImmediate, 2)); CHECK(!L(cellGcmGetFlipStatus)); CHECK(!rd(label)); CHECK(L(cellGcmGetLastFlipTime) > before); CHECK(soon(1000000, [] { return flips_told == 1; }));
+    CHECK(!L(cellGcmSetFlipImmediate, 2)); CHECK(soon(1000000, [] { return flips_told == 2; }));      // the same screen once more, without a new first half
     L(cellGcmSetFlipHandler, 0); L(cellGcmSetUserHandler, 0); L(cellGcmSetFlipMode, 2);
 }
 static u32 stat_user, file_asked; static u64 on_file(Ppu&, u8*) { file_asked++; return 0; } static u64 on_stat(Ppu& c, u8* m) { stat_user = (u32)ld32(m + (u32)c.r[3] + 16); st32(m + (u32)c.r[3], (u32)-4); return 0; }      // "no such saved game"

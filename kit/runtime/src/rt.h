@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -59,7 +60,7 @@ struct Thread;
 struct Waiter { Waiter* next; Thread* thread; bool done; u32 mode; u64 result, data[4]; CONDITION_VARIABLE cv; };
 struct Thread {
     Ppu cpu{}; u32 id = 0; char name[32]{}; u32 entry = 0; u64 arg = 0; u32 stack = 0, stack_size = 0, tls = 0; s32 priority = 1000;
-    bool joinable = true, finished = false; u64 exit_value = 0; HANDLE host = nullptr; Waiter wait{}; std::function<void(Thread&)> native; Waiter* joiner = nullptr;
+    bool joinable = true, finished = false, interrupt = false; u64 exit_value = 0; HANDLE host = nullptr; Waiter wait{}; std::function<void(Thread&)> native; Waiter* joiner = nullptr;
     Doing doing{}; volatile u32 on = 0;                               // what it waits for, for the report (timeline.h: and for the live timeline)
     std::map<u32, void*> jumps;
 };
@@ -70,6 +71,7 @@ u32 tls_create();
 Thread* thread_create(const char* name, u32 entry, u64 arg, s32 priority, u32 stack_size, bool joinable, std::function<void(Thread&)> native = {});  // null = no memory
 void thread_start(Thread* t);
 [[noreturn]] void thread_exit(Thread& t, u64 value);
+bool thread_serves(u32 id, std::array<u64, 2> args, std::function<void(Thread&)> wait);      // a thread made for interrupts: runs its function once whenever `wait` comes back. false: there is none, or it runs already
 u64 guest_call(Ppu& c, u32 descriptor, std::initializer_list<u64> args);
 std::string guest_stack(const Ppu& c);
 

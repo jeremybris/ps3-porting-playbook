@@ -459,7 +459,10 @@ static bool draw(Chip& c, State& s, bool again) {
         moves_note(s, c.vs->place, c.vertex_now, c.vs->info.attributes, c.indexed, c.parts, { c.vs, r.buffer, c.sent_index_buffer, c.offsets[0], (u32)c.geo.topology, c.sent.cull, c.sent.front, c.geo.count, (u32)((c.geo.ready ? c.geo.got.at : index_at) / (c.geo.as_shorts ? 2 : 4)), c.geo.as_shorts ? -(s32)c.geo.lowest : 0, (u8)c.geo.as_shorts, c.geo.indexed, c.geo.restart }, c.vblock); if (std::abs(scene_view[0]) < 0.99f || std::abs(scene_view[1]) < 0.99f) scene_halves = true; }
     else if (moves_on && scene_waits() && c.bound.width == 1280 && c.bound.height == 720 && s(0xA74) & 1 && s(0xA70) & 1 && (std::abs(c.vblock.clip_scale[0]) < 0.99f || std::abs(c.vblock.clip_scale[1]) < 0.99f)) scene_halves = true;      // two players: the next picture is not drawn small either
     if (c.condition == Chip::ASK) c.end_condition(b);
-    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (chip_watch) chip_watch(0, c.bound); if (hdr::active) light_too(c, s, used); return true;
+    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (chip_watch) chip_watch(0, c.bound); if (hdr::active) {
+        if (scene_curve[0] && !light_target) { VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[n++] = c.unit[std::countr_zero(m)].image.imageView; if (light_put_due(c.bound, v, n)) { leave_pass(c); light_put_out(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } }
+        light_too(c, s, used); }
+    return true;
 }
 
 // ---- clears
@@ -672,7 +675,7 @@ void chip_idle(State& s) {
 }
 static u64 pixels_of(const Report& r) { float a = r.pixels; return r.value && a > 0 ? std::max<u64>(1, (u64)(r.value / a)) : 0; }
 void chip_report(State& s, u32 kind, u64& samples) {                  // the newest value that is there. Only the first report to a place waits, later ones are one frame behind instead of stopping everything
-    samples = 0; if (!chip || kind != 1) return; Chip& c = *chip; auto i = c.reports.find(s(0x1800) & 0xFFFFFF); if (i == c.reports.end()) return; Report& r = i->second; static const bool exact = getenv("TMX_EXACT_REPORTS") != nullptr;
+    samples = 0; if (!chip || kind != 1) return; Chip& c = *chip; auto i = c.reports.find(s(0x1800) & 0xFFFFFF); if (i == c.reports.end()) return; Report& r = i->second; static const bool exact = [] { const char* e = getenv("TMX_EXACT_REPORTS"); return e && *e != '0'; }();
     if (!resolve(c, r, false) && (exact || !r.ever)) { chip_stats.waits++; resolve(c, r, true); } samples = pixels_of(r);
 }
 // Reports that the game reads in memory itself: exact, for it may ask about another object at the same place in the next frame (then a value one frame old hides the wrong one). They are noted

@@ -4,4 +4,5 @@
  ('saves', 'LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }', 'LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), A(7) }); }', 'saveofuser'),
  ('np', 'MANAGER(sceNpManagerGetAccountAge, !A(0), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetAccountAge, !A(0), return OK)', 'accountflags'), ('np', 'MANAGER(sceNpManagerGetContentRatingFlag, !A(0) || !A(1), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetContentRatingFlag, !A(0), return NP_OFFLINE)', 'accountflags'),
  ('np', 'MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return OK)', 'accountflags'),
+ ('gcm', 'if (!(prepared_screens & 1u << id)) stop(', 'if (!(prepared_screens.fetch_and(~(1u << id)) & 1u << id)) stop(', 'halfflips'),
 ]

@@ -1,5 +1,18 @@
 # What changed in the kit
 
+## 28 December 2026: interrupts of raw SPUs, a rate by the display's signal, exact counts, and HDR for a scene of one 8-bit picture
+Written by an AI (Claude). Asked for by the owner of this copy. Found while a first-person game of 2012 was ported. Off unless a game asks for it, but for the system calls (they ended the program before) and the HDR rows of the menu, which count at once.
+- **Interrupts of raw SPUs, class 2** (`spu_threads.cpp`, `thread_serves` in `threads.cpp`): system calls 84, 88, 150 to 154 and 163, the interrupt mailbox, the state of the mailboxes, the mailbox to the PPU and both signals. A sound engine that drives a raw SPU by hand needs them. Test `rawint`, with planted mistakes.
+- **`spu_wait_word` and `spu_word_written`** (`tmx/spu.h`): a raw SPU that watches a word of its local store sleeps until the game has written it. Four such SPUs had kept four processors at full load. Both ways in which a game raises the word have to be told; one that is forgotten comes up to a millisecond late, which filled a queue and slowed a fight to 7 pictures a second. Test `rawword`.
+- **`rate_by_signal`** (`game.h`): for a game that measures the time of its pictures itself and asks for the next one at the display's signal. A higher rate is then a faster signal, and nothing is held back. The game follows with its own step of time in `rate_changed`.
+- **The second half of a flip may come again** (`cellGcmSetFlipImmediate`): a game puts the same screen on once more when no new picture is ready. That stopped the program at some starts and not at others. Only a screen that was never prepared stops it now. Test `halfflips`.
+- **`exact_counts`** (`game.h`): counted pixels are answered exactly, not with the value that the place had before. For a game that gives the same place to another lamp in the next picture: the old count was another lamp's, its glow went far too high, and the whole picture turned white. `TMX_EXACT_REPORTS=0` switches it off, to compare.
+- **`scene_curve`** (`gpu.h`, `light_scene.inc`, `light_curve.frag`): HDR for a game whose scene is one picture of 8 bits, stored with the curve of sRGB and cut off at white. The light above white is kept beside it and laid onto the finished picture; the game's own glow and colours stay as they are. The picture for the screen has to be 1280x720. `tests/gpu/replay --hdr WxH` shows it on a recorded frame.
+- **`no_pointer_in_fullscreen`** (`game.h`): the mouse pointer is never shown over the whole screen, not in menus either; in a window as before. Test `playerdialogs`.
+- **System call 331** gives an address range back; without it a game hung for five seconds when it was left. Test in `system.cpp`.
+- **HDR rows work at once from `pc::keep`** (`connect.cpp`), and `fps` can be changed by a test's tour.
+- 48 more names of system functions (online, store, `cellKey2Char`). `patch_test.py` finds its places in the program of whatever game it runs for; it had those of one game in it.
+
 ## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
 Written by an AI (Claude). Found while a game of 2008 with photographs was ported. Nothing changes for a game that uses none of it.
 - **The console's photo album** (`cellPhotoExportInitialize`, `...FromFile`, `...Finalize`, `photo_export.cpp`): a picture that the game gives to it becomes a file in the folder `photos` beside the player's saved games, called as the game calls it, never over an older one. Test `photos`.
