@@ -56,7 +56,7 @@ def sweep():                                                          # however 
 at_start = running(); atexit.register(sweep)
 before = running()
 TEMP = W / 'temp'; TEMP.mkdir(exist_ok=True); early = TEMP / 'Twisted Metal/setup.txt'      # where the first setup writes until it knows its folder
-def env(**more): return {x: y for x, y in dict({x: y for x, y in os.environ.items() if not x.startswith(('TMX_', 'RECOMP')) or x == 'TMX_JOBS'}, **{'TMX_SOUND': '0', 'TMX_HIDDEN_WINDOW': '1', 'TMX_YES': '1', 'TMX_GPU': '4090', 'TMX_DIRECT': '0', 'TEMP': str(TEMP), 'TMP': str(TEMP), **more}).items() if y is not None}
+def env(**more): return {x: y for x, y in dict({x: y for x, y in os.environ.items() if not x.startswith(('TMX_', 'RECOMP')) or x == 'TMX_JOBS'}, **{'TMX_SOUND': '0', 'TMX_HIDDEN_WINDOW': '1', 'TMX_YES': '1', 'TMX_GPU': '4090', 'TMX_DIRECT': '0', 'TEMP': str(TEMP), 'TMP': str(TEMP), 'TMX_SAVES': str(TEMP / 'Saved Games'), 'TMX_CONTENT': str(TEMP / 'updates or DLC'), **more}).items() if y is not None}
 def go(program, *line, hidden=True, **more):
     t = time.time(); r = subprocess.run([str(program), *(['--hidden'] if hidden else []), *map(str, line)], capture_output=True, env=env(**more), cwd=root); return r.returncode, (r.stdout + r.stderr).decode('utf8', 'replace'), time.time() - t
 seen = set()

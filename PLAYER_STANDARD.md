@@ -16,12 +16,14 @@ It is your list now. Change this file to fit your project, and the checklist fol
 1. **One folder, one button.** The player puts everything into one folder, in any order. The setup finds it, shows found / missing / optional, and installs.
 2. **Needed:** the player's own copy of the game, and the player's own RPCS3, which decrypts it. **Optional:** the game's update files; without them the game is made as it came on the disc.
 3. **Never in your download:** the game, updates, system software, keys, and no code translated from the game. That is made on the player's own device.
-4. It can be stopped and goes on later, finds and repairs damaged files, updates an older version without touching saves and settings, needs no administrator, and writes nothing outside its folder but shortcuts.
+4. It can be stopped and goes on later, finds and repairs damaged files, updates an older version without touching saves and settings, needs no administrator, and writes nothing outside its folder but shortcuts and what rule 10 names.
 5. It offers to bring over saves from the emulator: copied, never moved or changed.
 6. One icon for setup, game, settings program, shortcuts and guide, in all sizes from 16 to 256. Name its maker in the list of licences.
 7. **It works from RecompLauncher from an empty folder to the running game** (section 9), and just as well without it.
 8. **The game's own trophies** with their names, pictures and conditions, read from the player's own copy, shown in the game and handed to RecompLauncher. If the game had none, decide early what counts instead.
 9. **Settings and saves always survive** an update, a repair and a new setup. The game keeps older copies of its saves to go back to.
+10. **Saved games lie where Windows keeps them:** in "Saved Games" of the player's own user folder, in a folder with the game's name. Windows is asked where that is, and it is made if it is missing. What an older version has saved elsewhere is copied there once.
+11. **A folder `updates or DLC` beside the program:** packages (.pkg) and unpacked folders that the player puts there are added to the game at the next start, each one once. What cannot be added is said in plain words, and the game starts as it was.
 
 ## 2. A guide with pictures
 1. **One real, large screenshot for every step**, in the order the player does it, with marks on what to click and one or two short sentences. Somebody who has never done this can do each step from the picture alone.

@@ -3,6 +3,7 @@
 //   /dev_hdd0/game/TITLE_ID         game/update     (read only; if the game has one)
 //   /app_home                       the folder of the program that runs: on the disc, or in the update if that brings the program
 //   everything the game writes      user/dev_hdd0/..., user/dev_hdd1/...
+//   /dev_hdd0/home/00000001         the folder that TMX_SAVES names, if it does (PROGRAM.exe: in Windows' "Saved Games"; brought.cpp)
 // A file in user/ hides the one with the same name in game/, so the originals are never changed.
 #include "tape.h"
 #include "rt.h"
@@ -41,7 +42,7 @@ static const std::string& temporary_drive() {
 }
 static bool places(const std::string& guest, Places& p) {
     std::string s; if (!clean(guest, s)) return false; p = {};
-    if (starts(s, "/dev_bdvd")) p.original = paths.disc + s.substr(9); else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { p.own = (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (game_file().has_update && starts(s, game_folder())) p.original = paths.update + s.substr(game_folder().size()); }
+    if (starts(s, "/dev_bdvd")) p.original = paths.disc + s.substr(9); else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { static const std::string player = "/dev_hdd0/home/00000001"; p.own = !paths.saves.empty() && starts(s, player) ? paths.saves + s.substr(player.size()) : (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (game_file().has_update && starts(s, game_folder())) p.original = paths.update + s.substr(game_folder().size()); }
     else if (starts(s, "/dev_flash") && s.size() > 11) { for (auto& d : game_file().data) if (d.place_of == "system" && s.substr(11) == d.from) { p.original = d.file; return true; } return false; }      // of the console's system software only what game.txt names as [data]
     else return false; return true;
 }

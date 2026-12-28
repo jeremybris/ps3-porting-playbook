@@ -125,6 +125,13 @@ static u64 list_back(Ppu& c, u8*) {
 }
 static struct { const char* name; u32 option; s32 result; u32 seen; } N; static u64 name_back(Ppu& c, u8*) { const u32 r = A(0), in = A(1), out = A(2); N.seen = rd(in + 4); st32(g + out, N.name ? str(N.name) : 0); st32(g + out + 8, N.option); st32(g + r, (u32)N.result); return 0; }
 static u32 gone_calls, gone_user, gone_kb; static s32 gone_result; static std::string gone_name; static u64 gone_back(Ppu& c, u8*) { gone_calls++; gone_user = rd(A(0) + 16); gone_name = text(g, A(1) + 4); gone_kb = rd(A(1) + 36); CHECK(rd(A(1) + 40)); st32(g + A(0), (u32)gone_result); return 0; }
+// The saved games in a folder of their own (TMX_SAVES, brought.cpp): saves and trophies go there and are read there, everything else stays in the user folder
+static void t_savesplace(Ppu& c) {
+    Home h; struct Back { ~Back() { paths.saves.clear(); } } back; const fs::path to = h.dir / "Saved Games/Made up"; paths.saves = to.generic_string(); const std::string n = game_file().title_id + "-A"; G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, n.c_str()) == 0); CHECK(slurp(to / "savedata" / n / "SYS-DATA") == "hello" && fs::exists(to / "savedata" / n / "PARAM.SFO")); CHECK(!fs::exists(h.dir / "dev_hdd0"));
+    std::wstring w; auto at = [&](const char* p) { CHECK(!host_path(p, true, w)); return fs::path(w).generic_string(); }; CHECK(at("/dev_hdd0/home/00000001/trophy/X/Y") == (to / "trophy/X/Y").generic_string()); CHECK(at("/dev_hdd0/home/00000001") == to.generic_string()); CHECK(at("/dev_hdd0//home/./00000001/../00000001/a") == (to / "a").generic_string());
+    for (const char* p : { "/dev_hdd0/home/00000002/a", "/dev_hdd0/home/000000011/a", "/dev_hdd0/game/X/a" }) CHECK(at(p) == (h.dir.generic_string() + p)); CHECK(!at("/dev_hdd1/home/00000001/a").starts_with(to.generic_string()));      // where that drive lies was settled at its first use, perhaps by another test
+}
+static Test t_savesplace_("savesplace", t_savesplace);
 static void t_savedelete(Ppu& c) {
     Home h; const std::string id = game_file().title_id, one = id + "-A", two = id + "-B"; static u32 li = native_descriptor(list_back), back = native_descriptor(gone_back); u32 list = mem(16); memset(g + list, 0, 16);
     auto make = [&](const std::string& n, int hours) { G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, n.c_str()) == 0); fs::last_write_time(h.save(n.c_str()), fs::file_time_type::clock::now() - std::chrono::hours(hours)); }; make(one, 9); make(two, 6); make("OTHER-GAME", 3);

@@ -2,7 +2,9 @@
 #include "menu_texts.h"
 #include "../../launcher/src/bring_saves.h"
 #include "../../launcher/src/report.h"
+#include "game_file.h"
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -17,6 +19,13 @@ std::mutex m; fs::path user; vector<OldSave> found; vector<ui::ReportPart> parts
 void look_for_saves() { std::thread([] { fs::path u; { std::lock_guard l(m); u = user; } auto v = ui::old_saves_of(u); std::lock_guard l(m); found = std::move(v); news++; }).detach(); }      // a drive may have to wake up
 void look_at_report() { { std::lock_guard l(m); if (working) return; working = true; parts.clear(); saved.clear(); wrong.clear(); } std::thread([] { fs::path u; { std::lock_guard l(m); u = user; } wchar_t b[32768]; GetModuleFileNameW(nullptr, b, 32768); auto v = ui::report_parts(u.parent_path(), fs::path(b).parent_path()); std::lock_guard l(m); parts = std::move(v); working = false; news++; }).detach(); }
 void write_report() { { std::lock_guard l(m); if (working || parts.empty()) return; working = true; } std::thread([] { fs::path u, out; vector<ui::ReportPart> v; { std::lock_guard l(m); u = user; v = parts; } string e = ui::report_save(v, u.parent_path() / "reports", out); std::lock_guard l(m); wrong = e; if (e.empty()) report = out, saved = ui::utf8(out.filename()); log("menus: %s", e.empty() ? "a report is saved" : "the report cannot be written"); working = false; news++; }).detach(); }
+// The save the game has here. With TMX_SAVES it lies in Windows' "Saved Games" (runtime/src/brought.cpp), and what is left in the user folder is of long ago
+bool save_here(const fs::path& u, OldSave& o) {
+    const wchar_t* w = _wgetenv(L"TMX_SAVES"); if (!w || !*w) return ui::own_save(u, o); bool any = false; std::error_code e; for (auto i = fs::directory_iterator(fs::path(w) / "savedata", e); !e && i != fs::directory_iterator(); i.increment(e)) {
+        const string n = ui::utf8(i->path().filename()); std::error_code x; if (!n.starts_with(game_file().title_id) || n.find('~') != n.npos) continue; const auto t = fs::last_write_time(i->path() / "PARAM.SFO", x); if (x) continue;
+        const int64_t s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::clock_cast<std::chrono::system_clock>(t).time_since_epoch()).count(); if (!any || s > o.written) o = {}, o.at = i->path(), o.name = n, o.written = s, any = true; }
+    return any;
+}
 string about(const OldSave& s) { string t = s.story >= 0 ? filled(tr("Story: %1."), std::to_string(s.story) + "%") : ""; if (s.won) t += (t.empty() ? "" : "  ") + filled(tr("Trophies: %1."), std::to_string(s.won)); return t; }
 string size_here(uint64_t n) { string t = ui::size_of(n); if (language() == FRENCH) if (size_t a = t.rfind(' '); a != string::npos) t = t.substr(0, a) + (t[a + 1] == 'K' ? " Ko" : " Mo"); return t; }
 int number_in(const string& id) { return atoi(id.c_str() + id.find(':') + 1); }
@@ -24,10 +33,10 @@ More page(const string& id, bool match) {
     More p; std::lock_guard l(m);
     if (id == "saves") {
         p.title = "SAVED GAMES"; for (size_t i = 0; i < found.size(); i++) p.lines.push_back({ "ask:" + std::to_string(i), filled(tr("SAVED GAME %1"), std::to_string(i + 1)), ui::day_of(found[i].written), false, about(found[i]) + "  " + tr("It is copied. Nothing in RPCS3 is moved or changed.") });
-        if (OldSave own; ui::own_save(user, own)) p.lines.push_back({ "", "YOUR SAVED GAME HERE", ui::day_of(own.written), true, about(own) }); if (found.empty()) p.lines.push_back({ "", "NOTHING WAS FOUND", "", true, "" });
+        if (OldSave own; save_here(user, own)) p.lines.push_back({ "", "YOUR SAVED GAME HERE", ui::day_of(own.written), true, about(own) }); if (found.empty()) p.lines.push_back({ "", "NOTHING WAS FOUND", "", true, "" });
         if (!wrong.empty()) for (auto& x : p.lines) x.hint = tr(wrong);
     } else if (id.starts_with("ask:")) {
-        const size_t i = (size_t)number_in(id); OldSave own; const bool have = ui::own_save(user, own); p.title = "USE THIS SAVED GAME?"; p.asks = true; string h = have ? filled(tr("Your saved game of %1 here is kept as a copy. The game restarts."), ui::day_of(own.written)) : tr("The game restarts with it."); if (match) h += "  " + tr("This match is lost with it."); if (i < found.size()) h = ui::day_of(found[i].written) + ".  " + about(found[i]) + "  " + h;
+        const size_t i = (size_t)number_in(id); OldSave own; const bool have = save_here(user, own); p.title = "USE THIS SAVED GAME?"; p.asks = true; string h = have ? filled(tr("Your saved game of %1 here is kept as a copy. The game restarts."), ui::day_of(own.written)) : tr("The game restarts with it."); if (match) h += "  " + tr("This match is lost with it."); if (i < found.size()) h = ui::day_of(found[i].written) + ".  " + about(found[i]) + "  " + h;
         p.lines = { { "yes:" + std::to_string(i), "YES", "", false, h }, { "no", "NO", "", false, h } }; p.focus = have || match ? 1 : 0;
     } else if (id == "report") {
         p.title = "SAVE A REPORT"; const string h = tr("One file for somebody who helps: the parts below. Without names, folders and numbers of devices. Nothing is sent.");

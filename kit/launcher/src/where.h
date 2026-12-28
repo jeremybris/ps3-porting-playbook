@@ -5,7 +5,17 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <shlobj.h>
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 namespace tmx::ui {
+// Where the player's saved games and trophies lie: a folder with the game's name in Windows' "Saved Games", which is another one for every user (normally C:\\Users\\NAME\\Saved Games) and may have been moved to another drive, so Windows is asked. If it is not there it is made
+inline std::filesystem::path saves_of(const std::wstring& program) {
+    PWSTR w = nullptr; std::filesystem::path p; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_CREATE, nullptr, &w))) p = w; CoTaskMemFree(w); w = nullptr;
+    if (p.empty()) { if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_DONT_VERIFY, nullptr, &w))) p = w; CoTaskMemFree(w); }      // it is on a drive that is not there now: the game says so, instead of beginning a second folder
+    if (p.empty()) if (const wchar_t* h = _wgetenv(L"USERPROFILE"); h && *h) p = std::filesystem::path(h) / L"Saved Games"; if (p.empty()) return p; p /= program; std::error_code e; std::filesystem::create_directories(p, e); return p;      // empty: Windows does not say it, then they stay in user/
+}
+inline const wchar_t* const kContent = L"updates or DLC";              // the folder beside the program for the player's packages (runtime/src/brought.cpp)
 // Where an installation in this folder keeps everything that was made: recompdata, the name that RecompLauncher uses too (player standard 9.5); "data" where an earlier version has made one
 inline std::filesystem::path data_in(const std::filesystem::path& home) { std::error_code e; return std::filesystem::exists(home / "data/user/setup.ini", e) ? home / "data" : home / "recompdata"; }
 // said: --data or RecompLauncher's variable, an absolute path, else empty. A folder that has "user" beside the program and nothing of the above is one of an older layout or of a test version

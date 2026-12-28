@@ -1,4 +1,5 @@
 [  # planted mistakes for saves.cpp, trophies.cpp and dialogs.cpp
+    ('files', '!paths.saves.empty() && starts(s, player) ?', 'false ?', 'savesplace'), ('files', '!paths.saves.empty() && starts(s, player) ?', '!paths.saves.empty() && s.starts_with(player) ?', 'savesplace'),
     ('saves', 'if (s.name == which) {', 'if (true) {', 'savedelete'), ('saves', 'if (option == 0) { Dialog d; d.buttons = Buttons::YES_NO; d.cursor_on_no', 'if (option != 0) { Dialog d; d.buttons = Buttons::YES_NO; d.cursor_on_no', 'savedelete'),
     ('saves', 'if (!name || option > 1) return E_PARAM; const std::string which', 'if (!name) return E_PARAM; const std::string which', 'savedelete'), ('saves', 'q.user = A(5); q.named = true;', 'q.user = A(4); q.named = true;', 'savedelete'),
     ('saves', 'mark == 4 && w[i]->written <', 'mark == 4 && w[i]->written >', 'savelist'), ('saves', 'if (q.player || (q.away && !q.named)) st32(', 'if (q.away && !q.named) st32(', 'savelist'), ('saves', 'if (!q.away) { d.cursor_on_no = d.destroys = false; d.repeats_ok = true; } ', '', 'savelist'),

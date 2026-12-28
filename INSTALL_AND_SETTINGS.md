@@ -17,6 +17,8 @@ What a player of our first port does, how it is built, and how you give your own
 2. **Start the program.** One window looks through the folder by itself and shows a line for each thing: found, missing or optional, with a plain sentence when something is wrong.
 3. **Press INSTALL.** For our first game it usually takes 5 to 15 minutes. It can be stopped and goes on later. Then the game starts, and from then on the program opens the game at once.
 
+4. **DLC?** Put its packages (.pkg) or unpacked folders into the folder `updates or DLC` beside the installed program. The game takes them in at its next start, each one once; RPCS3 unpacks them, unseen. An update belongs into the folder of step 1: the game is made from it, and one that changes the game's program cannot be added afterwards. The program says so then.
+
 That's all. No command line, no Python, no compiler to install, no folders to choose.
 
 **Something missing?** "Get what is missing" fetches RPCS3, the system software and the update from their makers, only when the player presses it. **The game itself is never downloaded, and nothing says where to get one.**
@@ -29,7 +31,7 @@ That's all. No command line, no Python, no compiler to install, no folders to ch
 | The window says what is wrong in a sentence | "Another edition", "is encrypted", "is an archive, unpack it first", "one part is missing" each need another step from the player |
 | The game's code is made on the player's PC | The download holds no code or data of the game |
 | The compiler comes with the download | The port must install on a PC without developer tools |
-| Everything stays in one place | The installation, saves and settings lie in one folder, plus shortcuts. Only photos go to the player's Pictures folder. No administrator, no registry entries |
+| Everything stays in one place | The installation and settings lie in one folder, plus shortcuts. Saved games and trophies go to Windows' own "Saved Games", in a folder with the game's name, so they outlive the installation; photos go to the Pictures folder. No administrator, no registry entries |
 | A new version finds the old one | The button then says UPDATE. Saves and settings stay |
 | Repair is built in | A damaged file is named and made again instead of a crash nobody understands |
 | No launcher in front of the game | After the installation a double click opens the game |

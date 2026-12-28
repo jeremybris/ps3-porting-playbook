@@ -1,10 +1,13 @@
 """PROGRAM.exe for a port on this PC (tools/make_exe.py, launcher/starter): python ../kit/tests/starter/starter_test.py        needs no game, Windows only, about 30 seconds
-A made-up game in a folder with a blank and an accent gets its program; stand_in.cpp stands in for tmx.exe and writes down how it was started. No window is opened."""
-import os, shutil, struct, subprocess, sys, tempfile, time
+A made-up game in a folder with a blank and an accent gets its program; stand_in.cpp stands in for tmx.exe and writes down how it was started. No window is opened. For a moment there is an empty folder "Made Up & Co" in Saved Games."""
+import ctypes, os, shutil, struct, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 K = Path(__file__).resolve().parents[2]; bad = 0; T = Path(tempfile.mkdtemp(prefix='starter_')); G = T / 'My gamé'; NAME = 'Made Up & Co.exe'
 def say(ok, what, more=''): global bad; bad += not ok; print('ok  ' if ok else 'BAD ', what, '' if ok else more, flush=True)
 clean = {k: v for k, v in os.environ.items() if not k.upper().startswith('TMX_')} | {'PORT_GAME': str(G), 'TMX_NO_BOX': '1', 'PYTHONIOENCODING': 'utf8'}
+class Known(ctypes.Structure): _fields_ = [('b', ctypes.c_ubyte * 16)]
+def saved_games(): p = ctypes.c_wchar_p(); ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(Known((ctypes.c_ubyte * 16)(*uuid.UUID('4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4').bytes_le))), 0x4000, None, ctypes.byref(p)); return Path(p.value)      # asked from Windows a second way
+SAVES = saved_games() / 'Made Up & Co'; ours = not SAVES.exists()
 def make(): r = subprocess.run([sys.executable, '-B', K / 'tools/make_exe.py'], env=clean, cwd=T, capture_output=True, text=True, encoding='utf8', errors='replace'); return r.returncode, r.stdout + r.stderr
 def start(folder, *a, **more):                                         # from another folder than the game's, as a link on the desktop may do
     f = folder / 'started.txt'; f.unlink(missing_ok=True); r = subprocess.run([folder / NAME, *a], env=clean | more, cwd=T, timeout=30).returncode; end = time.time() + 15
@@ -20,11 +23,11 @@ try:
     sys.path.insert(0, str(K / 'tools')); os.environ['PORT_GAME'] = str(G); import where
     e = clean | dict(l.split('=', 1) for l in subprocess.run(f'"{where.VCVARS}" >nul && set', shell=True, capture_output=True, text=True).stdout.splitlines() if '=' in l); (G / 'build/runtime').mkdir(parents=True)
     subprocess.run([where.CLANG_CL, '-nologo', '-std:c++20', '-O1', '-MT', '-w', '-D_CRT_SECURE_NO_WARNINGS', K / 'tests/starter/stand_in.cpp', f'-Fo{T / "stand_in.obj"}', f'-Fe{G / "build/runtime/tmx.exe"}', '-link', 'user32.lib'], check=True, env=e)
-    r, x = start(G, 'one', 'two words'); d = dict(x); say(r == 0 and x, 'it starts the game', (r, x)); say(d.get('folder') == str(G), "in the port's folder", x); say((d.get('TMX_USER'), d.get('TMX_LOG')) == ('user', 'build\\run\\log.txt') and (G / 'build/run').is_dir(), 'saves and log have their places', x)
+    r, x = start(G, 'one', 'two words'); d = dict(x); say(r == 0 and x, 'it starts the game', (r, x)); say(d.get('folder') == str(G), "in the port's folder", x); say((d.get('TMX_USER'), d.get('TMX_LOG')) == ('user', 'build\\run\\log.txt') and (G / 'build/run').is_dir(), 'settings and log have their places', x); say(Path(d.get('TMX_SAVES', '')) == SAVES and SAVES.is_dir(), "saved games go to a folder with the game's name in Windows' own Saved Games, and it is made", x); say(d.get('TMX_CONTENT') == str(G / 'updates or DLC'), 'updates and DLC are looked for beside the program', x)
     say([v for k, v in x if k == 'argument'] == ['one', 'two words'], 'arguments are passed on', x); say(d.get('window') == 'no', 'no black window beside the game', x)
     r = subprocess.run([G / NAME, 'fail'], env=clean, cwd=T, timeout=30).returncode; say(r == 1, 'a game that ends at once is not passed over', r)
     at = time.time(); r = subprocess.run([G / NAME, 'stay'], env=clean, cwd=T, timeout=30).returncode; at = time.time() - at; say(r == 0 and at < 8.5, 'a game that goes on is left to itself', (r, at)); time.sleep(max(0, 10 - at))
-    _, x = start(G, TMX_USER='elsewhere'); say(dict(x).get('TMX_USER') == 'elsewhere', 'what is already set stays', x)
+    _, x = start(G, TMX_USER='elsewhere'); say(dict(x).get('TMX_USER') == 'elsewhere', 'what is already set stays', x); say(not dict(x).get('TMX_SAVES') and not dict(x).get('TMX_CONTENT'), "who names a folder for the user does not touch the player's saves", x); _, x = start(G, TMX_SAVES='mine'); say(dict(x).get('TMX_SAVES') == 'mine', 'another folder for the saves can be named', x)
     p = (G / NAME).read_bytes(); at = struct.unpack_from('<I', p, 60)[0]; say(struct.unpack_from('<H', p, at + 24 + 68)[0] == 2, 'a program with windows, not a console program')
     say(p.count('Made Up: "gamé™" \\new'.encode('utf-16le')) >= 2 and '1.2.3'.encode('utf-16le') in p, 'title and version of game.txt are in it')
     icon = bytes(4 * 16 * 16); i = struct.pack('<IiiHHIIiiII', 40, 16, 32, 1, 32, 0, len(icon), 0, 0, 0, 0) + icon + bytes(64); (G / 'launcher/icon').mkdir(parents=True); (G / 'launcher/icon/game.ico').write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 16, 16, 0, 0, 1, 32, len(i), 22) + i)
@@ -34,5 +37,7 @@ try:
     say(code != 0 and 'could not be replaced' in said and (G / NAME).read_bytes() == before, 'one that is in use is left alone, and that is said', said)
     (G / NAME).rename(T / 'ours.exe'); (G / NAME).write_bytes(b'MZ of somebody else'); code, said = make(); say(code != 0 and 'left alone' in said and (G / NAME).read_bytes() == b'MZ of somebody else', 'a program that it did not make is left alone', said); (T / 'ours.exe').replace(G / NAME)
     M = T / 'moved'; G.rename(M); r, x = start(M); say(r == 0 and dict(x).get('folder') == str(M), 'the whole folder can be moved', (r, x))
-finally: shutil.rmtree(T, ignore_errors=True)
+finally:
+    shutil.rmtree(T, ignore_errors=True)
+    if ours and SAVES.is_dir(): SAVES.rmdir()                            # only an empty one can go
 print(f'{bad} wrong' if bad else 'right'); sys.exit(bad != 0)

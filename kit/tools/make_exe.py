@@ -1,5 +1,5 @@
 """Makes PROGRAM.exe in the folder of the game, for a port that was built on this PC: python ../kit/tools/make_exe.py        in the folder of the game; Windows only, about 5 seconds
-A double click on it starts build/runtime/tmx.exe (tools/build_runtime.py) with the folder `user` for saves and settings and the log build/run/log.txt; a TMX_ variable that is already set stays, and arguments are passed on.
+A double click on it starts build/runtime/tmx.exe (tools/build_runtime.py) with the folder `user` for settings, a folder with the name of the program in Windows' "Saved Games" for saved games and trophies, the folder "updates or DLC" beside it for the player's packages, and the log build/run/log.txt; a TMX_ variable that is already set stays, and arguments are passed on.
 Name, title, version and icon come from game.txt; without the icon's file the program gets none. What [start] of game.txt sets is for the packed program only, here as with tmx.exe alone. A file of that name that this script did not make is left alone.
 It only starts the game: after a new build it need not be made again, only after a change of those four in game.txt.
 It is no release. The program for players, with the setup and without any code of the game, is made by launcher/build.py and tools/make_release.ps1. An icon out of your copy of the game stays on your PC, and so does this program then."""
@@ -24,6 +24,7 @@ def main():
     run(where.CLANG_CL, '-nologo', '-std:c++20', '-O1', '-MT', '-W4', '-EHsc', '-DUNICODE', '-D_UNICODE', f'-I{MADE}', S / 'start.cpp', f'-Fo{O / "start.obj"}', f'-Fe{O / "start.exe"}', '-link', O / 'start.res', '-SUBSYSTEM:WINDOWS', 'user32.lib')
     try: os.replace(O / 'start.exe', P / name)                            # only a finished one takes the place of the old one
     except PermissionError: sys.exit(f'{name} could not be replaced: is it running, or open in another program?')
+    (P / 'updates or DLC').mkdir(exist_ok=True)                           # so that packages can be put there before the first start (runtime/src/brought.cpp)
     print(f'made: {P / name}'); icon.exists() or print(f'without an icon: launcher/{G.game.icon} is not there')
     (P / 'build/runtime/tmx.exe').exists() or print('the game itself is not built yet: tools/build_runtime.py makes build/runtime/tmx.exe')
 if __name__ == '__main__': main()

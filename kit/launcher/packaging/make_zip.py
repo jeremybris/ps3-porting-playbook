@@ -3,7 +3,7 @@ In the zip lies one folder with the zip's name, and in it, at its top, recomplau
 (a file is missing or differs, something lies there that belongs to one player or to the game). Writes the zip's SHA-256 beside it. Deletes nothing: OUT.zip must not be there."""
 import hashlib, json, re, sys, zipfile
 from pathlib import Path
-NEVER = re.compile(r'(^|/)(recompdata|data|user|generated|build|exe)/|(^|/)(tmx_code\.dll|settings\.ini|setup\.ini|portable\.txt|EBOOT\.\w+)$|\.(psarc|sdat|sprx|prx|self|pkg|iso|log|pdb|spv|pyc)$', re.I)
+NEVER = re.compile(r'(^|/)(recompdata|data|user|updates or DLC|generated|build|exe)/|(^|/)(tmx_code\.dll|settings\.ini|setup\.ini|portable\.txt|EBOOT\.\w+)$|\.(psarc|sdat|sprx|prx|self|pkg|iso|log|pdb|spv|pyc)$', re.I)
 def look(z, top, files, test=False):
     bad = []; there = {i.filename: i for i in z.infolist()}
     if n := z.testzip(): bad.append(f'damaged in the zip: {n}')

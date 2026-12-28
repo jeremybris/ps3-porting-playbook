@@ -104,7 +104,7 @@ u64 event_queue_create(u32* id, u32 size, u64 key, const char* name);
 u32 event_queue_by_key(u64 key);
 
 // ---- files
-struct Paths { std::string disc = "game/disc", update = "game/update", user = "user"; };  // nothing is ever written to the first two
+struct Paths { std::string disc = "game/disc", update = "game/update", user = "user", saves; };  // nothing is ever written to the first two, but for an update that was missing (brought.cpp). saves: the player's saved games and trophies, if not in user (TMX_SAVES)
 extern Paths paths;
 u64 host_path(const std::string& guest, bool to_write, std::wstring& out);
 u32 open_decrypted(u32 fd);                                           // an open file that is encrypted -> its decrypted copy (game.txt, [data]) as a new open file; stops with the names if there is none

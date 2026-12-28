@@ -27,7 +27,7 @@ This repository holds a toolkit and a guide for making a native PC port of a PS3
 
 ## Rules
 1. The user's originals are read only. Work on copies.
-2. **No game files, keys, system software, or code made from a game** in version control, a release or a message. `exe/`, `generated/` and `build/` never leave the PC.
+2. **No game files, keys, system software, or code made from a game** in version control, a release or a message. `exe/`, `generated/`, `build/` and `updates or DLC/` never leave the PC.
 3. Don't look for or download games or keys, and don't say where to get them. System software and updates come only from Sony's own servers, and only when the user asks for it. The user decrypts their own copy with their own RPCS3.
 4. Ask before you install or download anything, before you publish anything, and never accept a licence for the user (DLSS, XeSS and FSR 4 each have one).
 5. Every run that uses the graphics card or measures time goes through `python kit/tools/run_queue.py`, hidden (`TMX_HIDDEN_WINDOW=1`) and with a time limit. Builds: `run_queue.py --build`.
