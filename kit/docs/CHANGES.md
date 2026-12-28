@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 27 December 2026: AC-3 with every channel mode but 1+1 (two languages at once), and each piece of sound named once
+- **`ac3.cpp`** decodes one to five full channels with or without the low one (it knew 3/2 with it only), with half sum and half difference for two channels and the turned phase of shared parts. A single channel in the back goes to both sides, 3 dB lower. Mode 1+1 still stops the program with a message. When the mode changes within a stream, a channel that is no longer there fades out once, and nothing of it is left when it comes back. Test `ac3modes`: frames written by the test itself for the seven modes, and every change from one to another and back, compared with the decoder's own inverse transform of the coefficients that were put in.
+- **`cellAdecGetPcmItem`** describes each item once, fetched or not, and then answers EMPTY. It gave the oldest unfetched one again and again: a player that empties the decoder before it closes it (items until EMPTY, then their samples) never came to an end. Test `adecitems`.
+
 ## 27 December 2026: signals to an SPU, and programs that a game moves about
 - **A signal to an SPU that waits for it is handed over at once** (`signal`, spu_threads.cpp). On the console the SPU has it in the same moment. Here its thread has to wake up first, and a second signal replaced the first one meanwhile: a loader that sends the numbers of its jobs like this stood still now and then. Test: `spusignals`.
 - **ELF images whose name ends in `.pic`, linked for the very beginning, run anywhere** (`spu_programs.py`), and the functions of their own table are entries. Sony's sound library brings its effects like this.

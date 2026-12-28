@@ -5,7 +5,7 @@
 #include "test.h"
 #include <cmath>
 static const int quiet = (_putenv(GetEnvironmentVariableA("TMX_TEST_DEVICE", nullptr, 0) ? "TMX_SOUND=" : "TMX_SOUND=0"), 0);
-namespace tmx::rt { struct Ac3Probe { static void transform(Ac3& a, const float* x, bool two, float* out) { a.transform(0, x, two, out); } }; }
+namespace tmx::rt { struct Ac3Probe { static void transform(Ac3& a, const float* x, bool two, float* out, u32 ch = 0) { a.transform(ch, x, two, out); } }; }
 
 // ---- ports
 static u32 open_port(Ppu& c, u32 channels, u32 blocks, u64 attributes = 0, f64 level = 1) { u32 p = mem(64); st64(g + p, channels); st64(g + p + 8, blocks); st64(g + p + 16, attributes); stf(g + p + 24, level); CHECK(!L(cellAudioPortOpen, p, p + 32)); return rd(p + 32); }
@@ -141,6 +141,41 @@ static std::vector<u8> track(const char* movie, const char* id) {
     FILE* f = fopen((std::string("game/disc/PS3_GAME/USRDIR/movies/") + movie).c_str(), "rb"); std::vector<u8> d, out; if (!f) { CHECK(!"the movie is missing"); return out; } _fseeki64(f, 0, SEEK_END); d.resize(_ftelli64(f)); rewind(f); CHECK(fread(d.data(), 1, d.size(), f) == d.size()); fclose(f);
     std::function<void(size_t, size_t)> walk = [&](size_t a, size_t e) { while (a + 8 <= e) { u32 n; memcpy(&n, &d[a + 4], 4); bool list = !memcmp(&d[a], "RIFF", 4) || !memcmp(&d[a], "LIST", 4); if (list) walk(a + 12, std::min(a + 8 + n, e)); else { if (d[a] < '0') return; if (!memcmp(&d[a], id, 4)) out.insert(out.end(), &d[a + 8], &d[a + 8] + n); } a += 8 + n + (n & 1); } }; walk(0, d.size()); return out;
 }
+// A frame written here: some blocks have coefficients of 16 bits, the others nothing at all. way: 1 = sums and differences, 2 = a shared part, 4 = the second block too, and there the same strategy again without coordinates, 8 = the last block too, 16 = the strategy that comes again says "no signs". want: what belongs on each of the six places in pcm, block by block
+static std::vector<u8> ac3_frame(u32 mode, u32 lfe, u32 way, float (&want)[6][6][256]) {
+    static u32 r = 5; auto roll = [&] { r = r * 69069 + 1; return (s32)(r >> 16) - 32768; }; static const std::vector<int> where[8] = { {}, { 1 }, { 0, 2 }, { 0, 1, 2 }, { 0, 2, 3 }, { 0, 1, 2, 3 }, { 0, 2, 3, 4 }, { 0, 1, 2, 3, 4 } };
+    const bool sums = way & 1, shared = way & 2; const u32 full = (u32)where[mode].size(), end = shared ? 37 : 73; std::vector<u8> f(2560); size_t at = 0; auto put = [&](u32 v, u32 n) { while (n--) { if (v >> n & 1) f[at >> 3] |= 128 >> (at & 7); at++; } }; auto flat = [&](u32 groups) { for (u32 i = 0; i < groups; i++) put(62, 7); }; memset(want, 0, sizeof want);
+    put(0x0B77, 16); put(0, 16); put(37, 8); put(8, 5); put(0, 3); put(mode, 3); if (mode & 1 && mode != 1) put(1, 2); if (mode & 4) put(1, 2); if (mode == 2) put(0, 2); put(lfe, 1); put(31, 5); put(0, 3); put(0, 2); put(0, 3);
+    for (u32 k = 0; k < 6; k++) {
+        const bool again = way & 4 && k == 1; auto loud = [&](u32 k) { return !k || (way & 4 && k == 1) || (way & 8 && k == 5); }; const bool turn = !k || loud(k) != loud(k - 1); float x[7][256]{}; auto value = [&](u32 set, u32 n) { const s32 v = roll() / 8; x[set][n] = (float)v / 32768; put((u32)v & 0xFFFF, 16); };      // 5 shared, 6 LFE
+        put(0, full * 2); put(0, 1);                                  // long blocks, no noise, no range control
+        put(!k || again, 1); if (!k || again) { put(shared, 1); if (shared) { put(3, 2); put(!k || !(way & 16), 1); put(0, 4); put(0, 4); put(3, 2); } }      // both channels take part, one band from 37 to 73, with signs
+        if (shared) for (u32 c = 0; c < 2; c++) { put(!k, 1); if (!k) { put(0, 2); put(c ? 2 : 3, 4); put(0, 4); } } if (shared && !k) put(1, 1);      // halves for the left, wholes for the right, and that upside down
+        if (mode == 2) { put(!k, 1); if (!k) put(sums ? 15 : 0, shared ? 2 : 4); }
+        if (shared) put(!k, 2); put(k ? 0 : full == 1 ? 1 : full == 2 ? 5 : full == 3 ? 21 : full == 4 ? 85 : 341, 2 * full); if (lfe) put(!k, 1); if (!k) { if (!shared) put(0, 6 * full); if (shared) { put(0, 4); flat(12); } for (u32 c = 0; c < full; c++) { put(0, 4); flat((end - 1) / 3); put(0, 2); } if (lfe) { put(0, 4); flat(2); } }
+        put(!k, 1); if (!k) { put(0, 8); put(7, 3); } const u32 fine = loud(k) ? 15 << 3 : 0; put(turn, 1); if (turn) { put(loud(k) ? 63 : 0, 6); for (u32 i = 0; i < full + lfe + shared; i++) put(fine, 7); } if (shared) { put(!k, 1); if (!k) put(0, 6); } put(0, 2);
+        if (loud(k)) { for (u32 c = 0; c < full; c++) { for (u32 n = 0; n < end; n++) value(c, n); if (!c && shared) for (u32 n = 37; n < 73; n++) value(5, n); } if (lfe) for (u32 n = 0; n < 7; n++) value(6, n); }
+        if (shared) for (u32 n = 37; n < 73; n++) { x[0][n] = x[5][n] / 2; x[1][n] = k && way & 16 ? x[5][n] : -x[5][n]; } if (sums) for (u32 n = 13; n < end; n++) { const float l = x[0][n], y = x[1][n]; x[0][n] = l + y; x[1][n] = l - y; }
+        for (u32 c = 0; c < full; c++) memcpy(want[k][where[mode][c]], x[c], 1024); if (mode == 4 || mode == 5) for (u32 n = 0; n < 256; n++) want[k][4][n] = want[k][3][n] *= 0.70710678f; memcpy(want[k][5], x[6], 1024);
+    }
+    CHECK(at < 2540 * 8); auto check = [&](u32 bytes) { return ac3_crc(&f[2], bytes - 2); };      // the first checksum stands before what it covers: one equation for each bit
+    { u16 row[16], bit[16], left = check(1600); std::vector<u8> z(2560); for (u32 i = 0; i < 16; i++) { z[2] = (u8)(0x8000 >> i >> 8); z[3] = (u8)(0x8000 >> i); row[i] = ac3_crc(&z[2], 1598); bit[i] = (u16)(0x8000 >> i); } u16 v = 0; for (u32 b = 0; b < 16; b++) { u32 i = b; while (i < 16 && !(row[i] >> b & 1)) i++; CHECK(i < 16); if (i == 16) return f; std::swap(row[i], row[b]); std::swap(bit[i], bit[b]); for (u32 j = 0; j < 16; j++) if (j != b && row[j] >> b & 1) row[j] ^= row[b], bit[j] ^= bit[b]; } for (u32 b = 0; b < 16; b++) if (left >> b & 1) v ^= bit[b]; f[2] = (u8)(v >> 8); f[3] = (u8)v; } { const u16 v = ac3_crc(&f[2], 2556); f[2558] = (u8)(v >> 8); f[2559] = (u8)v; }
+    return f;
+}
+// Every channel mode but 1+1. What must come out is the transform of what was put in, on the right channel and nowhere else
+static void ac3_modes(Ppu&) {
+    static Ac3 a, plain; static float want[6][6][256], out[256]; auto fresh = [&] { a.reset(); plain.reset(); a.dither = 0; };
+    auto frame = [&](u32 mode, u32 lfe, u32 way) {                    // continues what came before it: plain knows no modes, each of its channels always gets its block
+        const std::vector<u8> f = ac3_frame(mode, lfe, way, want); CHECK(a.decode(f.data(), 2560) == Ac3::GOOD); CHECK(a.info.acmod == mode && a.info.lfe == lfe && a.info.bytes == 2560); double worst = 0; int spot = 0;
+        for (int k = 0; k < 6; k++) for (int c = 0; c < 6; c++) { Ac3Probe::transform(plain, want[k][c], false, out, c); for (int n = 0; n < 256; n++) if (const double d = std::fabs(out[n] - a.pcm[c][k * 256 + n]); d > worst) worst = d, spot = c * 10 + k; } return std::pair(worst, spot);
+    };
+    for (u32 mode = 1; mode < 8; mode++) for (u32 lfe = 0; lfe < 2; lfe++) for (u32 way : { 0u, 1u, 2u, 3u, 6u, 7u, 30u, 31u }) if (!way || mode == 2) {      // 6, 7: the sign of the right channel's shared part stays when the strategy comes again without coordinates. 30, 31: it comes again with the signs switched off, and those of the first block count no more, up to the last block
+        fresh(); auto [worst, spot] = frame(mode, lfe, way); CHECK(worst < 1e-5); if (worst >= 1e-5) printf("  mode %u lfe %u way %u: off by %g, channel %d block %d\n", mode, lfe, way, worst, spot / 10, spot % 10);
+        for (int c = 0; c < 6; c++) { float top = 0, put = 0; for (float v : a.pcm[c]) top = std::max(top, std::fabs(v)); for (float v : want[0][c]) put = std::max(put, std::fabs(v)); CHECK(put ? top > 0.01f : top == 0); }
+    }
+    // the mode changes and changes back within a stream, 5.1, 2.0, 5.1 or LFE on, off, on: a channel that goes fades out once, at once, and nothing of it is left when it comes back
+    int wrong = 0; for (u32 i = 2; i < 16; i++) for (u32 j = 2; j < 16; j++) { fresh(); for (u32 n = 0; n < 3; n++) { const u32 x = n == 1 ? j : i; auto [worst, spot] = frame(x >> 1, x & 1, 8); if (worst >= 1e-5 && wrong++ < 12) printf("  mode %u lfe %u, then %u %u, and back: frame %u off by %g, channel %d block %d\n", i >> 1, i & 1, j >> 1, j & 1, n, worst, spot / 10, spot % 10); } } CHECK(!wrong); if (wrong) printf("  %d frames wrong\n", wrong);
+}
 static void ac3(Ppu&) {
     // the transforms against the formulas of 7.9.5, slowly; the window from 7.9.5 overlaps to one
     static Ac3 a; float x[256], out[256], next[256]; const double PI = 3.14159265358979323846; double w[256], sum = 0, part[257]; auto bessel = [](double v) { double s = 1, t = 1; for (int k = 1; k < 80; k++) { t *= v * v / 4 / k / k; s += t; } return s; }; for (int i = 0; i <= 256; i++) part[i] = sum += bessel(5 * PI * std::sqrt(1 - std::pow((i - 128) / 128.0, 2))); for (int i = 0; i < 256; i++) w[i] = std::sqrt(part[i] / sum); for (int i = 0; i < 256; i++) CHECK(std::fabs(w[i] * w[i] + w[255 - i] * w[255 - i] - 1) < 1e-12);
@@ -184,6 +219,16 @@ static void adec(Ppu& c) {
         HANDLE t = CreateThread(nullptr, 0, [](void* v) -> DWORD { sleep_micros(60000); ((Player*)v)->hold = 0; return 0; }, &p, 0, nullptr); u64 t0 = micros(); CHECK(!L(cellAdecClose, h)); CHECK(micros() - t0 > 30000); size_t n = p.calls.size(); CHECK(p.calls.back().first == 0); sleep_micros(20000); CHECK(p.calls.size() == n); WaitForSingleObject(t, INFINITE); CloseHandle(t); CHECK(L(cellAdecClose, h) == E + 3); CHECK(L(cellAdecEndSeq, h) == E + 3);
     }
 }
+// A player that closes first asks for the items until there is no more, then drops their samples. The input is no sound at all: such items come too, each in its turn
+static void adec_items(Ppu& c) {
+    const u64 E = 0xFFFFFFFF80610000ull, EMPTY = E + 5; static u32 callback = native_descriptor(on_call); u32 k = mem(256), item = mem(16), au = k + 160, input = mem(256); st32(g + k, 2); CHECK(!L(cellAdecQueryAttr, k, k + 16)); const u32 need = rd(k + 16), work = mem(need); Player p; p.take = false; player = &p;
+    st32(g + k + 32, need); st32(g + k + 36, work); st32(g + k + 40, 1000); st32(g + k + 44, 0x4000); st32(g + k + 64, callback); st32(g + k + 68, 0x1234); CHECK(!L(cellAdecOpenEx, k, k + 32, k + 64, k + 24)); const u32 h = rd(k + 24); g[k + 96] = 1; g[k + 97] = 2; stf(g + k + 116, 1); g[k + 108] = 2; const u32 two[6] = { 0, 2, 1, 3, 4, 5 }; for (u32 i = 0; i < 6; i++) st32(g + k + 120 + i * 4, two[i]); CHECK(!L(cellAdecStartSeq, h, k + 96));
+    u32 given = 0; auto give = [&](u32 n) { p.taken = 0; for (u32 i = 0; i < n; i++) { st32(g + au, input); st32(g + au + 4, 256); st64(g + au + 16, ++given); CHECK(!L(cellAdecDecodeAu, h, au)); } const u64 end = micros() + 5000000; while (p.taken != (int)n && micros() < end) sleep_micros(300); CHECK(p.taken == (int)n); };
+    auto next = [&] { const u64 r = L(cellAdecGetPcmItem, h, item); CHECK(!r || r == EMPTY); return r ? 0u : rd(rd(item) + 44); };
+    CHECK(!next()); give(4); for (u32 i = 1; i <= 4; i++) CHECK(next() == i); CHECK(!next() && !next()); for (u32 i = 0; i < 4; i++) CHECK(!L(cellAdecGetPcm, h, 0)); CHECK(L(cellAdecGetPcm, h, 0) == EMPTY);
+    give(2); CHECK(next() == 5); give(1); CHECK(next() == 6 && next() == 7 && !next()); for (u32 i = 0; i < 3; i++) CHECK(!L(cellAdecGetPcm, h, 0));       // more comes in between, and in slots that were told before
+    give(2); CHECK(!L(cellAdecGetPcm, h, 0)); CHECK(next() == 9 && !next()); CHECK(!L(cellAdecGetPcm, h, 0)); CHECK(!L(cellAdecEndSeq, h)); CHECK(!L(cellAdecClose, h));      // samples dropped unseen
+}
 // two channels without mix-down: only a port's first two are heard, also after another choice in between; with mix-down, or with more channels, all of them
 static void outputs(Ppu& c) {
     u32 p = mem(16); auto choose = [&](u32 channels, u32 down) { memset(g + p, 0, 16); g[p] = (u8)channels; st32(g + p + 4, down); CHECK(!L(cellAudioOutConfigure, 0, p, 0, 0)); };
@@ -204,7 +249,7 @@ static void race(Ppu& c) {
     }
     SoundReport e = sound_report(); if (GetEnvironmentVariableA("TMX_TEST_SHOW", nullptr, 0)) printf("  after standing still: %llu blocks missing at once, %llu later\n", b.missed - a.missed, e.missed - b.missed); CHECK(b.missed > a.missed); CHECK(e.missed - b.missed <= 8); CHECK(!L(cellAudioPortStop, port)); CHECK(!L(cellAudioQuit)); sound_waits = was;
 }
-static Test kTests[] = { { "ports", ports }, { "mixer", mixer }, { "outputs", outputs }, { "driver", driver }, { "bridge", bridge }, { "lateclock", late_clock }, { "uneven", uneven }, { "lateengine", lateengine }, { "clockbeat", clockbeat }, { "race", race }, { "speakers", speakers }, { "silence", silence }, { "ac3", ac3 }, { "adec", adec } };
+static Test kTests[] = { { "ports", ports }, { "mixer", mixer }, { "outputs", outputs }, { "driver", driver }, { "bridge", bridge }, { "lateclock", late_clock }, { "uneven", uneven }, { "lateengine", lateengine }, { "clockbeat", clockbeat }, { "race", race }, { "speakers", speakers }, { "silence", silence }, { "ac3modes", ac3_modes }, { "ac3", ac3 }, { "adec", adec }, { "adecitems", adec_items } };
 
 // queues of the game that come late or change: the surround mixer's thread makes its queue while the game already asks for it (95A174, 958DFC)
 static void notify(Ppu& c) {
