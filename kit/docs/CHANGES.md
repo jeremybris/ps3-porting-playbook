@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 27 December 2026: runs without a card make the chip's copies
+- **`TMX_NULL_GPU` makes what the chip copies in memory** (`copy_without_card`, rsx.cpp): the copy of bytes (NV0039), and the copy of an image (NV3089) that is neither scaled, swizzled nor converted. Nothing was copied before. A game that keeps its sounds in graphics memory and has the chip bring them back then read old bytes, asked for 331 MB for an echo and ended itself, 149 seconds after the start, always at the same place: it looked like a fault of the port and was one of the test run. Test `nullcopy`. Rule: before a fault that shows only without a card is hunted in the game, look at what such a run leaves out.
+- Still left out: scaled and converted copies, pixels sent through the queue (NV308A), everything drawn, and so what a game reads back of it.
+
 ## 27 December 2026: a pause just where it hurts
 - **`TMX_HOLD_LINE=ADDRESS:EVERY:MS`** (hexadecimal, decimal, decimal), for tests: an SPU program that takes a lock (its conditional store changes the first word of this line from 0) stands still with the lock for MS milliseconds, every so many times, as if the system gave its thread no processor. The first 20 pauses and every 50th stand in the log. For hangs that come once in hours because one SPU has to lose its processor at one certain place (lesson 4.15). Nothing changes without the variable. Test: `spuholds`.
 
