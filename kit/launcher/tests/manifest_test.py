@@ -1,0 +1,12 @@
+"""Which settings get into recomplauncher.json: python tests/manifest_test.py      in the folder of a game (its game.txt is read, nothing in it is changed)
+A list with one choice and the sound devices of the PC that packs have to stay out: RecompLauncher refuses the first (seen on 28 December 2026, no package of that PC passed), and the second are names of somebody's devices."""
+import json, subprocess, sys, tempfile
+from pathlib import Path
+K = Path(__file__).resolve().parents[2]
+def row(key, part, *values): return dict(key=key, page='Page', label=key, help='', part=part, name=key, otherwise=values[0], is_key=part == 'keys', values=[dict(label=v, value=v) for v in values])
+rows = [row('two', 'game', 'a', 'b'), row('one', 'game', 'a'), row('sound_device', 'sound', 'auto', 'Headphones of somebody'), row('key_up', 'keys', 'W')]
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d); (d / 'options.json').write_text(json.dumps(rows), 'utf-8'); r = subprocess.run([sys.executable, '-B', str(K / 'launcher/packaging/make_manifest.py'), str(d / 'options.json'), str(d / 'out.json')], capture_output=True, text=True)
+    if r.returncode: sys.exit('make_manifest.py failed: ' + r.stderr[-400:])
+    text = (d / 'out.json').read_text('utf-8'); got = [s['id'] for s in json.loads(text)['settings']]
+ok = got == ['two', 'keys'] and 'somebody' not in text; print('all right' if ok else 'WRONG: ' + str(got)); sys.exit(not ok)

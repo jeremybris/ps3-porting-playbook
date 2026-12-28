@@ -1,5 +1,7 @@
 # What changed in the kit
 
+- **recomplauncher.json leaves out a setting with one choice, and the sound devices** (`make_manifest.py`): the list of sound devices is that of the PC that packs. With one device RecompLauncher refused the whole package; with more, their names went into it. Test `launcher/tests/manifest_test.py`.
+
 ## 1 January 2027: the program of a port on this PC picks the version with the update by itself
 Written by an AI (Claude). For a port whose game runs with and without its update (`game_update.txt`).
 - **`tools/make_exe.py`, `launcher/starter`:** with a second program in `build/runtime_update` the start program looks for the update, in `game/update` and in `updates or DLC` (also some folders deep), by the files and lengths of `must_have`. There: the version with the update. Not there, only half or another one: the version of the disc. `TMX_GAME_VERSION` decides instead. Make the start program anew after a change of `must_have`.

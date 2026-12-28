@@ -13,7 +13,7 @@ UPDATE_HELP = U and f"RPCS3's folder, the folder {G.game.title_id} in its dev_hd
 rows = json.loads(Path(sys.argv[1]).read_text('utf-8')); here = where.GAME / 'launcher/packaging'; settings = []
 for r in rows:
     key = f"{r['part']}/{r['name']}"
-    if r['is_key']: continue
+    if r['is_key'] or r['key'] == 'sound_device' or len(r['values']) < 2: continue      # the sound devices are those of the PC that packs, not the player's; and RecompLauncher refuses a setting with one choice
     settings.append({'id': r['key'], 'label': r['label'], 'help': r['help'], 'group': r['page'], 'choices': [{'label': v['label'], 'set': {key: v['value']}} for v in r['values']], 'defaults': {key: r['otherwise']}})
 # [buttons] is left out: those are buttons of a controller, and the launcher's page would write names of keys into them. They are changed in the game: PC SETTINGS, CONTROLLER BUTTONS
 names = {'Return': 'Enter', 'Escape': 'Esc', 'Shift': 'Left Shift', 'Ctrl': 'Left Ctrl', 'Alt': 'Left Alt', 'Up': 'Up arrow', 'Down': 'Down arrow', 'Left': 'Left arrow', 'Right': 'Right arrow', 'Mouse Left': 'Left mouse button', 'Mouse Right': 'Right mouse button',
