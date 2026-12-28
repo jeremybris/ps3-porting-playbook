@@ -45,7 +45,7 @@ struct Image {                                                        // a disc 
     ~Image(); bool open(const fs::path&, bool only_head = false); const File* find(const std::string& path) const; bool read(const File&, uint64_t at, void* to, size_t bytes);
     uint64_t end = 0;                                                 // where the last file ends: a shorter image is not complete. only_head: just what lies directly in the disc and in PS3_GAME, for a quick look at whose it is
 private:
-    void* handle = nullptr; bool head = false; bool raw(uint64_t at, void* to, size_t bytes); bool folder(uint32_t sector, uint32_t bytes, const std::string& path, int depth);
+    void* handle = nullptr; bool head = false, wide = false; bool raw(uint64_t at, void* to, size_t bytes); bool folder(uint32_t sector, uint32_t bytes, const std::string& path, int depth);
 };
 // What the texts say about the game: all of it comes from game.txt
 const std::string& title_id(); std::string update_number(), system_number();      // "1.23", "4.56"

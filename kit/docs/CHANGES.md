@@ -7,6 +7,15 @@ Written by an AI (Claude).
 - What a player holds through a film (W, the aim button) goes on after it, because it is no menu.
 - Nothing changes for a game that does not call it. Test `own` of `tests/input`, with 7 planted mistakes, all noticed.
 
+## 28 December 2026: names of a disc image as they were written, a first start that keeps its settings, two traps of the setup
+Written by an AI (Claude). Found while the setup of Army of TWO: The 40th Day (BLUS30408) was made.
+- **The Windows setup spells the files of an image as the second list has them** (Joliet; `Image::open`, `launcher/src/sources.cpp`). Many images have capitals only in the first list. The game found its files either way, but the names in our copy were not those that a copy of the disc has. A name is taken only if both lists name the same place and length on the disc; with a damaged second list, or none, all is as before. A file whose name differs keeps it, but lies in a folder spelled like that of its neighbours. The Linux setup (`linux_setup/engine/ps3.py`) still takes the first list. Test `tests/disc_names`.
+- **The list of files takes names as Windows does**, without regard to capitals (`FileList::AnyCase`). An installation that an older version unpacked in capitals would otherwise have been called damaged after Repair put a file back in the new spelling. Test `launcher_test`, first part.
+- **A game that hides one of the six rows that say "the game wrote this file"** (`frame_rate`, `resolution` ...) was taken for one that had never been started, at every start (`by_the_game`, `pc_settings.cpp`). Only rows that the game shows are asked for now. Test `pc_settings_test`.
+- `check_release.py` knows `comdlg32.dll`, which Windows has: the setup uses its file chooser since the folder "updates or DLC" came, and every package was refused.
+- `docs/INTERFACE.md`: how RPCS3 names what it decrypts (`x.sdat` becomes `x.sdat.unedat`). With another name in `game.txt` the port runs for its maker and the setup stops with "RPCS3 couldn't decrypt". `packaging/LICENCES.txt` names FSR 3 and winpthreads, whose licences were already shipped.
+- To know: `layer_test` and `pc_settings_test` check the kit's own table of rows. In a game with a table of its own they name rows that are not there; build them in a copy of `template` (with any icon) instead.
+
 ## 28 December 2026: saved games in Windows' "Saved Games", and a folder "updates or DLC"
 Written by an AI (Claude). Asked for by the owner of this copy, for every port. A port gets both after `build_runtime.py` and `make_exe.py` (or a new release).
 - **Saved games and trophies lie in `Saved Games\PROGRAM`** (`program` of `game.txt`), `savedata` and `trophy` in it. Windows is asked where "Saved Games" is (`saves_of`, `launcher/src/where.h`): it is another folder for each user, may have been moved, and is made if it is missing. PROGRAM.exe and the packed program name the folder in `TMX_SAVES`. Settings, caches and what the game installs stay in `user`.

@@ -106,7 +106,7 @@ An encrypted data file of the game. Or a file of the system software that the ga
 
 | Name | How often | What it is for |
 |---|---|---|
-| `file` | 1 | where the decrypted one lies |
+| `file` | 1 | where the decrypted one lies. The setup looks for what RPCS3 makes under the last part of this name, and RPCS3 appends `.unedat` to the whole name: `sails.sdat` becomes `sails.sdat.unedat`, not `sails.unedat` |
 | `sha1` | 1 | of the decrypted file |
 | `bytes` | 1 | its length |
 | `from` | 1 | where the encrypted one lies |

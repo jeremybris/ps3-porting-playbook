@@ -51,6 +51,7 @@ Pc this_pc() {
 }
 // Built-in graphics that are about as quick as a small card: Intel Arc, Radeon 680M, 780M, 880M, 890M and the 8000S. By the name, because the memory says nothing about them
 static bool quick_built_in(const std::string& n) { if (n.find("Arc") != n.npos) return true; for (const char* x : { "680M", "780M", "880M", "890M", "8040S", "8050S", "8060S" }) if (n.find(x) != n.npos) return true; return false; }
+bool by_the_game(const ui::Ini& i) { std::string v; for (auto& o : ui::options()) for (const char* k : { "screen_mode", "window_size", "aspect", "resolution", "gpu_effects", "frame_rate" }) if (o.ready && o.key == k && !i.find(o.part, o.name, v)) return false; return true; }
 std::string suits(const Option& o, const Pc& p) {
     auto has = [&](const std::string& v) { for (auto& x : o.values) if (x.value == v && x.unavailable.empty()) return true; return false; }; auto first = [&](std::initializer_list<const char*> l) { for (auto v : l) if (has(v)) return std::string(v); return o.otherwise; };
     if (o.key == "screen_mode") return first({ "1" });                // the whole screen, without a frame

@@ -44,17 +44,30 @@ Library library_kind(std::string& b, const std::string& sha) {
 // ---- disc images
 Image::~Image() { if (handle) CloseHandle(handle); }
 bool Image::raw(uint64_t at, void* to, size_t n) { while (n) { OVERLAPPED o{}; o.Offset = (DWORD)at; o.OffsetHigh = (DWORD)(at >> 32); DWORD got = 0, want = (DWORD)std::min<size_t>(n, 1 << 26); if (!ReadFile(handle, to, want, &got, &o) || !got) return false; at += got; n -= got; to = (char*)to + got; } return true; }
+static std::string wide_name(const uint8_t* p, int bytes) {           // a name of the second list: UTF-16, the big end first
+    std::wstring w; for (int k = 0; k + 1 < bytes; k += 2) w += (wchar_t)(p[k] << 8 | p[k + 1]); const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr); std::string s((size_t)n, 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr); return s;
+}
 bool Image::folder(uint32_t sector, uint32_t bytes, const std::string& path, int depth) {
     if (depth > 12 || bytes > 64 << 20) return false; std::vector<uint8_t> d(bytes); if (!raw((uint64_t)sector * 2048, d.data(), bytes)) return false;
     for (size_t at = 0; at + 33 < d.size();) {
         uint8_t len = d[at]; if (!len) { at = (at / 2048 + 1) * 2048; continue; } if (len < 34 || at + len > d.size()) return false; const uint8_t* e = &d[at]; at += len; uint32_t where = le(e + 2, 4), size = le(e + 10, 4); uint8_t flags = e[25], n = e[32]; if (33 + n > len) return false; if (n == 1 && e[33] <= 1) continue;
-        std::string name((const char*)e + 33, n); if (size_t c = name.find(';'); c != name.npos) name.resize(c); if (!name.empty() && name.back() == '.' && !(flags & 2)) name.pop_back(); std::string full = path + name; if (name.find_first_of("/\\:") != name.npos || name == "..") return false;
+        std::string name = wide ? wide_name(e + 33, n) : std::string((const char*)e + 33, n); if (size_t c = name.find(';'); c != name.npos) name.resize(c); if (!name.empty() && name.back() == '.' && !(flags & 2)) name.pop_back(); std::string full = path + name; if (name.find_first_of("/\\:") != name.npos || name == "..") return false;
         if (flags & 2) { if (head && full != "PS3_GAME") continue; if (!folder(where, size, full + "/", depth + 1)) return false; continue; } if (full.compare(0, 11, "PS3_UPDATE/")) end = std::max(end, (uint64_t)where * 2048 + size); if (!files.empty() && files.back().path == full) { files.back().pieces.push_back({ (uint64_t)where * 2048, size }); files.back().bytes += size; } else files.push_back({ full, size, { { (uint64_t)where * 2048, size } } });
     } return true;
 }
 bool Image::open(const fs::path& p, bool only_head) {
     files.clear(); head = only_head; end = 0; if (handle) CloseHandle(handle); handle = CreateFileW(far_name(p).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (handle == INVALID_HANDLE_VALUE) { handle = nullptr; error = "The disc image cannot be opened."; return false; }
-    uint8_t v[2048]; if (!raw(16 * 2048, v, 2048) || memcmp(v + 1, "CD001", 5) || v[0] != 1) { error = "This file is not a disc image."; return false; } if (!folder(le(v + 156 + 2, 4), le(v + 156 + 10, 4), "", 0)) { error = "The disc image is damaged: its list of files cannot be read."; return false; } return true;
+    uint8_t v[2048]; if (!raw(16 * 2048, v, 2048) || memcmp(v + 1, "CD001", 5) || v[0] != 1) { error = "This file is not a disc image."; return false; } if (!folder(le(v + 156 + 2, 4), le(v + 156 + 10, 4), "", 0)) { error = "The disc image is damaged: its list of files cannot be read."; return false; }
+    // The first list may have capitals only. The second one (Joliet) has the names as they were written: only the spelling is taken from it, and only for the same name with the same data
+    std::vector<File> first; first.swap(files); const uint64_t last = end; auto low = [](std::string x) { for (char& c : x) if (c >= 'A' && c <= 'Z') c += 32; return x; };
+    for (uint64_t k = 17; k < 32; k++) {
+        if (!raw(k * 2048, v, 2048) || memcmp(v + 1, "CD001", 5) || v[0] == 255) break; if (v[0] != 2 || v[88] != '%' || v[89] != '/') continue; wide = true; const bool whole = folder(le(v + 156 + 2, 4), le(v + 156 + 10, 4), "", 0); wide = false; if (!whole) break;
+        std::map<std::string, const File*> second; for (auto& f : files) second[low(f.path)] = &f; std::map<std::string, std::string> folders; std::vector<File*> others;
+        for (auto& f : first) { auto i = second.find(low(f.path)); if (i == second.end() || i->second->bytes != f.bytes || i->second->pieces[0].at != f.pieces[0].at) { others.push_back(&f); continue; } f.path = i->second->path; for (size_t k = 0; (k = f.path.find('/', k)) != f.path.npos; k++) folders.emplace(low(f.path.substr(0, k)), f.path.substr(0, k)); }
+        for (File* f : others) for (size_t k = f->path.rfind('/'); k != f->path.npos && k; k = f->path.rfind('/', k - 1)) if (auto i = folders.find(low(f->path.substr(0, k))); i != folders.end()) { f->path.replace(0, k, i->second); break; }      // a file with another name in the second list: its folder is spelled like that of its neighbours, or the first file of a folder would name it for all
+        break;
+    }
+    files.swap(first); end = last; return true;
 }
 const Image::File* Image::find(const std::string& p) const { for (auto& f : files) if (!_stricmp(f.path.c_str(), p.c_str())) return &f; return nullptr; }
 bool Image::read(const File& f, uint64_t at, void* to, size_t n) { for (auto& p : f.pieces) { if (at >= p.bytes) { at -= p.bytes; continue; } size_t k = (size_t)std::min<uint64_t>(n, p.bytes - at); if (!raw(p.at + at, to, k)) return false; to = (char*)to + k; n -= k; at = 0; if (!n) return true; } return !n; }

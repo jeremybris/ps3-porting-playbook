@@ -10,7 +10,7 @@ import ast, importlib, re, struct, sys
 from pathlib import Path
 R = Path(sys.argv[1]).resolve() if __name__ == '__main__' else None; bad = []; public = '--public' in sys.argv
 PROGRAM = next((p.name for p in sorted(R.glob('*.exe'), key=lambda p: len(p.name))), 'no program') if R else ''; TITLE = PROGRAM[:-4]; SETTINGS = f'{TITLE} Configuration.exe'      # the names are the game's (game.txt)
-WINDOWS = set('kernel32 user32 gdi32 shell32 ole32 oleaut32 advapi32 dwmapi d2d1 dwrite winmm imm32 version setupapi cfgmgr32 ntdll ws2_32 bcrypt winhttp crypt32 msvcrt windowscodecs propsys shlwapi psapi combase uxtheme mswsock iphlpapi rpcrt4 secur32 dbghelp mfplat mfreadwrite mf mfuuid xinput9_1_0 hid dxgi userenv avrt netapi32'.split())
+WINDOWS = set('kernel32 user32 gdi32 shell32 comdlg32 ole32 oleaut32 advapi32 dwmapi d2d1 dwrite winmm imm32 version setupapi cfgmgr32 ntdll ws2_32 bcrypt winhttp crypt32 msvcrt windowscodecs propsys shlwapi psapi combase uxtheme mswsock iphlpapi rpcrt4 secur32 dbghelp mfplat mfreadwrite mf mfuuid xinput9_1_0 hid dxgi userenv avrt netapi32'.split())
 
 def twice(x): return 2 * x
 def imports(path):                                                    # what a script imports when it starts

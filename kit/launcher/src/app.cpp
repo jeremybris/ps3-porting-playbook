@@ -159,7 +159,7 @@ static one::Work repair_work() {                                      // every f
 // What suits this PC is chosen at the first start, when there is no user/settings.ini (pc::start). RecompLauncher's page may have written one before, with only the rows that were changed there: the game always writes these six, so without one of them it never wrote the file, and every row that is missing is chosen now
 static void first_settings() {
     const std::wstring file = (data / "user/settings.ini").wstring(); if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) { if (args.prepare) pc::start(file); return; }
-    std::string t, v; if (!read_file(file, t) || t.find('\0') != t.npos) return; Ini i; i.parse(t); options_for_display(); bool whole = true; for (auto& o : options()) for (const char* k : { "screen_mode", "window_size", "aspect", "resolution", "gpu_effects", "frame_rate" }) if (o.key == k) whole &= i.find(o.part, o.name, v) != nullptr; if (whole) return;
+    std::string t, v; if (!read_file(file, t) || t.find('\0') != t.npos) return; Ini i; i.parse(t); options_for_display(); if (pc::by_the_game(i)) return;
     const pc::Pc p = pc::this_pc(); int n = 0; for (auto& o : options()) if (o.ready && !i.find(o.part, o.name, v)) i.set(o.part, o.name, o.is_key ? o.otherwise : pc::suits(o, p)), n++; say(write_file(file, i.text()) ? std::format("settings.ini was never written by the game: {} rows are chosen for this PC, the others stay", n) : "settings.ini cannot be written");
 }
 // ---- without a window, for RecompLauncher

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace tmx::ui { struct Option; }
+namespace tmx::ui { struct Option; struct Ini; }
 namespace tmx::pc {
 struct Choice { std::string label, value, tip, unavailable; };        // unavailable: why this PC cannot have it (show it grey, set() refuses it); else empty
 struct Row {
@@ -51,5 +51,6 @@ void standards(const char* (*of)(const char* part, const char* name));      // b
 bool started(); void start(const std::wstring& file); void finish();                  // finish: what is not saved is gone
 void on_change(std::function<void(const std::string& part, const std::string& name, const std::string& value)>);       // told of every changed row that is live, on the thread that changed it. Add as many as wanted
 struct Pc { int width = 0, height = 0, graphics_memory = 0; std::string graphics; bool built_in() const { return graphics_memory < 1500; } }; Pc this_pc(); std::string suits(const ui::Option&, const Pc&);       // the main display in pixels, the graphics card's own memory in MB and its name; built_in: it shares the PC's memory; the value of the first start and of defaults() on such a PC
+bool by_the_game(const ui::Ini&);                                    // the game wrote this file, and not RecompLauncher's page: it has all of six rows that the game always writes. A row that this game does not show is never written, and is not missed
 void add_update(); enum class Leave { quit, restart, setup, update }; void on_leave(std::function<void(Leave)>);
 }
