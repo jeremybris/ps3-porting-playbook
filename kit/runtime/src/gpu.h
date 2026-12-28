@@ -141,7 +141,8 @@ void device_stop(bool for_good = false);                              // for_goo
 VkCommandBuffer commands();                                           // the buffer being recorded, outside vkCmdBeginRendering unless between render_begin and render_end
 u64 submit();                                                         // sends what is recorded; returns its number on the timeline
 void wait_done(u64 number); u64 last_done(); bool done_within(u64 number, u32 ms);      // done_within: from any thread
-extern std::atomic<bool> card_lost; extern void (*answers_halt)();                                        // called before the end after a lost card
+extern std::atomic<bool> card_lost; inline std::atomic<bool> card_trouble;      // card_trouble: another thread waited for the card in vain; the reader of the commands looks into it (chip_idle)
+ extern void (*answers_halt)();                                        // called before the end after a lost card
 extern double show_moment; extern void (*hold_picture)(double moment); // for the next picture: the moment of the game that it shows (rate.h), 0: at once. hold_picture is asked by a thread of its own when the card has finished it, and comes back when it is time
 void pictures_out();                                                  // none is held back any more
 bool is_done(u64 number);   // is_done: may say no a little too long (until the next submission)
@@ -190,7 +191,13 @@ bool window_picture(const Shown&, u32 width, u32 height, const char* png);      
 bool bind_targets(const State&, Bound& out, u32 want, u32 anew = 0);                // want: bits 0..3 colour targets, 4 depth. Without a bit that target stays null and is not brought up to date. anew: these are cleared entirely right after, so what was in memory does not matter. The other form wants all
 void drawn(const Bound&, u32 what, const s32* area = nullptr);                                   // the same bits: what can really have been written (depth writes off: without 16; 32: of the depth picture only the stencil). The other form means all. Saves copies when a picture is read while it is bound
 void render_scale(const Bound&, float& x, float& y);                  // host pixels for one of the chip's pixels: Settings::scale, twice that in directions with more samples (anti-aliased targets are images of all samples)
-bool glance(u32 offset); void glances_arrive();                       // one pixel of a target in graphics memory, for a game that reads it with the CPU: glance copies it on its way, glances_arrive puts into memory what is there. Neither waits; false: too many are on their way, ask again
+bool glance(Space, u32 offset); void glances_arrive();                // one pixel of a target, for a game that reads it with the CPU: glance copies it on its way, glances_arrive puts into memory what is there. Neither waits; false: too many are on their way, ask again
+// Targets of one pixel in MAIN memory (offsets, 0 = no more) that the processor may get a picture late, like those in graphics memory. Any other target there is brought back at the next label, and that waits for the card: with a mean brightness as the last draw of a
+// picture, card and processor never work at the same time. Only for a place that nobody but the chip writes to and that no label guards for somebody who needs this picture's number: look who reads it first. To be filled before main. TMX_LATE_PIXELS=0: as if the list were empty
+inline u32 late_pixels[4] = {}; inline bool pixels_waited;      // pixels_waited: both lists count as empty for now (TMX_SWAP_PIXELS=1, for measuring: changes every 300 pictures; only the reader of the commands touches it)
+// The same, but the processor waits for it: a game draws a counter into one pixel and looks at it until the card has come that far. It has to come as early as it can and never get lost, for such a loop has no end. So its copy is sent at once and a thread of its own waits for
+// the card and writes the pixel, while the reader of the commands goes on. If that is not possible it is brought back with a wait, as any target. TMX_FENCE_PIXELS=0: always so
+inline u32 fence_pixels[4] = {}; int fence_copy(u32 offset); void fence_tell(u32 slot, u64);      // fence_copy: records the copy, -1: not possible. fence_tell: writes it, from any thread, once the card is done
 void reads_done();                                                    // waits until the card has read what it reads out of the game's memory itself (direct.h): before a label tells the game that it may write there
 void cpu_will_change(Space, u32 offset, u32 bytes);                   // before writing memory by hand (changed_by_cpu follows): what others wrote there before must not be taken for ours
 bool shelf_wanted();                                                  // TMX_SHELF=1 (shelf.h)
@@ -221,6 +228,7 @@ void chip_waited(State&);                                             // the chi
 inline u32 counting_label = 0;                                        // a label (its place, 1D6C) in which the game counts how far the chip is, before every draw. No picture is brought back to memory at it; the next other label or the end of the picture does that. Only for a game that has another label between the last draw into a picture
                                                                       // and the moment when a processor reads it: whoever waits for this count alone gets the old picture. 0: there is none
 void chip_before_label(State&, bool counts = false);                  // the CPU or an SPU is about to be told that the chip is done: what it will read must be in memory
+void chip_idle(State&);                                                  // the reader has nothing to do and may wait for long: nothing that the game waits for may stay behind
 void chip_report(State&, u32 kind, u64& samples);                     // the value of a zpass report (0x1800); may wait
 void chip_ask(u32 report, u32 where);                                // after 0x1800 (report: its value): the exact number is wanted at `where`
 void chip_answers(State&, void (*tell)(u32 where, u64 samples));     // tells all that were asked for, in order, with one wait at most

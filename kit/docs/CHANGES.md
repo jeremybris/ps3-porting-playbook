@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 28 December 2026: one-pixel targets in main memory without a wait for the card
+Written by an AI (Claude). Goes with "a number that the chip draws and the processor reads" of 27 December.
+- **A target of one pixel in main memory may come late, if the game names it** (`gpu::late_pixels`, filled before main). A target in main memory is brought back at the next label, and that waits for the card. With the mean brightness as the last draw of a picture, card and processor never worked at the same time. A named pixel arrives a picture or so later. Name only a place that nobody but the chip writes to and that nobody waits for: a loop that looks at it until it changes would wait for the next command.
+- **A pixel that the processor waits for** (`gpu::fence_pixels`): a game draws a counter into one pixel and looks at it until the card has come that far. Its copy is sent at once and the thread "answers" writes it when the card is done; the reader of the commands goes on. `chip_idle` sends what is left when the reader runs dry. If there is no room, it comes with a wait, as before.
+- Which list a place belongs to has to be seen in the game's code. Both are off without names, so no older game changes. `TMX_LATE_PIXELS=0` and `TMX_FENCE_PIXELS=0` switch them off, and `TMX_SWAP_PIXELS=1` (with `TMX_STATS=1`) changes both every 300 pictures, so that one run compares them in the same scene and under the same load. Tests: `rsx`, `holes` 6f to 6o.
+- In the game that needed it (30 pictures a second, fixed): 1.5 ms less work for the reader's thread in a picture, in 13 of 13 comparisons with the neighbouring 300 pictures.
+
 ## 28 December 2026: SPU threads and long waits that really rest, clearer words about lost draws, settings that count
 Written by an AI (Claude). A header of the kit changed, so the translated code is built again once.
 - **`spu_wait_news(ea, size, seen, also, value)`** (`tmx/spu.h`), for a game's own piece in `natives.txt`: an SPU program that asks main memory for work in a loop, with plain transfers and without a reservation, sleeps until one of those lines is written, or until the word at `also` is no longer `value`. Four job threads of an engine kept four processors busy for nothing. Test `spunews`.
