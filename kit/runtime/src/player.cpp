@@ -179,6 +179,11 @@ static std::wstring word(const std::string& s) { return wide(menus::tr(s)); }
 static std::wstring sign(input::Input i, const char* key) {           // the name of a button on the device used last
     const auto p = input::pictures(); return p == input::KEYBOARD ? word(key) : word(input::label(p, i));
 }
+#ifdef TMX_OWN_LOOK                                                  // the card of a trophy: in the look's colours, or the kit's rusty sheet metal
+constexpr u32 CARD_DIM = 0xFF000000 | look::DIM, CARD_RIM = 0xFF000000 | look::KEY, CARD_PLATE = 0xFF000000 | look::PAPER; constexpr bool CARD_WORN = false;
+#else
+constexpr u32 CARD_DIM = 0xFFCDC4B8, CARD_RIM = 0xFF4A3C34, CARD_PLATE = 0xFF171211; constexpr bool CARD_WORN = true;
+#endif
 using namespace look;                                                 // PAPER, INK, DIM, MARK, KEY
 static Canvas canvas; static bool closing;
 static RECT skip_sign(const skip::Sign& k, u32 w, u32 h, float s) {   // at the bottom right, over a logo or a film: the button of the device used last, and for a film how much of the time it is held already
@@ -194,7 +199,7 @@ static void button(RECT r, const std::wstring& t, bool on, float s, int size) {
 static skip::Sign skipping;                                          // what is to be seen of skip.h
 static RECT paint(u32 w, u32 h, const std::vector<Notice>& notes, const trophies::Card* beside) {   // ui held
     float s = std::max(0.4f, std::min((float)w / 1280, (float)h / 720)); auto z = [&](float x) { return (int)lroundf(x * s); }; canvas.size(w, h); spots.clear(); RECT used{};
-    if (beside) { const float f = std::min((float)w / 1280, (float)h / 720); const RECT r = trophies::beside_place(((float)w - 1280 * f) / 2, ((float)h - 720 * f) / 2, f, beside->narrow); trophies::draw_beside(canvas, *beside, wide(menus::upper(beside->name)), wide(beside->head), r, f, INK); used = r; }
+    if (beside) { const float f = std::min((float)w / 1280, (float)h / 720); const RECT r = trophies::beside_place(((float)w - 1280 * f) / 2, ((float)h - 720 * f) / 2, f, beside->narrow); trophies::draw_beside(canvas, *beside, wide(menus::upper(beside->name)), wide(beside->head), r, f, INK, CARD_PLATE); used = r; }
     if (shown) {
         const auto* game_look = from_game.load(); const auto caps = [&](std::wstring v) { if (game_look && !v.empty()) CharUpperBuffW(v.data(), (DWORD)v.size()); return v; }; const std::wstring t = caps(wide(dialog.text)); int pw = std::min(z(dialog.typing ? 780.0f : 740.0f), (int)w - z(20)), in = z(32), tw = pw - 2 * in, big = z(24), small_ = z(16), th = t.empty() ? 0 : canvas.height(t, tw, big, 400), y, ph = in + th + in; const int bh = z(44), kh = z(46);
         std::wstring hint = dialog.buttons == Buttons::NONE ? dialog.can_cancel ? sign(input::CIRCLE, "Esc") + L": " + word("cancel") : L"" : dialog.typing ? word("Type, or choose letters with the controller.") + L"  " + sign(input::START, "Enter") + L": " + word("done") + L"   " + sign(input::CIRCLE, "Esc") + L": " + word("cancel") : dialog.buttons == Buttons::YES_NO ? sign(input::CROSS, "Enter") + L": " + word("choose") + L"   " + sign(input::CIRCLE, "Esc") + L": " + word("back") : sign(input::CROSS, "Enter") + L": OK";
@@ -220,7 +225,7 @@ static RECT paint(u32 w, u32 h, const std::vector<Notice>& notes, const trophies
         canvas.text({ r.left + z(18) + dot, y, r.right - z(12), y + bh }, t, size, 400, INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS); UnionRect(&used, &used, &r); y += bh + z(8); };
     if (closing) note(menus::tr("The game is ending"), 0); for (auto& n : notes) if (!n.card) note(n.text, n.colour); else {
         const auto part = trophies::game::first_view(); const float f = part.wide < 0.7f ? s * 0.7f : part.wide < 1 ? s * 0.8f : s; auto q = [&](float x) { return (int)lroundf(x * f); }; const int right = (int)lroundf((float)w * part.right) - q(trophies::kCardMargin), bw = std::min(q(trophies::kCardWide), right - z(4)), bh = q(trophies::kCardHigh), at = y + (int)lroundf((float)h * part.top);
-        const RECT r{ right - bw, at, right, at + bh }; trophies::draw_card(canvas, *n.card, wide(menus::upper(n.card->head)), wide(menus::upper(n.card->name)), wide(n.card->detail), r, f, INK, 0xFFCDC4B8); UnionRect(&used, &used, &r); y += bh + z(8); }
+        const RECT r{ right - bw, at, right, at + bh }; trophies::draw_card(canvas, *n.card, wide(menus::upper(n.card->head)), wide(menus::upper(n.card->name)), wide(n.card->detail), r, f, INK, CARD_DIM, CARD_RIM, CARD_PLATE, CARD_WORN); UnionRect(&used, &used, &r); y += bh + z(8); }
     if (skipping.how != skip::How::NOTHING && !shown) { const RECT r = skip_sign(skipping, w, h, s); UnionRect(&used, &used, &r); } return used;
 }
 static bool cover(u32 w, u32 h, gpu::Cover& out) {
