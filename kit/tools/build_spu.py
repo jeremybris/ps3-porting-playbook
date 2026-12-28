@@ -10,7 +10,7 @@ INC = E('TMX_INC', f'{K}/runtime/include'); HEADERS = INC; INC = f'"-I{INC}"' if
 flags = ('' if E('TMX_WIDE', '1') != '0' else '-DTMX_SPU_ONLY_NARROW ') + f'-nologo -std:c++20 -O2 -clang:-ffp-contract=off -clang:-frounding-math -D_CRT_SECURE_NO_WARNINGS -Wno-unused-label {INC} -Ibuild/made {E("TMX_FLAGS", "")}'
 n = f'''builddir = {q(O)}
 rule cc
-  command = "{where.CLANG_CL}" {flags} $isa -c $in -Fo$out -showIncludes
+  command = "{where.CLANG_CL}" {flags} {built_with.flag(HEADERS)} $isa -c $in -Fo$out -showIncludes
   deps = msvc
   description = $in
 rule lib

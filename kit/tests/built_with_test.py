@@ -9,5 +9,8 @@ with tempfile.TemporaryDirectory() as t:
     need('not there' in ask(), 'a library that is missing'); lib.write_bytes(b'x'); need('nobody noted' in ask(), 'a library from before these notes'); b.made(lib, inc); os.utime(code / 'p00.cpp', (1e9, 1e9)); need(ask() == '', 'a library that fits')
     h = inc / 'tmx/spu.h'; old = h.read_bytes(); h.write_bytes(old.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')); need(ask() == '', 'other line ends are no change')
     h.write_bytes(old + b'// one field more\n'); need('other headers' in ask(), 'a header has changed'); b.made(lib, inc); need(ask() == '', 'built again'); os.utime(code / 'p00.cpp', (4e9, 4e9)); need('older than the code' in ask(), 'the code was translated again')
+    before = b.flag(inc); h.write_bytes(old); os.utime(h, (1e9, 1e9)); need(b.flag(inc) != before and b.flag(inc) == b.flag(KIT / 'runtime/include'), 'other content under an old time is another command')
+    for s in ('build_game.py', 'build_spu.py'): need('built_with.flag(' in next(l for l in (KIT / 'tools' / s).read_text('utf8').split('\n') if 'command = "{where.CLANG_CL}"' in l), f'{s} has it in its command')
+    need("built_with.check(" in (KIT / 'launcher/build.py').read_text('utf8'), 'launcher/build.py developer asks too')
     port = t / 'port'; shutil.copytree(KIT / 'template', port); r = subprocess.run([sys.executable, str(KIT / 'tools/build_runtime.py')], cwd=port, capture_output=True, text=True); need(r.returncode != 0 and 'build_game.py and tools/build_spu.py' in r.stderr and not (port / 'build/runtime/build.ninja').exists(), 'build_runtime.py asks before it builds: ' + (r.stderr.strip().splitlines() or ['nothing said'])[-1][:150])
 print('all right' if not failed else f'{failed} wrong'); sys.exit(failed != 0)

@@ -9,7 +9,7 @@
 Nothing is given: program."""
 import os, shutil, subprocess, sys
 from pathlib import Path
-R = Path(__file__).resolve().parent; a = sys.argv[1:]; sys.path.insert(0, str(R.parent / 'tools')); import game_file, own_look, where; K = where.KIT
+R = Path(__file__).resolve().parent; a = sys.argv[1:]; sys.path.insert(0, str(R.parent / 'tools')); import built_with, game_file, own_look, where; K = where.KIT
 def take(n, other):
     if n in a: i = a.index(n); v = a[i + 1]; del a[i:i + 2]; return v
     return other
@@ -54,6 +54,7 @@ if 'config' in want:                                                  # "GAME Co
     settings_resources = q(obj / 'config.res'); n += f'build {settings_resources}: rc {q(C / "config.rc")} | {q(MINE / G.game.icon)} {q(MADE / "launcher_names.h")} {q(FONT)} {q(MADE / "look_font.h")} {q(R / "launcher.manifest")}\n'
     program('Configuration.exe', [one('set', R / 'config/config.cpp'), one('set', next(p for p in C.glob('*.cpp') if p.stem != 'config'))] + ([one('ui', PICTURES)] if PICTURES.exists() else []) + S('pc_settings') + menu + [one('set', K / 'runtime/src/menu_texts.cpp'), one('set', K / 'runtime/src/sound_device.cpp'), one('set', K / 'runtime/src/upscale_files.cpp')] + [one('ui', f, '_game') for f in SRC.glob('input*.cpp') if f.stem != 'input_game'] + WORDS() + [settings_resources], f'-subsystem:windows -entry:wWinMainCRTStartup -debug -pdbaltpath:Configuration.pdb -opt:ref {sdl}')
 if 'developer' in want:
+    built_with.check(G.programs, K / 'runtime/include', P)
     if not (O / 'libshaderc_shared.dll').exists(): shutil.copy2(P / 'build/runtime/libshaderc_shared.dll', O)
     shutil.copy2(SDL / 'gamecontrollerdb.txt', O); parts = [one('dev', s) for s in SRC.glob('*.cpp')] + ([one('ui', PICTURES)] if PICTURES.exists() else []) + [one('dev', R / 'code/parts.cpp'), one('dev', P / 'build/runtime/names.cpp'), one('dev', MADE / 'game_text.cpp'), one('join', R / 'overlay/connect.cpp')] + S('pc_settings') + overlay + [resources] + [one('lib', s, '_' + l) for l in (x.name for x in G.libraries) for s in sorted((P / 'generated' / l).glob('*.cpp'))]
     program('tmx.exe', list(dict.fromkeys(parts)) + [q(P / os.environ.get('TMX_GAME_OUT', 'build/game') / f'{Path(x.code).name}.lib') for x in G.programs] + [q(P / os.environ.get('TMX_SPU_OUT', 'build/spu') / 'spu.lib')], '-subsystem:console -debug -pdbaltpath:tmx.pdb -opt:ref -stack:67108864' + (f' {sdl}' if layer else ''))

@@ -7,7 +7,7 @@ flags = '-nologo -std:c++20 -O2 -arch:AVX2 -clang:-ffp-contract=off -D_CRT_SECUR
 n = f'''ninja_required_version = 1.10
 builddir = {GO}
 rule cc
-  command = "{where.CLANG_CL}" {flags} -I{K}/runtime/include -c $in -Fo$out -showIncludes
+  command = "{where.CLANG_CL}" {flags} {built_with.flag(f'{K}/runtime/include')} -I{K}/runtime/include -c $in -Fo$out -showIncludes
   deps = msvc
   description = $in
 rule lib
