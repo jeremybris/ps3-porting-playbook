@@ -38,7 +38,9 @@ struct SpuThread {
     struct Asked { u32 line; bool gave_back; u64 looked; V regs[48]; alignas(32) u8 kept[128]; } asked[2];      // the last two lines it looked at. gave_back: it wrote the line back as it was read, and has done nothing else since. looked: when that look ended. regs: r80 to r127 at that look
     u32 mask, latched, windows; u64 dec_from; u32 dec_value; bool dec_armed;
     SRWLOCK lock; std::deque<u32> in; u32 out, sig[2]; bool out_full, sig_full[2]; bool sig_waits[2], sig_handed[2]; u32 sig_given[2]; u32 sig_or; u32 ports[64];   // lock: what other threads change
-    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at; std::atomic<u32> sleeps_on; std::atomic<u64> watches; std::atomic<bool> dying; Doing doing; u64 moved, commands;
+    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at; std::atomic<u32> sleeps_on; std::atomic<u64> watches; std::atomic<const Asked*> also; std::atomic<bool> dying; Doing doing; u64 moved, commands;
+    // also: the second line that it sleeps on besides sleeps_on. quick: how many looks came within 4 us of the one before; one that did not costs 40 of them (Windows holds a thread up for longer than that about once in a millisecond). woke: it has slept just now, and its first steps after that take longer
+    u32 quick; bool woke;
     // watches: address << 32 | bytes of main memory that spu_wait_news waits for, 0: none
     volatile u64 idle, idle_from;                                     // for TMX_STATS: ticks in which the program only waited, and since when it does now (0: it works)
     struct Sent { u32 pc, link, op, lsa, ea, size, tag, when; } sent[256]; u32 sent_count;     // the last transfers, for looking into a stop. when: the processor's own counter in steps of 4096 (to ask Windows or Linux for the time cost 4 % of an SPU's work); milliseconds in the file
@@ -81,7 +83,7 @@ u64 sound::engine_idle() {                                            // SPU5 is
 
 // ---- lines
 void line_changed(u32 ea, u32 size) {                                 // called after a store when line_sleepers is not 0
-    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { const u32 l = t->sleeps_on; const u64 w = t->watches; const u32 from = (u32)(w >> 32), bytes = (u32)w; if ((l != ~0u && l + 128 > ea && l < ea + size) || (bytes && from + bytes > ea && from < ea + size)) poke(*t); }
+    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { const u32 l = t->sleeps_on; const auto* o = t->also.load(); const u64 w = t->watches; const u32 from = (u32)(w >> 32), bytes = (u32)w; if ((l != ~0u && l + 128 > ea && l < ea + size) || (bytes && from + bytes > ea && from < ea + size) || (o && o->line + 128 > ea && o->line < ea + size)) poke(*t); }
 }
 static const bool flush_way = [] { const char* e = getenv("TMX_FLUSH"); return !e || *e != '0'; }();
 // Gates: a game leaves room in its graphics commands, puts a jump to itself at the beginning of the room and of each line in it, and lets an SPU write over them. On the console a line of 128 bytes counts as there at once. Here it comes in pieces, and the reader could be through the
@@ -103,7 +105,7 @@ static bool same_line(const u8* a, const u8* b) { __m256i x = _mm256_setzero_si2
 // in one game 20,000 times in half a minute, and the main thread stood still meanwhile. So import_call looks after each call of such a library. TMX_LINES=0: not
 void lines_looked_at() {
     static const bool off = [] { const char* e = getenv("TMX_LINES"); return e && *e == '0'; }(); if (off) return; if (!flush_way) _mm_mfence();
-    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { const u32 l = t->sleeps_on; if (l != ~0u && !same_line(g + l, t->kept)) poke(*t); }
+    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { const u32 l = t->sleeps_on; const auto* o = t->also.load(); if ((l != ~0u && !same_line(g + l, t->kept)) || (o && !same_line(g + o->line, o->kept))) poke(*t); }
 }
 // Who sleeps on a line says so first and looks at the line once more then; who writes must have written before looking for sleepers. The fence for that stands here, 10 ns for a transfer. At the sleeper FlushProcessWriteBuffers, which interrupts every core of the PC each time, stays until the fences alone have been reviewed: TMX_FLUSH=0 leaves it out (no difference in speed was measured)
 TM_INLINE void changed(u32 ea, u32 size) { if (!flush_way) _mm_mfence(); if (line_sleepers.load(std::memory_order_relaxed)) line_changed(ea, size); }
@@ -267,7 +269,7 @@ static void watched(SpuThread& t, const char* what, u32 ea, u32 n) {
 // ---- transfers
 [[noreturn]] static void leave() { ExitThread(0); }                   // the host stack below holds translated code only
 static void end_thread(SpuThread& t);
-void spu_sleep(SpuThread& t, LONG seen, bool on_line, u64 us); static u32 decrementer(SpuThread& t);
+void spu_sleep(SpuThread& t, LONG seen, bool on_line, u64 us, const SpuThread::Asked* also = nullptr); static u32 decrementer(SpuThread& t);
 static void die_if_told(SpuThread& t) { if (t.dying.load(std::memory_order_relaxed)) { end_thread(t); leave(); } }
 static void copy(u8* to, const u8* from, u32 n) {                     // ascending, whole elements: who waits for the last word finds the rest there
     switch (n) { case 1: *(volatile u8*)to = *from; return; case 2: *(volatile u16*)to = *(const u16*)from; return; case 4: *(volatile u32*)to = *(const u32*)from; return; case 8: *(volatile u64*)to = *(const u64*)from; return; }
@@ -335,12 +337,12 @@ static void command(SpuThread& t, u32 op) {
     case 0xD0: {
         if (k.eah || ea >= 0xF0000000) stop("%s: reservation at %X_%08X", t.name, k.eah, ea); alignas(32) u8 now[128]; const u8* there = g + ea; const LONG seen = t.poke; u32 v = read_line(ea, now); const bool was = t.reserved, at_line = was && t.line == ea, as_it_was = at_line && t.version == v && same_line(now, t.kept);
         // The same after such a store; only when the looks follow each other at once and r80 to r127, which a function hands back as it found them, are the same too:
-        // (a scheduler with two lines asks them in turn, so both are remembered; it only rests then and does not sleep, because a sleeper hears of one line)
+        // (a scheduler with two lines asks them in turn, so both are remembered, and it sleeps on both. Six such SPUs that only rested kept six processors of the PC busy for a fifth of the work. That its registers are the same proves less here, so 300 looks must have come at once, see quick)
         // (the registers are only as new as the last call, so they cannot prove that nothing went on: the long sleep also wants the next look within 4 us of the last)
         // a job that asks now and then whether it should make room, and computes in between, has got on with something and must not be put to rest
         auto& mine = t.asked[t.asked[0].line == ea ? 0 : t.asked[1].line == ea ? 1 : t.asked[0].looked > t.asked[1].looked]; auto& other = t.asked[&mine == t.asked]; if (mine.line != ea) mine.line = ea, mine.gave_back = false;
-        const bool gave_back = std::exchange(mine.gave_back, false), round = gave_back && (double)(__rdtsc() - mine.looked) < 20 * ticks_per_micro && same_line(now, mine.kept) && !memcmp(mine.regs, &t.c.r[80], sizeof mine.regs), in_turn = other.looked > mine.looked || (double)(__rdtsc() - other.looked) < 200 * ticks_per_micro, at_once = !round || (double)(__rdtsc() - mine.looked) < 4 * ticks_per_micro; bool held = as_it_was; if (gave_back && !round) memcpy(mine.regs, &t.c.r[80], sizeof mine.regs);
-        if (as_it_was || round) { if (++t.same == 3) idles(t); if (t.same > 32) { rest_arm(there); if (same_line(there, now)) rest((u64)(2 * ticks_per_micro)); } if (const s32 left = t.dec_armed ? (s32)decrementer(t) : 0; t.same > 300 && !in_turn && at_once && (left <= 0 || left > 1600)) { die_if_told(t); t.version = v; spu_sleep(t, seen, true, left > 0 ? std::min<u64>(1000, (u64)left * 10 / 798) : 1000); }      // not past the end of its timer
+        const bool gave_back = std::exchange(mine.gave_back, false), round = gave_back && (double)(__rdtsc() - mine.looked) < 20 * ticks_per_micro && same_line(now, mine.kept) && !memcmp(mine.regs, &t.c.r[80], sizeof mine.regs), in_turn = other.looked > mine.looked || (double)(__rdtsc() - other.looked) < 200 * ticks_per_micro, at_once = !round || (double)(__rdtsc() - mine.looked) < 4 * ticks_per_micro; bool held = as_it_was; t.quick = (double)(__rdtsc() - std::max(mine.looked, other.looked)) < (std::exchange(t.woke, false) ? 9 : 4) * ticks_per_micro ? std::min(t.quick + 1, 340u) : t.quick - std::min(t.quick, 40u); if (gave_back && !round) memcpy(mine.regs, &t.c.r[80], sizeof mine.regs);
+        if (as_it_was || round) { if (++t.same == 3) idles(t); if (t.same > 32) { rest_arm(there); if (same_line(there, now)) rest((u64)(2 * ticks_per_micro)); } if (const s32 left = t.dec_armed ? (s32)decrementer(t) : 0; t.same > 300 && (in_turn ? t.quick > 300 && !was : at_once) && (left <= 0 || left > 1600)) { die_if_told(t); t.version = v; if (in_turn) { t.line = ea; memcpy(t.kept, now, 128); } spu_sleep(t, seen, true, left > 0 ? std::min<u64>(1000, (u64)left * 10 / 798) : 1000, in_turn ? &other : nullptr); if (in_turn) t.woke = true, other.looked = __rdtsc(); }      // not past the end of its timer. What it slept is no work that went on between two looks at the other line
             if (t.same > 32) { alignas(32) u8 before[128]; memcpy(before, now, 128); const u32 old = v; v = read_line(ea, now); const bool still = same_line(now, before); held &= v == old && still; if (!still) t.same = 0, works(t); } }      // what counts is what lies there after the rest: with an old version the next conditional store could only fail
          else { t.same = 0; works(t); }
         if (was && !(t.latched & EV_LOST) && !(at_line ? held : !line_lost(t))) t.latched |= EV_LOST;      // the reservation before this one was lost already, only nobody had looked yet
@@ -372,12 +374,13 @@ static u32 pending(SpuThread& t, u32 of) {
     u32 x = t.latched | (t.stall_news ? EV_STALL : 0) | (t.mfc.tag_ready ? EV_TAG : 0); if (of & (EV_MAILBOX | EV_SIGNAL1 | EV_SIGNAL2)) { Shared s(t); x |= (t.in.empty() ? 0 : EV_MAILBOX) | (t.sig_full[0] ? EV_SIGNAL1 : 0) | (t.sig_full[1] ? EV_SIGNAL2 : 0); }
     return x & of;
 }
-void spu_sleep(SpuThread& t, LONG seen, bool on_line, u64 us) {       // until poked, at most `us` (0 = no limit); may return early. seen: t.poke from before the caller looked for the last time, or a poke in between would be lost
-    if (on_line) { t.sleeps_on = t.line; line_sleepers++; if (flush_way) FlushProcessWriteBuffers(); }   // after this every processor's stores so far can be seen, and later ones see that we sleep
+void spu_sleep(SpuThread& t, LONG seen, bool on_line, u64 us, const SpuThread::Asked* also) {       // also: a second line that it sleeps on. Until poked, at most `us` (0 = no limit); may return early. seen: t.poke from before the caller looked for the last time, or a poke in between would be lost
+    if (on_line) { t.also = also; t.sleeps_on = t.line; line_sleepers++; if (flush_way) FlushProcessWriteBuffers(); }   // after this every processor's stores so far can be seen, and later ones see that we sleep
     if (counted) { t.poked_at = 0; t.sleeps = true; handover.sleeps++; }
-    if (!t.dying && !(on_line && line_lost(t))) WaitOnAddress((volatile VOID*)&t.poke, &seen, 4, us ? (DWORD)std::max<u64>(1, us / 1000) : INFINITE);
+    const bool news = on_line && (also ? !same_line(g + t.line, t.kept) || !same_line(g + also->line, also->kept) : line_lost(t));      // with two lines only what stands there counts: its fellows, who have nothing to do either, give the same lines back all the time
+    if (!t.dying && !news) WaitOnAddress((volatile VOID*)&t.poke, &seen, 4, us ? (DWORD)std::max<u64>(1, us / 1000) : INFINITE);
     if (counted) { t.sleeps = false; if (const u64 from = t.poked_at) { const u64 at = __rdtsc(), d = at > from ? at - from : 0; handover.woken++; handover.ticks += d; if (d > handover.worst) handover.worst = d; } }
-    if (on_line) { t.sleeps_on = ~0u; line_sleepers--; }
+    if (on_line) { t.sleeps_on = ~0u; t.also = nullptr; line_sleepers--; }
 }
 static const u64 patience = [] { const char* e = getenv("TMX_PATIENCE"); return e ? strtoull(e, nullptr, 10) : processors() >= 16 ? 200ull : 20ull; }();            // microseconds to rest before sleeping: a resting thread keeps its processor, and with few of them that may be the one the awaited thread needs
 // For a fault hunt: TMX_UNRUNG=1 names the words of main memory that changed under a sleeping SPU without anybody poking it (a plain store of a game's thread): it notices them only when its time is over, up to a millisecond late

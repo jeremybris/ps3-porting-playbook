@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 28 December 2026: an SPU that asks about two lines in turn sleeps on both
+Written by an AI (Claude).
+- **A scheduler without work that looks at two lines in turn, and gives each back unchanged, sleeps now.** Until now it only rested between two looks (`in_turn` in `command`), because a sleeper heard of one line. It sleeps on both (`SpuThread::also`): a store into either wakes it, from an SPU, from a thread of the game, or from inside a library (`lines_looked_at`).
+- It lies down after 300 looks without news that followed each other within 4 us; a slower one costs 40 of them, so a job that computes between its questions stays awake even if neither its registers nor a transfer show that work.
+- Before it lies down only what stands in the two lines counts, not their numbers (`line_version`): its fellows without work give the same lines back all the time. With the numbers most sleeps ended at once, 76,000 a second in one game instead of 3,000.
+- In the game that showed it (six SPUs, 30 pictures a second, 16 processors): 4.2 processors busy instead of 6.7 in play, 2.1 instead of 6.2 in the menus, the same pictures a second, no block of sound late. Short runs only. Whether a game is concerned: `TMX_STATS=1` says "SPUs at work" 20 % while "threads at work" shows each of them near a whole picture. Test `sputwo`.
+
 ## 28 December 2026: one-pixel targets in main memory without a wait for the card
 Written by an AI (Claude). Goes with "a number that the chip draws and the processor reads" of 27 December.
 - **A target of one pixel in main memory may come late, if the game names it** (`gpu::late_pixels`, filled before main). A target in main memory is brought back at the next label, and that waits for the card. With the mean brightness as the last draw of a picture, card and processor never worked at the same time. A named pixel arrives a picture or so later. Name only a place that nobody but the chip writes to and that nobody waits for: a loop that looks at it until it changes would wait for the next command.
