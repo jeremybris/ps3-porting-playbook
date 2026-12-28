@@ -168,13 +168,14 @@ void read(uint32_t port, Pad& o) {
     auto on = [&](Target x) { return active(x, w) ? value(x, go.all || x == T_PAUSE ? src : Source{ pad, false }, open, w) : (uint8_t)0; };
     if (const bool p = value(T_PHOTO, src, open, w) != 0; p != photo_was[port]) { photo_was[port] = p; photo_asked |= p; }
     uint8_t way[INPUTS]{}; auto press = [&](int i, uint8_t v) { if (i >= 0) way[i] = std::max(way[i], v); };
-    for (int x = 0; x < TARGETS; x++) { auto tx = (Target)x; if (tx == T_LEFT || tx == T_RIGHT || tx == T_TURBO || tx == T_DASH) continue; if (uint8_t v = on(tx)) { Presses p = presses(tx, w, scheme); press(p.a, v); press(p.b, v); } }
+    const bool drives = own_drives && w == IN_CAR; const Target left = drives ? (Target)LX_MINUS : T_LEFT, right = drives ? (Target)LX_PLUS : T_RIGHT;      // the keys that turn a wheel
+    for (int x = 0; x < TARGETS; x++) { auto tx = (Target)x; if (tx == left || tx == right || tx == T_LEFT || tx == T_RIGHT || tx == T_TURBO || tx == T_DASH) continue; if (uint8_t v = on(tx)) { Presses p = presses(tx, w, scheme); press(p.a, v); press(p.b, v); } }
     if (keyboard && w != IN_MENU) for (int c : config.key[T_MENU_OK]) if (key_value(c, false)) { bool other = false; for (int x = 0; x < T_MENU_UP; x++) if (active((Target)x, w)) for (int k : config.key[x]) other |= k == c; if (!other) press(CROSS, 255); }   // Enter says yes to screens within a match, unless it has a job there
 
     if (farewell[port]) { if (w == IN_MENU) farewell[port] = 0; else { if (!host.lost) press(START, 255); farewell[port]--; } }
 
     // steering with keys: the wheel needs a moment to the stop, so a short tap is a small correction
-    { uint8_t a = on(T_LEFT), b = on(T_RIGHT); float want = ((float)b - a) / 255; bool ramp = w != IN_HELICOPTER && w != IN_MENU && config.steer_ramp > 0; float step = ramp ? (float)(dt * 1000 / config.steer_ramp) : 2;
+    { uint8_t a = on(left), b = on(right); float want = ((float)b - a) / 255; bool ramp = w != IN_HELICOPTER && w != IN_MENU && config.steer_ramp > 0; float step = ramp ? (float)(dt * 1000 / config.steer_ramp) : 2;
       if (want == 0 || want * me.steer < 0) me.steer = 0; if (want != 0) me.steer = std::clamp(me.steer + std::copysign(step, want), -std::fabs(want), std::fabs(want)); if (me.steer != 0) { int v = stick_byte(me.steer); way[me.steer < 0 ? LX_MINUS : LX_PLUS] = (uint8_t)std::min(255, std::abs(v * 2 - 255)); } }
 
     // turbo. Dual stick: R3 with the stick; classic backwards the same. Else the pedal pressed twice and held: released, pressed, released, two looks each, then held

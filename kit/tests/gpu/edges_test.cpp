@@ -52,5 +52,5 @@ int main(int n, char** v) {
         colour::set("saturation", "-100"); marked(4); look(coloured, border); printf("without colour: %u pixels with colour, %u at the border\n", coloured, border); CHECK(!coloured && border + border / 4 > plain && border < plain * 3 && (now(1200, 300) & 255) > (now(100, 300) & 255) + 60); colour::set("saturation", "0");
         CHECK(!smooth_edges(LOCAL, 0x6000000, P, W, H, 16, 2));      // no picture there: said, and nothing happens
     }
-    chip_stop(); device_stop(); CHECK(validation_messages == 0); printf(wrong ? "%d wrong\n" : "right\n", wrong); fflush(stdout); return wrong != 0;
+    chip_stop(); device_stop(device.properties.vendorID == 0x8086); CHECK(validation_messages == 0); printf(wrong ? "%d wrong\n" : "right\n", wrong); fflush(stdout); return wrong != 0;
 }

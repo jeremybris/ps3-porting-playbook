@@ -21,7 +21,7 @@ enum Target : uint8_t {
 enum Where : uint8_t { IN_CAR, IN_HELICOPTER, AT_GUN, IN_MENU, IN_SHOT, IN_AIM };   // what a key means depends on it. AT_GUN: a turret of a friend's Juggernaut, the right stick aims. IN_SHOT: something fired that is steered (gurney, rat rocket), its speed is the right stick. IN_AIM: the game turns the view by the way of the mouse itself (take_mouse), no stick is moved
 // A game with keys of its own names, for each of the 24 inputs of its controller, what the player reads and the standard keys. The actions of the list above (T_FORWARD to T_LEAN_FORWARD) are off then, those of the menus stay
 struct OwnKey { const char* title; int key[3]; };
-void own_keys(const OwnKey* keys, bool photo = false);                                    // INPUTS of them; they stay with the game. Before the options are read: every key goes back to its standard. nullptr: the list above again. photo: the game has a photo mode, with a key of its own (T_PHOTO)
+void own_keys(const OwnKey* keys, bool photo = false, bool drives = false);                                    // INPUTS of them; they stay with the game. Before the options are read: every key goes back to its standard. nullptr: the list above again. photo: the game has a photo mode, with a key of its own (T_PHOTO). drives: where the game says IN_CAR, the keys of LX_MINUS and LX_PLUS steer (they need key_steering milliseconds to the stop) and the mouse does what mouse_car says
 enum Scheme : uint8_t { CLASSIC, DUAL_STICK, RACE };                  // the game's "Wireless Controller Mapping"
 
 // ---- devices

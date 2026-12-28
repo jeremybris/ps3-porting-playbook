@@ -15,8 +15,10 @@ u32 commands_read();                                                  // gcm.cpp
 u32 gate_word(u32 ea);                                                 // gcm.cpp: the jump to itself that would hold the reader of the graphics commands at this place of main memory, 0 if the chip does not see it
 u32 chip_offset_of(u32 ea);                                            // where the graphics chip sees this place, in graphics memory or in main memory that is mapped for it; ~0: nowhere
 extern std::atomic<u32> shots_wanted;                                  // tests: so many of the next pictures go to TMX_SHOT, from the moment that a game's own part knows
+inline constinit u32 own_rate = 30;                                    // pictures a second on the console: with this one nothing is different. To be filled before main, as the functions
 struct GameFunctions {
     // at the start (main.cpp), in this order
+    void (*before_settings)() = nullptr;                              // the settings are not read yet: the place for input::own_keys and input::standard
     void (*code_ready)() = nullptr;                                   // the table of functions is filled and not yet handed to the translated code: the game may put functions of its own into it (hooks.txt). The settings are loaded
     void (*start)() = nullptr;                                        // right after that
     void (*window_start)(bool window) = nullptr;                      // the window's hooks are set, the first thread does not run yet. window: false in a run without one
@@ -38,7 +40,7 @@ struct GameFunctions {
     void (*card_start)(u8* m) = nullptr; void (*card_stop)() = nullptr;      // effects of the game on the graphics card: after the chip has started and before it stops
     bool (*scaled_copy)(const gpu::Blit& b) = nullptr;                // rsx.cpp, before every scaled copy; true: it is done
     gpu::Flat (*flat)(const gpu::State& s, u32 primitive, std::span<const u32> inline_data) = nullptr;      // rsx.cpp, every draw: signs and other flat things that would become too wide in a picture wider than 16:9 (picture_shape in surfaces.cpp). Called on "graphics", so quickly
-    const char* (*standard)(const char* part, const char* name) = nullptr;      // settings.cpp: another standard value than the kit's, for the file that is written at the first start; nullptr: the kit's
+    const char* (*standard)(const char* part, const char* name) = nullptr;      // settings.cpp: another standard value than the kit's, for the file that is written at the first start; nullptr: the kit's; "": this game has no such thing, the file leaves the row out. Also asked for the rows of [controls], where only nullptr and "" count
     bool (*option)(const std::string& name, const std::string& value) = nullptr;      // a setting of [picture] that belongs to the game was changed while it runs, on any thread; false: there is no such option or value
     // players and devices. A port is a controller of the console, 0 to 6
     int (*first_port)() = nullptr;                                    // the port of the first player on this PC, -1: nobody plays

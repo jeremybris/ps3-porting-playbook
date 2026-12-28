@@ -173,6 +173,7 @@ At the start, in this order (all on the thread that runs `main`; the settings ar
 | Name | When | Notes |
 |---|---|---|
 | `rate_changed` | once at the start, **before** the memory and the program are there: it may not touch `m` | `fps`: pictures a second, 0 = as many as possible. Between two pictures if something should ever change the rate while the game runs; nothing in the kit does today, the setting counts from the next start |
+| `before_settings` | the very first, the settings are not read yet | the place for `input::own_keys` (keys by what they do in this game) and `input::standard` |
 | `code_ready` | the program is loaded and the table of its functions (`g_code`) is filled, but not yet handed to the translated code | here the game puts functions of its own into the table |
 | `start` | right after that | the table may still be changed. The line "the game brings" follows |
 | `window_start` | the window's hooks are set, just before the first thread of the game starts | `window` is false in a run without a window |

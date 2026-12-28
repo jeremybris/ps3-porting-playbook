@@ -54,14 +54,14 @@ static int at_place(int c) {  // the key that lies where an American keyboard ha
     static const char kRows[3][11] = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" }; static const int kFirst[3] = { 0x10, 0x1E, 0x2C };
     for (int r = 0; r < 3; r++) if (const char* p = c < 128 ? strchr(kRows[r], c) : nullptr) if (*p) { UINT v = MapVirtualKeyW((UINT)(kFirst[r] + (p - kRows[r])), MAPVK_VSC_TO_VK); return v ? (int)v : c; } return c;
 }
-const OwnKey* own; static bool own_photo;
+const OwnKey* own; bool own_drives; static bool own_photo;
 bool used_here(int t) { return !own || t < (int)INPUTS || t >= T_MENU_UP || (t == T_PHOTO && own_photo); }
 static std::vector<int> standard_keys(int t) { std::vector<int> v; if (!used_here(t)) return v; for (int c : own && t < (int)INPUTS ? own[t].key : kTargets[t].key) if (c) v.push_back(at_place(c)); return v; }
 static std::vector<int> standard_pad(int t) { std::vector<int> v; for (int c : kTargets[t].pad) if (c) v.push_back(c); return v; }
 const char* target_name(Target t) { return t < TARGETS ? kTargets[t].name : ""; }
 const char* target_title(Target t) { return t >= TARGETS ? "" : own && t < (int)INPUTS && own[t].title ? own[t].title : kTargets[t].title; }
 std::vector<int> keys_of(Target t, bool pad) { config_init(); Lock l; return t < TARGETS ? pad ? config.pad[t] : config.key[t] : std::vector<int>{}; }
-void own_keys(const OwnKey* keys, bool photo) { config_init(); Lock l; own = keys; own_photo = photo; for (int t = 0; t < TARGETS; t++) config.key[t] = standard_keys(t); config_version++; }
+void own_keys(const OwnKey* keys, bool photo, bool drives) { config_init(); Lock l; own = keys; own_photo = photo; own_drives = keys && drives; for (int t = 0; t < TARGETS; t++) config.key[t] = standard_keys(t); config_version++; }
 void config_init() { static bool done = [] { for (int t = 0; t < TARGETS; t++) { config.key[t] = standard_keys(t); config.pad[t] = standard_pad(t); } return true; }(); (void)done; }
 
 // ---- options that are a choice or a number
@@ -98,7 +98,7 @@ static std::vector<Row>& rows() {
 }
 static std::string value_of(const Row& r) { int v = r.read(); if (r.parts > 1) { char b[32]; snprintf(b, sizeof b, "%g", (double)v / r.parts); return b; } return r.choices.empty() ? std::to_string(v) : v >= 0 && v < (int)r.choices.size() ? r.choices[(size_t)v] : r.standard; }
 std::vector<Option> options() {
-    config_init(); Lock l; std::vector<Option> v; auto car = [](const char* n) { for (const char* x : { "mouse_car", "key_steering", "motion", "stick_response" }) if (!strcmp(n, x)) return true; return false; };   // what only the list of actions above knows
+    config_init(); Lock l; std::vector<Option> v; auto car = [](const char* n) { if (own_drives && (!strcmp(n, "mouse_car") || !strcmp(n, "key_steering"))) return false; for (const char* x : { "mouse_car", "key_steering", "motion", "stick_response" }) if (!strcmp(n, x)) return true; return false; };   // what only the list of actions above knows
     for (auto& r : rows()) if (!own || !car(r.name)) v.push_back({ r.name, r.group, r.title, r.help, value_of(r), r.standard, { r.choices.begin(), r.choices.end() }, r.from, r.to });
     for (int pad = 0; pad < 2; pad++) for (int t = 0; t < TARGETS; t++) if (used_here(t)) v.push_back({ (pad ? "pad." : "key.") + std::string(kTargets[t].name), pad ? "Controller buttons" : t >= T_MENU_UP ? "Keys in menus" : t >= INPUTS || own ? "Keys" : "Keys for single buttons", target_title((Target)t), "", list_text(pad ? config.pad[t] : config.key[t]), list_text(pad ? standard_pad(t) : standard_keys(t)), {}, 0, 0 });
     return v;

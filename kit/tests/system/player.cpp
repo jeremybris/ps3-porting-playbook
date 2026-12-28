@@ -5,6 +5,7 @@
 #include "pads.h"
 #include "pause_self.h"
 #include "input.h"
+#include "game.h"
 #include <map>
 #include "window.h"
 #include <set>
@@ -32,6 +33,7 @@ static u32 answer(Ppu& c) { for (int i = 0; i < 20 && !answers; i++) { L(cellSys
 
 void player_drives(bool on);
 static void t_settings(Ppu&) {
+    { const u32 console = own_rate; own_rate = 60; const std::string sixty = tmx::rt::settings_defaults(); CHECK(sixty.find("\nfps = 60 ") != sixty.npos && sixty.find(": 60 (as on the console), 30, 120, any") != sixty.npos); own_rate = 30; if (!game.standard) CHECK(tmx::rt::settings_defaults().find("\nfps = 30 ") != sixty.npos); own_rate = console; const auto before = game.standard; game.standard = [](const char* part, const char* name) -> const char* { return !strcmp(name, "fov") || !strcmp(part, "game") || !strcmp(name, "vibration") ? "" : nullptr; }; const std::string less = tmx::rt::settings_defaults(); game.standard = before; CHECK(less.find("\nfov ") == less.npos && less.find("\n[game]") == less.npos && less.find("\nvibration ") == less.npos && less.find("\nvsync ") != less.npos && less.find("\ndead_zone ") != less.npos && less.find("\n[keys]") != less.npos); }      // what the game has not got is left out. The file must not hold a game of 60 at 30 from its second start on
     using namespace tmx; auto lists = [] { std::string s; for (auto& o : input::options()) s += o.name + "=" + o.value + "\n"; return s; }; auto standard = [] { for (auto& o : input::options()) input::set(o.name, o.standard); }; standard(); const std::string all = lists(), d = settings_defaults(); auto wrong = settings_apply(d, false); for (auto& x : wrong) printf("  %s\n", x.c_str()); CHECK(wrong.empty()); CHECK(lists() == all);
     CHECK(settings_apply("\xEF\xBB\xBF[keys]\r\nJump = Num5 , mouse4,F12 ; the rest is explanation = x\r\nmine=\r\n[buttons]\nturbo = Pad paddle left 1\n[controls]\nvibration = 40\npictures = Xbox\n", false).empty()); CHECK(input::get("key.jump") == "Numpad 5, Mouse button 4, F12" && input::get("key.mine") == "none" && input::get("pad.turbo") == "Pad paddle left 1" && input::get("vibration") == "40" && input::get("pictures") == "xbox"); standard(); CHECK(lists() == all);
     std::vector<std::string> w = settings_apply("[picture]\nfullscreen = 2\nscale = 1.5\nscale = 9\nwindow = 100x100\nwindow = 1920x1080x\ntint = 1\nhello\n[colour]\n[keys]\nhop = A\njump = A, Any\n[controls]\nvibration = 101\nmouse_car = steer\nmouse_car = fly\n", false);
@@ -62,7 +64,7 @@ static void t_keys(Ppu& c) {
     CHECK(two() == 0); using tmx::input::feed_key; feed_key('C', true); CHECK(two() == 0x20); feed_key('C', false); CHECK(two() == 0); send(WM_KEYDOWN, 'W'); CHECK(pad_host.key('W')); send(WM_KEYUP, 'W'); CHECK(!pad_host.key('W')); CHECK(taken(WM_LBUTTONDOWN, MK_LBUTTON)); CHECK(pad_host.key(VK_LBUTTON)); send(WM_LBUTTONUP); CHECK(!pad_host.key(VK_LBUTTON));
     CHECK(!taken(WM_SYSKEYDOWN, VK_RETURN, 1 << 29)); CHECK(!pad_host.key(VK_RETURN)); send(WM_KEYDOWN, VK_RETURN); CHECK(pad_host.key(VK_RETURN)); send(WM_KEYUP, VK_RETURN);   // Alt+Enter is no Enter, and is left to the window
     CHECK(taken(WM_SYSKEYDOWN, VK_MENU, 1 << 29)); CHECK(!taken(WM_SYSKEYDOWN, VK_F4, 1 << 29)); CHECK(pad_host.key(VK_MENU) && !pad_host.key(VK_F4)); send(WM_KEYDOWN, VK_SHIFT, 0x2A << 16); CHECK(pad_host.key(VK_LSHIFT) && !pad_host.key(VK_RSHIFT)); send(WM_KEYUP, VK_SHIFT, 0x2A << 16); CHECK(!pad_host.key(VK_LSHIFT)); send(WM_KEYDOWN, VK_CONTROL, 0x1D << 16 | 1 << 24); CHECK(pad_host.key(VK_RCONTROL) && !pad_host.key(VK_LCONTROL));
-    send(WM_KEYDOWN, 'W'); feed_key('C', true); CHECK(two() == 0x20); send(WM_ACTIVATE, WA_INACTIVE); CHECK(!pad_host.key('W')); tmx::input::release_keys(); CHECK(two() == 0xFFFF); CHECK(!L(cellPadGetInfo2, info) && rd(info + 8) == 1); LRESULT r = send(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)); CHECK(r == MA_ACTIVATEANDEAT); send(WM_ACTIVATE, WA_CLICKACTIVE); CHECK(!taken(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN))); CHECK(two() == 0); CHECK(!L(cellPadGetInfo2, info) && rd(info + 8) == 0);   // what was held when the window lost the keys is let go
+    send(WM_KEYDOWN, 'W'); feed_key('C', true); CHECK(two() == 0x20); send(WM_ACTIVATE, WA_INACTIVE); CHECK(!pad_host.key('W')); tmx::input::release_keys(); CHECK(two() == 0); CHECK(two() == 0xFFFF); CHECK(!L(cellPadGetInfo2, info) && rd(info + 8) == 1); LRESULT r = send(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)); CHECK(r == MA_ACTIVATEANDEAT); send(WM_ACTIVATE, WA_CLICKACTIVE); CHECK(!taken(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN))); CHECK(two() == 0); CHECK(!L(cellPadGetInfo2, info) && rd(info + 8) == 0);   // what was held when the window lost the keys is let go
     send(WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 1)); CHECK(two() == 0xFFFF); send(WM_ACTIVATE, WA_ACTIVE);                  // minimised is not in front
     player_drives(false); end();
 }

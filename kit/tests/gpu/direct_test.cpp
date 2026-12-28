@@ -55,5 +55,5 @@ int main(int, char**) {
     { u32 a = 0x2000000; still(a, 64, memory_clock()); u64 t = memory_clock(); mem.base[0][a + 5] ^= 1; memory_doubt(); need("a page that a picture looks after too", !still(a, 64, t)); u64 n = statistics.looks; still(a, 64, t); still(a, 64, t); need("one look for all that asks after it", statistics.looks == n);
       still_forget(); t = memory_clock(); mem.base[0][a + 6] ^= 1; need("forgotten and written: asked anew", !still(a, 64, t)); still(a, 64, memory_clock()); t = memory_clock(); mem.base[0][a + 7] ^= 1; memory_doubt(); need("and looked after again", !still(a, 64, t)); }
     { u32 a = 0x7000000; u64 t = memory_clock(); mem.base[0][a] ^= 1; need("written before anybody took an interest", !still(a, 64, t)); }
-    printf("%d cases, %d wrong, %u validation messages\n", cases, failed, validation_messages); if (validation_messages) failed++; chip_stop(); device_stop(); return failed;
+    printf("%d cases, %d wrong, %u validation messages\n", cases, failed, validation_messages); if (validation_messages) failed++; chip_stop(); device_stop(device.properties.vendorID == 0x8086); return failed;
 }

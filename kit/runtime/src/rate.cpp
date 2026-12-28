@@ -1,4 +1,4 @@
-// The frame rate: [picture] fps = 30 (as on the console), any number up to RATE_MOST, display, unlimited (TMX_FPS). With 30 nothing is different: the game keeps two vertical syncs between its pictures itself.
+// The frame rate: [picture] fps = own_rate (game.h: as on the console, 30 unless the game says otherwise), any number up to RATE_MOST, display, unlimited (TMX_FPS). With own_rate nothing is different: the game keeps the vertical syncs between its pictures itself.
 // Otherwise the group FPS of the game's changes (patches.txt) is on: the game does not wait, what it counts in pictures goes by time, and rate_wait() holds the distance between two pictures.
 // The game measures the time of every picture, so most of it runs right at any rate. TMX_SLOW=4 or 4@75 (tests): from second 0 or 75 on the time of the whole program goes 4 times slower, so every picture is ready in time.
 #include "game.h"
@@ -20,11 +20,11 @@ u32 time_slow() { const Slow& s = *slow().load(); if (s.times == 1 && s.before =
 void slow_set(u32 times) { LARGE_INTEGER t; QueryPerformanceCounter(&t); const Slow& s = *slow().load(); slow() = new Slow{ t.QuadPart, slowed(s, t.QuadPart), t.QuadPart < s.real ? s.before : s.times, times }; }   // a few times in a test
 static std::atomic<u32> wanted{ 30 }; std::atomic<u32> flips_asked{ 0 }, flips_shown{ 0 };
 static u32 display_rate() { DEVMODEW m{}; m.dmSize = sizeof m; u32 n = EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &m) && m.dmDisplayFrequency > 1 ? m.dmDisplayFrequency : 60; const char* v = getenv("TMX_VSYNC"); return !v || atoi(v) ? n + std::max(1u, n / 50) : n; }   // with vertical sync the display itself holds the pictures back, and our limit lies just above it: two clocks of nearly the same speed would drop a picture now and then
-static u32 rate_from(const char* s, bool& ok) { ok = true; if (!s || !*s) return 30; if (!_stricmp(s, "unlimited")) return 0; u32 n = !_stricmp(s, "display") ? display_rate() : (u32)std::max(0, atoi(s)); if (n > RATE_MOST) { log("%s: more than %u pictures a second are not drawn", s, RATE_MOST); return RATE_MOST; } ok = n >= 30; return ok ? n : 30; }
+static u32 rate_from(const char* s, bool& ok) { ok = true; if (!s || !*s) return own_rate; if (!_stricmp(s, "unlimited")) return 0; u32 n = !_stricmp(s, "display") ? display_rate() : (u32)std::max(0, atoi(s)); if (n > RATE_MOST) { log("%s: more than %u pictures a second are not drawn", s, RATE_MOST); return RATE_MOST; } ok = n >= 30; return ok ? n : own_rate; }
 u32 rate_now() { return wanted; }
 // Only between two pictures, by the thread of the game: a step of the physics that began with one rate must end with it.
-void rate_set(u32 fps) { wanted = fps; code_state().on[FPS] = fps != 30; code_state().part = 1; if (game.rate_changed) game.rate_changed(fps); log(fps == 30 ? "30 pictures a second, by the game's own clock" : fps ? "up to %u pictures a second" : "as many pictures a second as possible, at most %u", fps ? fps : RATE_MOST); }
-bool rate_set(const char* text) { bool ok; u32 n = rate_from(text, ok); if (!ok) log("fps=%s is not a frame rate from 30 to %u, `display` or `unlimited`: 30 is used", text, RATE_MOST); rate_set(n); return ok; }
+void rate_set(u32 fps) { wanted = fps; code_state().on[FPS] = fps != own_rate; code_state().part = 1; if (game.rate_changed) game.rate_changed(fps); log(fps == own_rate ? "%u pictures a second, by the game's own clock" : fps ? "up to %u pictures a second" : "as many pictures a second as possible, at most %u", fps ? fps : RATE_MOST); }
+bool rate_set(const char* text) { bool ok; u32 n = rate_from(text, ok); if (!ok) log("fps=%s is not a frame rate from 30 to %u, `display` or `unlimited`: %u is used", text, RATE_MOST, own_rate); rate_set(n); return ok; }
 void rate_start() { { const char* e = getenv("TMX_SOUND_RING"); code_state().on[RING] = e && atoi(e) == 16; } rate_set(getenv("TMX_FPS")); }
 static std::mutex ask_lock; static std::string ask_text; static int ask_vsync = -1; static std::atomic<bool> ask_there;
 void rate_ask(const char* text, int vsync) { std::lock_guard l(ask_lock); if (vsync >= 0) ask_vsync = vsync; ask_text = text; ask_there = true; }
@@ -35,7 +35,7 @@ static double moment, moment_before; static std::atomic<double> moments[64];
 static double clock_now() { return (double)micros() / 1e6; }
 static std::atomic<bool> moments_told; void moment_begins() { moments_told = true; moment_before = moment; moment = clock_now(); }
 void rate_asked(u32 number) { moments[number % 64] = moment_before; }
-double rate_moment(u32 number) { static const bool even = [] { const char* e = getenv("TMX_EVEN_PACE"); return !e || strcmp(e, "0"); }(); return wanted == 30 || !moments_told ? 0 : !even ? 0 : moments[number % 64].load(); }
+double rate_moment(u32 number) { static const bool even = [] { const char* e = getenv("TMX_EVEN_PACE"); return !e || strcmp(e, "0"); }(); return wanted == own_rate || !moments_told ? 0 : !even ? 0 : moments[number % 64].load(); }
 void rate_hold(double from) {                                          // only one thread asks
     static double late[48], delay; static u32 n; double now = clock_now(), l = now - from; if (!(l > 0 && l < .1)) return; late[n++ % 48] = l; if (n < 48) return;
     double s[48]; std::copy(late, late + 48, s); std::sort(s, s + 48); double d = std::min(s[46], s[24] + .005); delay = std::abs(d - delay) > .003 ? d : delay + std::clamp(d - delay, -.0002, .0002);
@@ -50,7 +50,7 @@ static u64 give_way(u64 step, u64 now) {                              // microse
 }
 // The thread of the graphics commands, before the game hears that the picture is shown. The next picture is due one step after the last was due, or now if that has passed: a late picture does not make the next one short.
 void rate_wait() {
-    flips_shown++; static u64 due; u32 n = wanted; if (n == 30) { due = 0; return; } u64 now = micros(); u64 step = n ? 1000000 / n : 1000000 / rate_most(); step = give_way(step, now);
+    flips_shown++; static u64 due; u32 n = wanted; if (n == own_rate) { due = 0; return; } u64 now = micros(); u64 step = n ? 1000000 / n : 1000000 / rate_most(); step = give_way(step, now);
     if (due > now + step) due = now;                                  // the rate was raised, or the clock is another
     if (due > now) { if (due - now > 1500) sleep_micros(due - now - 1000); static const bool few = processors() <= 8; while ((now = micros()) < due) { _mm_pause(); if (few) SwitchToThread(); } }
     due = (now > due + step / 2 ? now : due) + step;

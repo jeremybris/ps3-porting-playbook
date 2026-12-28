@@ -111,5 +111,5 @@ int main(int n, char** a) {
         if (!out.empty() && !screenshot({ LOCAL, r->screens[r->screen].offset, r->screens[r->screen].pitch, r->screens[r->screen].width, r->screens[r->screen].height }, (out + "/" + frame_name + ".png").c_str())) log("no picture of the screen of %s", frame_name.c_str()); fflush(stdout);
     }
     if (piece_file) { std::vector<u8> b(piece_bytes); state->memory->read(MAIN, piece, b.data(), piece_bytes); if (FILE* f = fopen(piece_file, "wb")) { fwrite(b.data(), 1, b.size(), f); fclose(f); } }
-    chip_stop(); vkDestroyBuffer(device.device, buffer, nullptr); vkFreeMemory(device.device, memory, nullptr); device_stop(); return said ? 1 : 0;
+    chip_stop(); vkDestroyBuffer(device.device, buffer, nullptr); vkFreeMemory(device.device, memory, nullptr); device_stop(device.properties.vendorID == 0x8086); return said ? 1 : 0;
 }

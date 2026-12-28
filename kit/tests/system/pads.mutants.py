@@ -1,5 +1,8 @@
 [
     ('pads', '(seconds() >= second_from ? 2 : 0)', '(second_from < 1e30 ? 2 : 0)', 'padsecond'), ('pads', '(PadInput)i, port, percent });', '(PadInput)i, 0, percent });', 'padsecond'),
+    ('pads', 'if (!was) { st32(m + A(1), 0); return OK; }', '{ st32(m + A(1), 0); return OK; }', 'padkeys'), ('pads', 'Port& p = ports[A(0)]; show_pictures();', 'Port& p = ports[A(0)];', 'padkeys'),
+    ('settings', 'if (own && !*own) continue; if (part', 'if (part', 'playersettings'), ('settings', 'own && !*own) continue; bool key', 'false) continue; bool key', 'playersettings'),
+    ('settings', 'if (!own) v = std::to_string(own_rate);', '', 'playersettings'),
     ('pads', 'ports[p].news = ports[p].resend = true;', 'ports[p].resend = true;', 'padconnect'),
     ('pads', 'x.news = false; st32(m + i + 40', 'st32(m + i + 40', 'padconnect'),
     ('pads', 'PAD_NO_DEVICE : OK; }', 'OK : OK; }', 'padconnect'),

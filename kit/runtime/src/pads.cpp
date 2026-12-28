@@ -143,7 +143,11 @@ LIB(cellPadGetInfo2) {  // { most, connected, system info, status[7], setting[7]
 static u64 check(u32 port) { return !most ? PAD_NOT_STARTED : port >= MOST_PADS ? PAD_BAD : port >= std::min<u32>(most, PORTS) || !ports[port].there ? PAD_NO_DEVICE : OK; }
 LIB(cellPadGetCapabilityInfo) { Lock l; if (!most) return PAD_NOT_STARTED; look(); if (u64 r = check(A(0))) return r; if (!A(1)) return PAD_BAD; memset(m + A(1), 0, 128); st32(m + A(1), CAPABILITY); return OK; }      // (port, value[32]): only the first one is used
 LIB(cellPadGetData) {  // (port, { length, value[64] }): length 0 = nothing new. A controller with motion sensors never rests, so with them on there is something new every 10 ms, which the game's own filter counts on
-    Lock l; if (!most) return PAD_NOT_STARTED; look(); if (u64 r = check(A(0))) return r; if (!A(1)) return PAD_BAD; Port& p = ports[A(0)]; if (!tapped(A(0)) && intercepted()) { st32(m + A(1), 0); return OK; }
+    Lock l; if (!most) return PAD_NOT_STARTED; look(); if (u64 r = check(A(0))) return r; if (!A(1)) return PAD_BAD; Port& p = ports[A(0)]; show_pictures();      /* a game that never asks who is there sees them follow too */
+    if (!tapped(A(0)) && intercepted()) {                             // the first answer says that nothing is held any more: a game that keeps its last data at length 0, and never asks for INTERCEPTED, would go on with gas held down
+        u16 n[VALUES]{}; const bool was = p.sent_at && (p.last[2] || p.last[3] || std::any_of(p.last + 4, p.last + 8, [](u16 v) { return v != 128; })); if (!was) { st32(m + A(1), 0); return OK; }
+        for (u32 i = 4; i < 8; i++) n[i] = 128; n[20] = n[22] = n[23] = 512; n[21] = 399; const u32 length = p.setting & SENSOR_ON ? 24 : p.setting & PRESS_ON ? 20 : 8; n[1] = (u16)(0x70 | length / 2); memcpy(p.last, n, sizeof n); p.resend = true; st32(m + A(1), length); for (u32 i = 0; i < 64; i++) st16(m + A(1) + 4 + i * 2, i < VALUES ? n[i] : 0); return OK;
+    }
     u16 b[VALUES]; read_port(A(0), p.setting, b); u64 now = micros(); bool sensors = p.setting & SENSOR_ON; u32 length = sensors ? 24 : p.setting & PRESS_ON ? 20 : 8; b[1] = (u16)(0x70 | length / 2);
     if (!p.resend && !memcmp(b, p.last, sizeof b) && !(sensors && now - p.sent_at >= 10000)) { st32(m + A(1), 0); return OK; }
     p.resend = false; p.sent_at = now; memcpy(p.last, b, sizeof b); st32(m + A(1), length); for (u32 i = 0; i < 64; i++) st16(m + A(1) + 4 + i * 2, i < VALUES ? b[i] : 0); return OK;

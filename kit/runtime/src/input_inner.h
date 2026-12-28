@@ -35,7 +35,7 @@ struct Config {                                                       // the opt
     std::vector<int> key[TARGETS], pad[TARGETS];
 };
 extern Config config; extern uint32_t config_version;
-void config_init(); extern const OwnKey* own; bool used_here(int target);   // own: the game's own keys, else null; used_here: this action exists in this game
+void config_init(); extern const OwnKey* own; extern bool own_drives; bool used_here(int target);   // own: the game's own keys, else null; used_here: this action exists in this game
 
 void leads(int slot, double t); extern Leader leader;                 // with the lock held
 extern Teaching lesson; extern bool lesson_skips;                      // teach(): a copy for everybody; the right arrow was pressed

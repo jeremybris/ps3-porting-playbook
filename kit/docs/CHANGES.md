@@ -1,5 +1,16 @@
 # What changed in the kit
 
+## 27 December 2026: a game of 60 pictures a second, a game with its own keys and its own settings
+Written by an AI (Claude). Nothing changes for a game that fills in none of this, but for the last three points.
+- **`own_rate`** (game.h): pictures a second on the console, 30 unless the game sets it before `main`. The rate, the pictures that count as late, the sound watch and the line `fps` in a new `settings.ini` go by it. A 30 in that file held a game of 60 back from its second start on. Test `playersettings`.
+- **`before_settings`** (`GameFunctions`): called before the settings are read, the place for `input::own_keys` and `input::standard`.
+- **`input::own_keys(keys, photo, drives)`**: with `drives`, the game's keys for left and right on the left stick steer with the same ramp as the kit's own, and the rows "mouse in a car" and "steering time of keys" stay. Test `input_test`.
+- **`standard` may answer ""**: this game has no such thing, and `settings.ini` leaves the row out, also under `[controls]`. Test `playersettings`.
+- **A settings table of the game's own may leave out any row**: reading the settings looked at the rows for DLSS presets and supersampling without asking whether they are there, and ended the program at its start. Test `pc_settings_test`.
+- **When the game loses its controllers (another window, a menu over it), its first look says that everything is let go**, and only then "nothing new". A game that keeps its last data when there is nothing new went on with the gas held down. Test `padkeys`.
+- **The pictures of the buttons follow the device in use also in a game that only calls `cellPadGetData`** and never asks who is there. Test `padkeys`.
+- **The tests of the renderer end on an Intel card without destroying the device**, as the game does: the driver crashed there, and 30 parts of `surfaces` counted as failed after all their results were right. `refuse` still fails on an Intel Arc B390 (3 pictures before SDR comes back, then a crash), as it did before.
+
 ## 27 December 2026: exact answers to a game's questions about what is visible
 - **`TMX_EXACT_REPORTS`** (`report_noted`, gcm.cpp): questions whose answers go into the library's places or its window in main memory used to get the newest value that was there, a picture old. A game that takes the next 200 places in every picture got the answer for another thing: patches of water and rocks were left out, sometimes for seconds, while the rest looked right. With the variable these questions are noted like those that go straight into memory, and one wait answers all of them. Measured in such a game: 58 pictures a second before and after; one wait for each question, as the variable did until now, brought 20 to 25.
 - Off unless a game asks for it: `set = TMX_EXACT_REPORTS 1` in `[start]`. **How to see that a game needs it:** things in plain sight come and go; record two pictures (`TMX_CAPTURE`) and compare the places in their commands 0x1800: other places in the next picture = it needs it. Test `exactreports` (the choice; the answers themselves: `rsx`, "reports together").

@@ -71,5 +71,5 @@ int main(int, char**) {
         copy_to_main(LOCAL, z, RESULT); write_back(LOCAL, 0, ~0u); label();
         n = 0; for (u32 y = 0; y < H; y++) for (u32 x = 0; x < W; x++) { const u32 v = x >= 50 && x < 150 && y >= 40 && y < 100 ? 0x8F00005A : bits(x, y); n += at(MAIN, RESULT, x, y) != v || at(LOCAL, z, x, y) != v; } report("11b the CPU loads depth in floats and the chip clears a part", n, W * H); m(0x3B0, 0);
     }
-    printf("%d holes, %u validation messages\n", failed, validation_messages); if (validation_messages) failed++; chip_stop(); device_stop(); return failed;
+    printf("%d holes, %u validation messages\n", failed, validation_messages); if (validation_messages) failed++; chip_stop(); device_stop(device.properties.vendorID == 0x8086); return failed;
 }

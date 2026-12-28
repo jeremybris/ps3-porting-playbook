@@ -1,6 +1,8 @@
 // The system layer under load: many threads on the same objects, with checks that notice a lost wake-up, a lock held twice, a wrong error number.
 //   PROGRAM.exe [TEST ...]   without names: all
 #include "test.h"
+#include "rate.h"
+#include "game.h"
 std::atomic<int> bad; const char* running; static Test *first_, **last_ = &first_; Test::Test(const char* n, void (*fn)(Ppu&)) : name(n), f(fn) { *last_ = this; last_ = &next; }
 namespace tmx {
 void import_call(Ppu&, u8*, u32) {} void system_call(Ppu&, u8*) {} void bad_instruction(Ppu&, u32, u32) { abort(); } void trap(Ppu&, u8*, u32) { abort(); }
@@ -148,6 +150,7 @@ static void queue(Ppu& c) {
     // a gate (a jump to itself) holds the reader without keeping a processor busy; a notification; a mapping is taken back megabyte by megabyte
     { u32 at = rd(x + 8), o; L(cellGcmAddressToOffset, at, h); o = rd(h); emit({ 0x20000000 | o, 1 << 18 | 0x50, 330001 }); flush(); FILETIME f[4]; auto used = [&] { GetProcessTimes(GetCurrentProcess(), &f[0], &f[1], &f[2], &f[3]); return ((u64)f[3].dwHighDateTime << 32 | f[3].dwLowDateTime) + ((u64)f[2].dwHighDateTime << 32 | f[2].dwLowDateTime); }; u64 b = used(); Sleep(200); b = used() - b; CHECK(b < 1000000); CHECK(rd(control + 8) == 330000); st32(g + at, 0); for (int i = 0; i < 1000 && rd(control + 8) != 330001; i++) Sleep(1); CHECK(rd(control + 8) == 330001); }
     { u32 far_ = user_memory.take(0x300000, 0x100000); CHECK(!L(cellGcmGetNotifyDataAddress, 2)); CHECK(!L(cellGcmMapEaIoAddress, far_, 0x0F100000, 0x300000)); u32 n = (u32)L(cellGcmGetNotifyDataAddress, 2); CHECK(n == far_ + 0x80); st32(g + n + 8, 1); emit({ 1 << 18 | 0x180, 0x66604208 | 5, 1 << 18 | 0x104, 0, 1 << 18 | 0x50, 330002 }); flush(); for (int i = 0; i < 1000 && rd(control + 8) != 330002; i++) Sleep(1); CHECK(!rd(n + 8) && ld64(g + n)); CHECK(!L(cellGcmUnmapEaIoAddress, far_ + 0x100000)); CHECK(L(cellGcmUnmapEaIoAddress, far_ + 0x100000) == 0xFFFFFFFF802100FFull); CHECK(!L(cellGcmAddressToOffset, far_ + 0x200000, h)); CHECK(!L(cellGcmAddressToOffset, far_, h)); CHECK(L(cellGcmAddressToOffset, far_ + 0x100000, h)); }
+    rate_set(own_rate);       // the start of the program does this; without it the pacer holds a game of 60 at 30
     { emit({ 1 << 18 | 0x64, 0x10, 1 << 18 | 0x6C, 1 }); L(cellGcmSetFlipMode, 1); u64 t = micros(); for (int i = 0; i < 100; i++) CHECK(!L(_cellGcmSetFlipCommand, x, 0)); emit({ 1 << 18 | 0x64, 0x10, 1 << 18 | 0x68, 0, 1 << 18 | 0x50, 330003 }); flush(); for (int i = 0; i < 3000 && rd(control + 8) != 330003; i++) Sleep(1); CHECK(rd(control + 8) == 330003); CHECK(micros() - t < 200000); L(cellGcmSetFlipMode, 2); }   // mode 1 does not wait for the screen; the flip clears label 1
     L(cellGcmResetFlipStatus); CHECK(L(cellGcmGetFlipStatus) == 1); u64 t = micros(); for (int i = 0; i < 30; i++) CHECK(!L(_cellGcmSetFlipCommand, x, 0)); emit({ 1 << 18 | 0x50, 400001 }); flush(); for (int i = 0; i < 3000 && rd(control + 8) != 400001; i++) Sleep(1); t = micros() - t; CHECK(!L(cellGcmGetFlipStatus)); CHECK(t > 440000 && t < 560000); printf("  30 flips take %llu us (59.94 Hz: 500501)\n", t);
 }

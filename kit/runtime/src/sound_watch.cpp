@@ -34,7 +34,7 @@ void watch(bool missed, bool late) {
     if (++in_second < 188) return; in_second = 0;
     static u64 at, idle, shown; u64 now = micros(), i = engine_idle(), f = flips_shown; Second s; double t = at ? (now - at) / 1e6 : 0; bool good = t > .2 && t < 5; if (good) { s.pictures = (f - shown) / t; s.busy = std::clamp(100 - (i - idle) / 1e4 / t, 0., 100.); } at = now; idle = i; shown = f;
     bool here = false; for (u32 p = 0; p < 7 && !here; p++) here = game.in_match && game.in_match(p); if (here != playing) { say(playing ? "a match" : "the menus"); playing = here; brake = {}; if constexpr (GIVE_WAY) if (limit) rate_wish(0, 0); limit = 0; }
-    if (good) { u32 l = GIVE_WAY && playing && first && rate_now() != 30 ? brake.second(holes_now, s.pictures) : 0; if (l && !limit) log("sound: it comes late, the pictures give way: %u a second instead of %.0f", l, s.pictures); if constexpr (GIVE_WAY) { if (l) rate_wish(l, 1500); else if (limit) rate_wish(0, 0); } limit = l; s.braked = l != 0; part.add(s); } holes_now = 0;
+    if (good) { u32 l = GIVE_WAY && playing && first && rate_now() != own_rate ? brake.second(holes_now, s.pictures) : 0; if (l && !limit) log("sound: it comes late, the pictures give way: %u a second instead of %.0f", l, s.pictures); if constexpr (GIVE_WAY) { if (l) rate_wish(l, 1500); else if (limit) rate_wish(0, 0); } limit = l; s.braked = l != 0; part.add(s); } holes_now = 0;
     if (part.seconds >= KEEP) say(playing ? "a part of a match" : "the menus");
 }
 }
