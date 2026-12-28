@@ -39,7 +39,7 @@ _vs = [Path(os.environ.get(v) or d) / 'Microsoft Visual Studio/2022' / e for e i
 LLVM = first('clang-cl.exe', [os.environ.get('PORT_LLVM'), KIT / 'tools/llvm/bin', GAME / 'tools/llvm/bin'] + [v / 'VC/Tools/Llvm/x64/bin' for v in _vs], 'a compiler (clang-cl)')
 CLANG_CL = LLVM / 'clang-cl.exe'; LLD_LINK = LLVM / 'lld-link.exe'; LLVM_LIB = LLVM / 'llvm-lib.exe'
 VCVARS = first('vcvars64.bat', [v / 'VC/Auxiliary/Build' for v in _vs], 'Visual Studio 2022 (vcvars64.bat)') / 'vcvars64.bat'
-NINJA = first('ninja.exe', [KIT / 'tools/ninja'] + [v / 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja' for v in _vs], 'ninja') / 'ninja.exe'
+NINJA = first('ninja.exe', [KIT / 'tools/ninja'] + [v / 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja' for v in _vs] + [Path(p).parent for p in [shutil.which('ninja.exe')] if p], 'ninja') / 'ninja.exe'
 LLVM_RELEASE = Path(os.environ.get('PORT_LLVM_RELEASE', 'C:/Program Files/LLVM'))       # LLVM's own release for Windows, version 20: the compiler that is packed with a port
 SHADER_TOOLS = first('libshaderc_shared.dll', [os.environ.get('PORT_SHADER_TOOLS'), KIT / 'tools/shader', 'C:/msys64/ucrt64/bin'], 'the shader compiler (libshaderc)')
 if isinstance(SHADER_TOOLS, Path): os.environ['PORT_SHADER_TOOLS'] = SHADER_TOOLS.as_posix()
