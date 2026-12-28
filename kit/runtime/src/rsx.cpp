@@ -119,7 +119,7 @@ struct Chip {
     VkQueryPool queries; u32 next_slot, ready_chunk = ~0u; s32 active = -1; std::vector<u32> span; u64 span_number; std::unordered_map<u32, Report> reports; enum { ALWAYS, NEVER, ASK } condition; u32 condition_slot; VkBuffer condition_buffer; VkDeviceMemory condition_memory; struct Asked { u32 report, where; }; std::vector<Asked> asked;
     PFN_vkCmdBeginConditionalRenderingEXT begin_condition; PFN_vkCmdEndConditionalRenderingEXT end_condition;
     // transfers
-    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; std::vector<u32> pixels; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told
+    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; std::vector<std::pair<Space, u32>> pixels; std::vector<Region> fences; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told. pixels: see glance. fences: see fence_pixels
     VkImage none_image[2]; VkImageView none_view[4]; VkDeviceMemory none_memory[2]; VkSampler none_sampler, none_compare; bool none_ready;
 };
 static_assert(kTextures + kVertexTextures <= 32);
@@ -268,11 +268,17 @@ static bool targets(Chip& c, const State& s, bool depth, bool colour, u32 anew =
     render_scale(c.bound, c.scale[0], c.scale[1]); u32 rows = ((s(0x204) >> 16) + (s(0x204) & 0xFFFF)) * (s(0x208) >> 12 & 15 ? 2 : 1), t = s(0x220); static const u32 where[kTargets + 1][3] = { { 0x194, 0x210, 0x20C }, { 0x18C, 0x218, 0x21C }, { 0x1B4, 0x288, 0x280 }, { 0x1B8, 0x28C, 0x284 }, { 0x198, 0x214, 0x22C } };
     for (u32 i = 0; i <= kTargets; i++) { bool on = i == kTargets ? n.depth != nullptr : i == 0 ? t == 1 || t >> 4 : i == 1 ? t == 2 || t >> 4 : t >> 4 && t >> (i - 1) & 1 && (i < 3 || t >> 3 & 1); u32 at = s(where[i][1]); c.range[i] = { space_of(s(where[i][0])), at, on ? at + (s(where[i][2]) & 0xFFFF) * rows : at }; } return true;
 }
+static bool named(const u32 (&list)[4], bool off, u32 offset) { return offset && !off && !pixels_waited && std::find(std::begin(list), std::end(list), offset) != std::end(list); }
+static bool pixel_may_be_late(u32 offset) { static const bool off = [] { const char* e = getenv("TMX_LATE_PIXELS"); return e && !atoi(e); }(); return named(late_pixels, off, offset); }
+static bool pixel_is_fence(u32 offset) { static const bool off = [] { const char* e = getenv("TMX_FENCE_PIXELS"); return e && !atoi(e); }(); return named(fence_pixels, off, offset); }
 static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bits 0..3 colour targets, 4 depth and stencil, 5 and of these only the stencil. area: the scissor
-    if (!what) return; drawn(c.bound, what, area);
+    if (!what) return; drawn(c.bound, what, area); const auto& first = c.range[0]; auto keep = [&](Space space, u32 at) { const std::pair<Space, u32> x{ space, at }; if (std::find(c.pixels.begin(), c.pixels.end(), x) == c.pixels.end()) c.pixels.push_back(x); };
+    const bool alone = what & 1 && first.space == MAIN && first.end > first.begin && (*c.s)(0x200) == 1 << 16 && (*c.s)(0x204) == 1 << 16 && !((*c.s)(0x208) >> 12 & 15);      // really one pixel of main memory, at the very beginning and with one sample
+    const bool fence = alone && pixel_is_fence(first.begin), late = alone && !fence && pixel_may_be_late(first.begin); if (late) keep(MAIN, first.begin);
+    if (fence && std::none_of(c.fences.begin(), c.fences.end(), [&](auto& f) { return f.offset == first.begin; })) c.fences.push_back({ first.begin, (u32)(first.end - first.begin) });
     if (what & 1 && (*c.s)(0x200) >> 16 == 1 && (*c.s)(0x204) >> 16 == 1) {      // a target of one pixel: see glance. With target B alone the first output goes there
-        const auto& r = c.range[(*c.s)(0x220) == 2 ? 1 : 0]; if (r.space == LOCAL && std::find(c.pixels.begin(), c.pixels.end(), r.begin) == c.pixels.end()) c.pixels.push_back(r.begin); }
-    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin) to_cpu(c, r.begin, r.end - r.begin);
+        const auto& r = c.range[(*c.s)(0x220) == 2 ? 1 : 0]; if (r.space == LOCAL) keep(LOCAL, r.begin); }
+    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin && !((late || fence) && &r == &first)) to_cpu(c, r.begin, r.end - r.begin);
     for (u32 m = c.unit_bound & ~c.unit_apart; m; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); const Unit& u = c.unit[i]; bool apart = true; if (u.on) for (auto& r : c.range) if (u.info.space == r.space && u.info.offset < r.end && r.begin < u.info.offset + u.info.bytes) { apart = false; c.unit_bound &= ~(1u << i); } if (apart) c.unit_apart |= 1u << i; }      // it reads what it draws on: the next draw must see what this one did
 }
 static void changed_outside(Chip& c) { c.dirty |= TARGETS; c.unit_bound = 0; }          // memory or images may have changed: ask surfaces.cpp again about everything
@@ -644,11 +650,17 @@ void chip_method(State& s, u32 method, u32 value) {
     case 0xC40C: scaled_copy(c, s); break;
     }
 }
+static bool fence_goes(Chip& c, u32 offset);
 void chip_tell(u32 method) { kind_of[method >> 2] |= TOLD; }
 void chip_waited(State&) { if (!chip) return; memory_may_have_changed(); changed_outside(*chip); }
 void chip_before_label(State& s, bool counts) {
-    if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](u32 at) { return glance(at); }); c.recorded = true; changed_outside(c); } if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();
+    if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](auto& x) { return glance(x.first, x.second); }); c.recorded = true; changed_outside(c); }
+    if (!counts && !c.fences.empty()) { end_query(c); render_end(); for (auto& f : c.fences) if (!fence_goes(c, f.offset)) to_cpu(c, f.offset, f.bytes); c.fences.clear(); changed_outside(c); }
+    if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();
     for (auto r : c.to_cpu) { write_back(MAIN, r.offset, r.bytes); chip_stats.written_back += r.bytes; changed_by_cpu(MAIN, r.offset, r.bytes); } reads_done(); c.to_cpu.clear(); chip_stats.syncs++; changed_outside(c);   // from here on that memory belongs to the CPU
+}
+void chip_idle(State& s) {
+    if (!chip) return; if (card_trouble.exchange(false)) wait_done(recording_number() - 1); if (!chip->fences.empty()) chip_before_label(s);      // wait_done: comes back if all is well, and otherwise says what happened, as for every wait
 }
 static u64 pixels_of(const Report& r) { float a = r.pixels; return r.value && a > 0 ? std::max<u64>(1, (u64)(r.value / a)) : 0; }
 void chip_report(State& s, u32 kind, u64& samples) {                  // the newest value that is there. Only the first report to a place waits, later ones are one frame behind instead of stopping everything
@@ -663,17 +675,21 @@ struct Answer { u32 where; bool counts; float pixels; std::vector<u32> slots; bo
 static std::mutex answers_lock; static std::condition_variable answers_news; static std::deque<Answers> answers; static std::atomic<bool> answers_over, answers_inside; static std::thread* answerer;
 static void answer_all(VkQueryPool pool) {
     SetThreadDescription(GetCurrentThread(), L"answers"); std::unique_lock l(answers_lock); for (;;) {
-        answers_news.wait(l, [] { return !answers.empty() || answers_over; }); if (answers_over) return; Answers a = std::move(answers.front()); l.unlock(); answers_inside = true; bool there = false; while (!answers_over && !(there = done_within(a.number, 100)) && !card_lost) {}
+        answers_news.wait(l, [] { return !answers.empty() || answers_over; }); if (answers_over) return; Answers a = std::move(answers.front()); l.unlock(); answers_inside = true; bool there = false; for (int i = 1; !answers_over && !(there = done_within(a.number, 100)) && !card_lost; i++) if (card_trouble || i % 100 == 0) card_trouble = true, Sleep(10);
         if (there) for (auto& q : a.all) { u64 sum = q.value, x; if (q.counts && !q.known) for (u32 k : q.slots) { x = 0; if (!vkGetQueryPoolResults(device.device, pool, k, 1, 8, &x, 8, VK_QUERY_RESULT_64_BIT)) sum += x; } a.tell(q.where, q.counts && sum && q.pixels > 0 ? std::max<u64>(1, (u64)(sum / q.pixels)) : 0); }
-        answers_inside = false; l.lock(); answers.pop_front(); if (!there) return; }
+        answers_inside = false; l.lock(); if (!there) { answers.front() = std::move(a); return; } answers.pop_front(); }      // not there: answers_end may still tell it
 }
 static void answers_stop() { { std::lock_guard l(answers_lock); answers_over = true; } answers_news.notify_all(); for (int i = 0; i < 500 && answers_inside; i++) Sleep(1); }
-static void answers_end() { if (!answerer) return; answers_stop(); answerer->join(); delete answerer; answerer = nullptr; answers.clear(); answers_over = false; answers_halt = nullptr; }
+static void answers_later(Chip& c, Answers a) { if (!answerer) { answerer = new std::thread(answer_all, c.queries); answers_halt = answers_stop; } { std::lock_guard l(answers_lock); answers.push_back(std::move(a)); } answers_news.notify_one(); }
+static bool fence_goes(Chip& c, u32 offset) {                          // the copy of the pixel is sent now, and the thread that waits for the card writes it
+    if (answers_over) return false; const int k = fence_copy(offset); if (k < 0) return false; const u64 number = recording_number(); send(c); answers_later(c, { number, fence_tell, { { (u32)k, false, 0, {}, true, 0 } } }); return true;
+}
+static void answers_end() { if (!answerer) return; answers_stop(); answerer->join(); delete answerer; answerer = nullptr; for (auto& a : answers) if (a.tell == fence_tell && !card_lost && done_within(a.number, 1000)) for (auto& q : a.all) a.tell(q.where, 0); answers.clear(); answers_over = false; answers_halt = nullptr; }
 void chip_answers(State&, void (*tell)(u32 where, u64 samples)) {
     if (!chip || chip->asked.empty()) return; Chip& c = *chip;
     static const bool apart = [] { const char* e = getenv("TMX_ANSWERS"); return e && atoi(e) == 1; }(); if (apart && !answers_over) {
         Answers a{ 0, tell, {} }; for (auto& q : c.asked) { auto i = c.reports.find(q.report & 0xFFFFFF); Answer x{ q.where, false, 0, {}, true, 0 }; if (q.report >> 24 == 1 && i != c.reports.end()) { Report& r = i->second; x = { q.where, true, r.pixels, r.slots, r.known, r.known ? r.value : 0 }; if (!r.known) a.number = std::max(a.number, r.number); } a.all.push_back(std::move(x)); }
-        c.asked.clear(); if (a.number >= recording_number()) send(c); if (!answerer) { answerer = new std::thread(answer_all, c.queries); answers_halt = answers_stop; } { std::lock_guard l(answers_lock); answers.push_back(std::move(a)); } answers_news.notify_one(); return;
+        c.asked.clear(); if (a.number >= recording_number()) send(c); answers_later(c, std::move(a)); return;
     }
      auto list = std::move(c.asked); c.asked.clear(); u64 last = 0; for (auto& q : list) { auto i = c.reports.find(q.report & 0xFFFFFF); if (i != c.reports.end() && !i->second.known) last = std::max(last, i->second.number); }
     if (last > last_done()) { chip_stats.waits++; if (last >= recording_number()) send(c); wait_done(last); }
