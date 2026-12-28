@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: a hidden run leaves the player's controllers alone
+- **With `TMX_HIDDEN_WINDOW` real controllers do not count.** A test of a new game ran hidden while somebody switched on a controller at the same PC: the buttons reached the game in the test, a menu opened and the player walked, and a game that shakes could have shaken it. Now SDL's drivers for them are off (Windows; the DualShock 3 has two of its own), and what still arrives is not taken, not even by the page that teaches a new controller. `TMX_PRESS` and `TMX_PLUG` work as before. **`TMX_REAL_CONTROLLERS=1`** lets them in, for a test of a real one. A run in a window that can be seen: as before. Test: `tests/input` ("hidden").
+
 ## 27 December 2026: the jump behind a flip, for games that count finished pictures themselves
 - **The jump right behind a flip is read before the flip waits for the screen** (`jump_behind`, gcm.cpp). On the console the chip is past both at once; here the flip can stand for a whole picture. A game with a label of its own before the flip takes that label as the end of the picture and writes the next one over the same place, so what the reader found there afterwards was the middle of a new command. It froze after 96 pictures (every buffer waited for a label that no longer came) or stopped with "graphics command FFFFFFFF is not one". Test `labelflip`. Rule: whatever the reader still needs behind a command that waits has to be read before the wait.
 - Only a jump that stands right behind the flip is covered. A game that puts other commands between them and does not wait for the flip would still be read too late.
