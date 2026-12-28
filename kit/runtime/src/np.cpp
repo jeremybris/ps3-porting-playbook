@@ -45,6 +45,9 @@ MANAGER(sceNpManagerGetMyLanguages, !A(0), return NP_OFFLINE)
 LIB(sceNpFriendlist) { NpLock l; return !np_on ? FRIENDLIST_NOT_INITIALIZED : !A(0) ? FRIENDLIST_INVALID_ARGUMENT : NP_OFFLINE; }      // (callback, the game's own, memory container): the console's window with the friends does not open, and its callback is not called
 MANAGER(sceNpManagerGetNetworkTime, !A(0), return NP_OFFLINE)
 MANAGER(sceNpManagerGetAccountRegion, !A(0) || !A(1), return NP_OFFLINE)
+MANAGER(sceNpManagerGetContentRatingFlag, !A(0) || !A(1), return NP_OFFLINE)      // (is there a limit*, age*); this and the next two as in RPCS3, from memory
+MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetAccountAge, !A(0), return NP_OFFLINE)
 MANAGER(sceNpManagerRequestTicket2, !A(0) || !A(2), return NP_OFFLINE)
 MANAGER(sceNpManagerRequestTicket, !A(0) || !A(1), return NP_OFFLINE)       // (player, service, cookie, its size, entitlement, how many): without the version that the 2 has in front
 MANAGER(sceNpManagerGetTicket, !A(1), return NP_INVALID_STATE)        // no ticket has come

@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 27 December 2026: a flip in two halves, and other calls of later games
+- **`cellGcmSetPrepareFlip` and `cellGcmSetFlipImmediate`** (gcm.cpp): the first half stands in the queue and answers with a number, the game makes the second half itself when it likes. Here the picture goes to the window with the first half, up to a beat early, and the second one tells the game that it is shown. A second half without a first one stops the program with a message. That the command behind it is 0xE940 is from memory, not read. Tests `halfflips` (without a card) and `rsx` (that the reader of the commands hands it over). No game has been seen with it on this kit yet.
+- **`cellSaveDataUserAutoLoad`, `cellSaveDataUserAutoSave`**: like the forms without a user (there is only one here), but the game's own value is the ninth and stands on the stack. Test `saveofuser`.
+- `sceNpManagerGetContentRatingFlag`, `...GetChatRestrictionFlag`, `...GetAccountAge`: nobody is signed in. Test `accountflags`.
+
 ## 27 December 2026: runs without a card make the chip's copies
 - **`TMX_NULL_GPU` makes what the chip copies in memory** (`copy_without_card`, rsx.cpp): the copy of bytes (NV0039), and the copy of an image (NV3089) that is neither scaled, swizzled nor converted. Nothing was copied before. A game that keeps its sounds in graphics memory and has the chip bring them back then read old bytes, asked for 331 MB for an echo and ended itself, 149 seconds after the start, always at the same place: it looked like a fault of the port and was one of the test run. Test `nullcopy`. Rule: before a fault that shows only without a card is hunted in the game, look at what such a run leaves out.
 - Still left out: scaled and converted copies, pixels sent through the queue (NV308A), everything drawn, and so what a game reads back of it.

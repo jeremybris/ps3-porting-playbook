@@ -214,4 +214,5 @@
  ('rsx.cpp', '{ return glance(at); }', '{ glance(at); return false; }', 'rsx'),
  ('rsx.cpp', '{ return glance(at); }', '{ glance(at); return true; }', 'rsx'),
  ('rsx.cpp', 'if (!counts && !c.pixels.empty())', 'if (!c.pixels.empty())', 'rsx'),
+ ('rsx.cpp', '0xE924u, 0xE940u, 0xEB00u })', '0xE924u, 0xEB00u })', 'rsx'),
 ]

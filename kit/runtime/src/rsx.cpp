@@ -77,7 +77,7 @@ static void make_table() {
     static const u32 wide[][2] = { { 0xA80, 0xAFC }, { 0xB80, 0xBFC }, { 0x1500, 0x15FC }, { 0x1880, 0x19FC }, { 0x1E40, 0x1E7C }, { 0x1F00, 0x1F7C } }; for (auto& w : wide) for (u32 m = w[0]; m <= w[1]; m += 4) kind_of[m >> 2] |= WIDE;      // state.cpp
     static const u32 state[][2] = { { 0x200, 0x208 }, { 0x2B8, 0x2FC }, { 0x310, 0x398 }, { 0x3B0, 0x3B8 }, { 0x8C0, 0x8C4 }, { 0xA00, 0xA7C }, { 0x1828, 0x183C }, { 0x1D78, 0x1D7C } }; for (auto& w : state) for (u32 m = w[0]; m <= w[1]; m += 4) kind_of[m >> 2] |= STATE;      // everything pipe_key() and dynamic_state() read, more does no harm
     for (u32 m = 0xB80; m < 0xC00; m += 4) kind_of[m >> 2] |= AGAIN; kind_of[0x8E4 >> 2] |= AGAIN;
-    for (u32 m : { 0x50u, 0x68u, 0x6Cu, 0x104u, 0x1800u, 0x1D70u, 0x1D74u, 0xE920u, 0xE924u, 0xEB00u }) kind_of[m >> 2] |= TOLD;        // method() in gcm.cpp
+    for (u32 m : { 0x50u, 0x68u, 0x6Cu, 0x104u, 0x1800u, 0x1D70u, 0x1D74u, 0xE920u, 0xE924u, 0xE940u, 0xEB00u }) kind_of[m >> 2] |= TOLD;        // method() in gcm.cpp
 }
 
 // ---- register values in Vulkan's words

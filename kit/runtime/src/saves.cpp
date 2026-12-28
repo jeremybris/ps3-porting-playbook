@@ -203,10 +203,13 @@ LIB(cellSaveDataAutoLoad2) { return start(c, { "load", false, true, DIR(1), 0, A
 LIB(cellSaveDataAutoSave2) { return start(c, { "save", true, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), A(7) }); }
 LIB(cellSaveDataAutoLoad) { return start(c, { "load", false, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), 0 }); }      // the older forms end with the container: nothing of the game's own is handed through
 LIB(cellSaveDataAutoSave) { return start(c, { "save", true, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), 0 }); }
+static u32 on_stack(const Ppu& c, u32 k) { return (u32)ld64(g + (u32)c.r[1] + 0x70 + 8 * k); }      // the values behind the eighth
+// The order of these two as in RPCS3 (from memory): the user stands behind the version, so the game's own value is the ninth
+LIB(cellSaveDataUserAutoLoad) { return start(c, { "load", false, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }      // (version, user, folder*, errors, buffer*, stat, file, container; the game's own)
+LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataFixedLoad2) { return start(c, { "load", false, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }   // (version, list*, buffer*, fixed, stat, file, container, the game's own): errors are always shown
 LIB(cellSaveDataFixedSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }
 // The quiet forms with a list: the game picks the folder itself, and nobody is asked. (version, errors, list*, buffer*, fixed, stat, file, container; on the stack: the game's own), and with a user as the second value
-static u32 on_stack(const Ppu& c, u32 k) { return (u32)ld64(g + (u32)c.r[1] + 0x70 + 8 * k); }      // the values behind the eighth
 LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataListAutoSave) { return start(c, { "save", true, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataUserListAutoLoad) { return start(c, { "load", false, true, "", A(3), A(2), A(4), A(5), A(6), A(7), on_stack(c, 1) }); }      // (version, user, errors, list*, buffer*, fixed, stat, file; container, the game's own)

@@ -1,0 +1,7 @@
+[('gcm', 'if (prepared) return;', '', 'halfflips'), ('gcm', 'flip(x, at == 0xE940);', 'flip(x, false);', 'halfflips'), ('gcm', 'prepared_screens |= 1u << id; return id; }', 'prepared_screens |= 1u << id; return OK; }', 'halfflips'), ('gcm', 'memset(g + labels + 0x10, 0, 16); flip_status = 0;', 'flip_status = 0;', 'halfflips'),
+ ('gcm', 'last_flip = micros(); if (const u32 told = flip_handler) interrupt(told, 1); return OK;', 'last_flip = micros(); return OK;', 'halfflips'),
+ ('saves', 'LIB(cellSaveDataUserAutoLoad) { return start(c, { "load", false, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }', 'LIB(cellSaveDataUserAutoLoad) { return start(c, { "load", false, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), A(7) }); }', 'saveofuser'),
+ ('saves', 'LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(2), 0, A(3), A(4), 0, A(5), A(6), on_stack(c, 0) }); }', 'LIB(cellSaveDataUserAutoSave) { return start(c, { "save", true, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), A(7) }); }', 'saveofuser'),
+ ('np', 'MANAGER(sceNpManagerGetAccountAge, !A(0), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetAccountAge, !A(0), return OK)', 'accountflags'), ('np', 'MANAGER(sceNpManagerGetContentRatingFlag, !A(0) || !A(1), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetContentRatingFlag, !A(0), return NP_OFFLINE)', 'accountflags'),
+ ('np', 'MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return NP_OFFLINE)', 'MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return OK)', 'accountflags'),
+]
