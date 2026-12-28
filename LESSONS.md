@@ -109,6 +109,8 @@ Most of our hardest faults come from one difference: on the console some steps a
 
 **4.14 The whole game was silent, and nothing reported an error.** Its sound engine is a chain of SPU jobs. Sony's job manager copied each next job over the one before with plain loads and stores, and we only noticed programs that arrive by a transfer, so the old job's translation ran again and again on the new job's data. **Rule:** a program is what stands in local store when it begins, not what was loaded there last. Compare it at the beginning.
 
+**4.17 A line that counts as there at once came in pieces.** A game leaves room in its graphics commands, puts a jump to itself (a gate) at the beginning of the room and of every 128 bytes in it, and lets an SPU write over them. It relies on such a line being there in one step. We copied it from front to back, so the gate could be open before the rest had come, and the reader took the commands of an earlier picture for new ones. A test that widens the gap shows it a few times in 100,000 lines. The game stopped in 3 of its runs, 1.5 to 2.5 minutes after the start, each time with another message, and ran through in others. Our first cure, for a fault that we had only read in the code, was for something else.
+**Rule:** what the console does in one step needs an order here: whatever lets somebody in goes last. Write the reader's last jumps and the writer's last places into the log of such a stop before you guess. Here it showed that the wrong command was already a right one a moment after it had been read, so somebody was still writing.
 
 ## 5. Pictures
 
