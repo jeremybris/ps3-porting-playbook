@@ -186,6 +186,8 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 
 **6.12 The rate stopped at 90.** Set before the start, 120 came. Raised step by step in the running game, it stayed at 90: the game has two frame timers, and we knew one of them only by the value it starts with. After the first change it was a stranger. **Rule:** count the game's timers, know each again at every value you may have given it, and test the change in the running game, more than once.
 
+**6.13 A step of time that was 0, but only on a PC that had been on for a day.** The player's position became no number, the view stood still for good and no key helped. The game keeps its time as a float of seconds from the console's time base and divides the player's movement by the step, without asking whether it is 0. Our time base began with the PC: after a day a float goes on in steps of 1/128 s, and two pictures closer together than that had the same time. With an uptime of 300,000 s pretended it came after 136 s; with the clock beginning with the program (`time_from_start`, `game.h`) the same presses ran for 900 s without a step of 0 (one run each; that the first two cases, after a day, had this cause is an inference). **Rule:** a fault that nobody can repeat may hang on how long the PC has been on. Give a game that keeps its time as a float a young clock, whatever its rate, and test it with an old one.
+
 ## 7. Release
 
 **7.1 It worked only on the builder's PC.** **Rule:** test from the packed file, in a new folder with foreign letters, with an empty PATH. Start the packed program after every join.

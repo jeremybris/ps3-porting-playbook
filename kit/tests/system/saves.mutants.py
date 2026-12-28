@@ -71,4 +71,5 @@
     ('trophies', '== FileState::NOT_THERE ? s->size : 0', '!= FileState::READ ? s->size : 0', 'trophies'),
     ('services', 'net_callbacks(c); run_system_calls(c);', 'net_callbacks(c);', 'messages'),
     ('services', 'net_callbacks(c); run_system_calls(c);', 'run_system_calls(c);', 'netstate'),
+    ('dialogs', 'browser_event(9); return OK;', 'return OK;', 'gamma'),
 ]

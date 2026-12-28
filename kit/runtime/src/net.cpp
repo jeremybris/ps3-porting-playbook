@@ -53,6 +53,8 @@ static void close_socket(const Sock& s) {
 LIB(sys_net_initialize_network_ex) { log("network library starts with %X bytes, no cable", (u32)ld32(m + A(0) + 4)); return OK; }   // { memory*, size, flags }
 LIB(sys_net_finalize_network) { Net hold; for (auto& [_, s] : sockets) close_socket(s); sockets.clear(); return OK; }
 LIB(sys_net_free_thread_context) { return OK; }                         // (thread, flags): what the network library keeps for one thread; here that is nothing
+LIB(sys_net_show_nameserver) { log("GAME: no name server"); return OK; }
+LIB(sys_net_show_route) { log("GAME: no route"); return OK; }
 LIB(sys_net_show_ifconfig) { log("GAME: lo0 127.0.0.1; eth0 no carrier"); return OK; }
 LIB(socket) {
     u32 kind = A(1), protocol = A(2); if (A(0) != 2) return fail(c, N_AFNOSUPPORT); if (kind != STREAM && kind != DGRAM && kind != RAW && kind != DGRAM_P2P && kind != STREAM_P2P) return fail(c, N_PROTONOSUPPORT);
@@ -253,6 +255,12 @@ LIB(cellHttpSendRequest) { static bool told; if (!told) log("a request to a web 
 LIB(cellHttpRecvResponse) { if (A(3)) st32(m + A(3), 0); return web_trans(A(0), HTTP_NOT_SENT); }
 LIB(cellHttpResponseGetStatusCode) { return web_trans(A(0), HTTP_NOT_SENT); }
 LIB(cellHttpResponseGetContentLength) { return web_trans(A(0), HTTP_NOT_SENT); }
+LIB(cellHttpResponseGetStatusLine) { return web_trans(A(0), HTTP_NOT_SENT); }
+LIB(cellHttpResponseGetAllHeaders) { return web_trans(A(0), HTTP_NOT_SENT); }
+LIB(cellHttpRequestAddHeader) { return web_trans(A(0), A(1) ? OK : HTTP_NO_STRING); }      // (transaction, { name*, value* }*)
+LIB(cellHttpClientSetRedirectCallback) { return web_client(A(0)); }                        // the functions of a client are never called: nothing is ever sent
+LIB(cellHttpClientSetAuthenticationCallback) { return web_client(A(0)); }
+LIB(cellHttpClientSetTransactionStateCallback) { return web_client(A(0)); }
 LIB(cellHttpUtilParseUri) {  // ({ scheme*, host*, user*, password*, path*, port, 0 }*, text*, pool*, its size, size needed*): the parts are texts in the pool; the port is 0 if the text names none
     if (!A(1)) return HTTP_NO_STRING; const std::string s = string_at(A(1), 4096); size_t k = s.find("://"); if (k == std::string::npos || !k) return HTTP_BAD_URI; const std::string scheme = s.substr(0, k); k += 3; const size_t slash = std::min(s.find('/', k), s.size()); std::string host = s.substr(k, slash - k), user, pass, path = s.substr(slash); u32 port = 0;
     if (size_t at = host.rfind('@'); at != std::string::npos) { user = host.substr(0, at); host = host.substr(at + 1); if (size_t c2 = user.find(':'); c2 != std::string::npos) { pass = user.substr(c2 + 1); user = user.substr(0, c2); } } if (size_t c2 = host.rfind(':'); c2 != std::string::npos) { port = (u32)atoi(host.c_str() + c2 + 1); host = host.substr(0, c2); } if (host.empty()) return HTTP_BAD_URI;

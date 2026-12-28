@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
+Written by an AI (Claude). Found while a game of 2008 with photographs was ported. Nothing changes for a game that uses none of it.
+- **The console's photo album** (`cellPhotoExportInitialize`, `...FromFile`, `...Finalize`, `photo_export.cpp`): a picture that the game gives to it becomes a file in the folder `photos` beside the player's saved games, called as the game calls it, never over an older one. Test `photos`.
+- Eight calls that prepare a request to a web server (`cellHttpClientSet...Callback`, `cellHttpRequestAddHeader`, `cellHttpResponseGetStatusLine`, `...GetAllHeaders`; test `webcalls`) and tell about the network (`sys_net_show_nameserver`, `sys_net_show_route`; no test).
+- **The later web browser calls** (`cellWebBrowserConfig2`, `...Create2` and their settings, `dialogs.cpp`): a page counts as opened and closed again at once, with a notice to the player; a game that waits for the browser's messages goes on. System call 343, the size of a memory container (test `oldcontainers`).
+- **A double click runs the game under its own name** (`launcher/starter/start.cpp`): `build/runtime/PROGRAM.exe` is a second name of `tmx.exe` (a hard link, made anew at each start). Intel's graphics driver keeps one store of shaders for each program name; that of `tmx.exe`, which all ports on a PC shared, was full (512 MB) and cost 57 s at each start. Test `starter_test.py`.
+- The test `gameerrors` asked for the folder of one certain game and failed in the folder of every other.
+- **A target with several samples whose clip is as wide as its samples** (2560 for 1280 pixels) ends at the pitch all the same (`bind_targets`, `surfaces.cpp`). It was left out as "pitch too small" before, and the whole scene of the game was white. Test `surfaces`.
+- **`cellGameDataGetSizeKB`** (test `gamedatacheck`) and **`cellMsgDialogProgressBarSetMsg`, `...Inc`, `...Reset`** (test `playerdialogs`).
+
 ## 28 December 2026: room for what the game installs itself, and a trophy card in the game's own look
 Written by an AI (Claude). Found while the setup of James Bond 007: Blood Stone (BLUS30289) was made.
 - **`installs` below `[disc]` in game.txt**: megabytes that the game copies to the console's hard disk by itself at its first start (3.7 GB there). The setup did not count them: a drive with room for the setup only was accepted, and the game ran out of room later. `space_for` (`launcher/src/app.cpp`) adds what is not there yet, and recomplauncher.json says it. A game without the line: nothing changes.

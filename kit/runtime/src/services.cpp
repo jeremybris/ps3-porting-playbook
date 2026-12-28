@@ -77,11 +77,12 @@ LIB(cellGameContentPermit) {
 // From memory and not checked: the names of the answers (0 go on, 1 go on without doing anything and answer 1, below 0 an error); the three times at +848; the number at +A94 is the attribute; the size of the folder behind the parameters;
 // the error numbers; that a new folder without parameters to set is an error
 static const u64 GAMEDATA_CBRESULT = 0xFFFFFFFF8002B601ull, GAMEDATA_ACCESS = 0xFFFFFFFF8002B602ull, GAMEDATA_PARAM = 0xFFFFFFFF8002B604ull;
+static std::string data_folder;                                       // the one that was asked for last: cellGameDataGetSizeKB names none
 static u64 game_data_check(Ppu& c, u8* m, const char* who) {          // (version, folder, whether errors are shown, function, memory container)
     std::string name = string_at(A(1), 64); u32 f = A(3), box = library_memory.take(0x10 + 0x10 + 0x1500, 16); if (!box) return ENOMEM_; struct Give { u32 at; ~Give() { library_memory.give(at); } } give{ box };
     if (A(0) || A(2) > 1) log("%s: version %X, show errors %u: only 0 and 0 or 1 are known", who, A(0), A(2));
     if (name.empty() || name.size() > 32 || name.find_first_of("/\\.: ") != std::string::npos || !f) { log("%s: the folder \"%s\" or the function %X cannot be used", who, name.c_str(), f); return GAMEDATA_PARAM; }
-    const std::string dir = "/dev_hdd0/game/" + name; std::wstring w; WIN32_FILE_ATTRIBUTE_DATA a{}; bool have = !host_path(dir + "/PARAM.SFO", false, w) && GetFileAttributesExW(w.c_str(), GetFileExInfoStandard, &a); u32 result = box, get = box + 0x20, set = box + 0x10, par = get + 0x860;
+    const std::string dir = "/dev_hdd0/game/" + name; data_folder = dir; std::wstring w; WIN32_FILE_ATTRIBUTE_DATA a{}; bool have = !host_path(dir + "/PARAM.SFO", false, w) && GetFileAttributesExW(w.c_str(), GetFileExInfoStandard, &a); u32 result = box, get = box + 0x20, set = box + 0x10, par = get + 0x860;
     std::map<std::string, std::string> t; std::map<std::string, u32> n; if (have) load_sfo(w, t, n);
     ULARGE_INTEGER free{}; GetDiskFreeSpaceExA(".", &free, nullptr, nullptr); st32(m + get, (u32)std::min<u64>(free.QuadPart >> 10, 100u << 20)); st32(m + get + 4, !have); put_text(m, get + 8, dir, 1055); put_text(m, get + 0x427, dir + "/USRDIR", 1055);
     if (have) { auto time = [](FILETIME x) { return (((u64)x.dwHighDateTime << 32 | x.dwLowDateTime) - 116444736000000000ull) / 10000000; }; st64(m + get + 0x848, time(a.ftLastAccessTime)); st64(m + get + 0x850, time(a.ftLastWriteTime)); st64(m + get + 0x858, time(a.ftLastWriteTime)); }
@@ -98,6 +99,10 @@ static u64 game_data_check(Ppu& c, u8* m, const char* who) {          // (versio
     write_sfo(dir); created.clear(); created_numbers.clear(); log("%s: %s is %s", who, dir.c_str(), have ? "kept" : "made"); return host_path(dir + "/PARAM.SFO", false, w) || GetFileAttributesW(w.c_str()) == INVALID_FILE_ATTRIBUTES ? GAMEDATA_ACCESS : OK;
 }
 LIB(cellGameDataCheckCreate) { return game_data_check(c, m, "cellGameDataCheckCreate"); }
+LIB(cellGameDataGetSizeKB) {  // (KB*): what lies in the game's folder; the game calls it from its function above, where the size itself is not counted
+    if (!A(0)) return GAMEDATA_PARAM; if (data_folder.empty()) { log("cellGameDataGetSizeKB before any folder was asked for"); return GAMEDATA_ACCESS; } std::wstring w; u64 kb = 0; if (u64 r = host_path(data_folder, false, w)) return r;
+    std::error_code e; for (std::filesystem::recursive_directory_iterator i(w, e), end; !e && i != end; i.increment(e)) { std::error_code f; if (i->is_regular_file(f)) kb += (i->file_size(f) + 1023) >> 10; } st32(m + A(0), (u32)std::min<u64>(kb, 0x7FFFFFFF)); return OK;
+}
 LIB(cellGameDataExitBroken) { stop("the game says that its data on the hard disk are broken (cellGameDataExitBroken)"); }      // the console shows a message and ends the game
 LIB(cellGameDataCheckCreate2) { return game_data_check(c, m, "cellGameDataCheckCreate2"); }      // the same but for how it takes its memory (from memory)
 static const u64 GAME_NO_SUCH_ID = 0xFFFFFFFF8002CB25ull;

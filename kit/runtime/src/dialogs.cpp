@@ -45,6 +45,11 @@ Answer dialog_wait(u32 id) {
     for (;;) { { Lock l(dialogs_lock); auto i = dialogs.find(id); if (i == dialogs.end()) return Answer::CANCEL; if (Answer a = answered(id, i->second); a != Answer::NONE) { dialogs.erase(i); dialog_changes++; return a; } } sleep_micros(10000); }
 }
 void dialog_progress(u32 id, u32 bar, u32 percent) { Lock l(dialogs_lock); auto i = dialogs.find(id); if (i == dialogs.end() || bar >= i->second.d.bars.size()) return; percent = std::min(percent, 100u); log("DIALOG %u: %s %u%%", id, i->second.d.bars[bar].c_str(), percent); i->second.d.percent[bar] = percent; dialog_changes++; }
+// The two halves of a bar that a program moves itself: false = there is no such bar
+static bool dialog_bar(u32 id, u32 bar, const std::string* text, u32 more) {
+    Lock l(dialogs_lock); auto i = dialogs.find(id); if (i == dialogs.end() || bar >= i->second.d.bars.size()) return false; Dialog& d = i->second.d; if (text) d.bars[bar] = *text; const u32 before = d.percent[bar]; d.percent[bar] = std::min(before + std::min(more, 100u), 100u);
+    if (text || d.percent[bar] / 10 != before / 10) log("DIALOG %u: %s %u%%", id, d.bars[bar].c_str(), d.percent[bar]); dialog_changes++; return true;
+}
 void dialog_close(u32 id) { Lock l(dialogs_lock); if (dialogs.erase(id)) { log("DIALOG %u: closed", id); dialog_changes++; } }
 static void dialog_close_in(u32 id, u64 us) { Lock l(dialogs_lock); if (auto i = dialogs.find(id); i != dialogs.end()) i->second.ends = micros() + us; }
 void at_check_callback(std::function<void(Ppu&)> f) { Lock l(dialogs_lock); calls.push_back(std::move(f)); }
@@ -75,6 +80,13 @@ LIB(cellMsgDialogOpenErrorCode) {  // (number of the error, callback, the game's
     c.r[3] = 0x20; c.r[4] = at; c.r[5] = f; c.r[6] = user; c.r[7] = 0; const u64 r = lib_cellMsgDialogOpen2(c, m); library_memory.give(at); return r;
 }
 LIB(cellMsgDialogAbort) { Lock l(message_lock); if (message && dialog_is_open(message)) { dialog_close(message); system_event(EVENT_DRAWING_END, 0); } message = 0; return OK; }  // the game calls it at any time, nothing open is no error; the callback is not called
+LIB(cellMsgDialogProgressBarSetMsg) {  // (bar, text*), shorter than 64
+    const std::string s = A(1) ? string_at(A(1), 65) : ""; if (!A(1) || s.size() >= 64) return MSG_PARAM; Lock l(message_lock); if (!message || !dialog_is_open(message)) return NOT_OPENED; return dialog_bar(message, A(0), &s, 0) ? (u64)OK : MSG_PARAM;
+}
+LIB(cellMsgDialogProgressBarInc) { Lock l(message_lock); if (!message || !dialog_is_open(message)) return NOT_OPENED; return dialog_bar(message, A(0), nullptr, A(1)) ? (u64)OK : MSG_PARAM; }      // (bar, per cent to add)
+LIB(cellMsgDialogProgressBarReset) {  // (bar)
+    Lock l(message_lock); if (!message || !dialog_is_open(message)) return NOT_OPENED; Lock k(dialogs_lock); Dialog& d = dialogs[message].d; if (A(0) >= d.bars.size()) return MSG_PARAM; d.percent[A(0)] = 0; dialog_changes++; return OK;
+}
 LIB(cellMsgDialogClose) {  // (milliseconds, a float): closes by itself after a while, and then the callback is called as for a button
     const double ms = c.f[1]; Lock l(message_lock); if (!message || !dialog_is_open(message)) return NOT_OPENED; dialog_close_in(message, ms > 0 ? (u64)(std::min(ms, 1e6) * 1000) : 0); return OK;
 }
@@ -129,6 +141,15 @@ LIB(cellWebBrowserConfigSetDisableTabs) { st32(m + A(0) + Browser::TABS, 1); ret
 LIB(cellWebBrowserEstimate) { st32(m + A(1), 1 << 20); return OK; }
 LIB(cellWebBrowserCreateWithConfig) { stop("the game wants to open a web page, which this port cannot show"); }
 LIB(cellWebBrowserDestroy2) { return OK; }
+// The later calls of the same: the settings are the browser's own business, a game only hands them on. A page counts as opened and closed again at once: the game does not look at the answer of Create2, it waits for message 9 (read in a game: after it comes Shutdown, whose message is 4)
+LIB(cellWebBrowserConfig2) { st32(m + A(0) + Browser::VERSION, A(1)); return OK; }
+LIB(cellWebBrowserConfigSetFunction2) { return OK; }
+LIB(cellWebBrowserConfigSetTabCount2) { return OK; }
+LIB(cellWebBrowserConfigSetHeapSize2) { return OK; }
+LIB(cellWebBrowserConfigSetFullScreen2) { return OK; }
+LIB(cellWebBrowserConfigSetUnknownMIMETypeHook2) { return OK; }
+LIB(cellWebBrowserEstimate2) { st32(m + A(1), 1 << 20); return OK; }
+LIB(cellWebBrowserCreate2) { log("the game opens a web page: %s", A(1) ? string_at(A(1), 2048).c_str() : ""); notice("The game wants to show a web page. That is not possible here."); browser_event(9); return OK; }      // (settings*, address*)
 
 // ---- cellSysconf: a page of the console's settings (Bluetooth headsets). There is none here: it counts as opened and closed again. (kind, function, the game's own, -, container)
 LIB(cellSysconfOpen) { log("the game opens page %u of the console's settings: there is none, it is closed again", A(0)); if (u32 f = A(1), user = A(2); f) at_check_callback([f, user](Ppu& c) { guest_call(c, f, { 0, user }); }); return OK; }

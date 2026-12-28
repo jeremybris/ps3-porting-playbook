@@ -111,4 +111,5 @@
  ('surfaces.cpp', 'if (of_others(d->pMessageIdName, d->pMessage))', 'if (false)', 'present'),
  ('surfaces.cpp', ' && strstr(t, "vkCmdEndRenderPass"); }', '; }', 'present'),
  ('surfaces.cpp', '{ kLayer, "enable_message_limit", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1, &no }, ', '', 'present'),
+ ('surfaces.cpp', 'most < b.width) b.width = most;', 'most < b.width) {}', 'surfaces random 4 1500 1'),
 ]
