@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 27 December 2026: ten library calls that were missing
+A game imports them and the kit had none of them. Test: `tests/system/second_v.cpp` with `second_v.mutants.py`. Nothing changes for a game that does not call them.
+- **`cellGcmSetSecondVHandler`, `cellGcmSetSecondVFrequency`, `cellGcmGetLastSecondVTime`**: the chip's second signal beside the display's, here on the same thread right after it. 1: 59.94 a second, 2: with the display's lines (here the same as 1), 3: none. Assumed, not found described: the number 1 that its function gets, 59.94 a second before the game sets anything, and that the time is in microseconds on the clock of `cellGcmGetLastFlipTime`.
+- **`cellGcmGetReportDataAddressLocation`**: where an answer of the chip stands, in its own memory (2048 of them) or in main memory at E000000 (sixteen megabytes). 0 for a number behind the end: that is our choice.
+- **`cellGcmUnmapIoAddress`**: like `cellGcmUnmapEaIoAddress`, by the chip's address, and like it one megabyte at a time. Other descriptions say that the console takes back the whole piece that was mapped: look here if a game maps larger pieces and takes them back. The log says once when what follows the megabyte stays mapped.
+- **`UTF8stoUTF16s`, `UTF16stoUTF8s`**: like the two for UCS-2, with pairs of units for what lies above FFFF. A pair is never cut in half.
+- **`cellRtcGetTime_t`**: 64 bits. Before 1970: 0 and the error for a wrong value.
+- **`cellPadGetCapabilityInfo`**: the same bits as in `cellPadGetInfo2`, in the first of 32 words.
+- **`cellMsgDialogOpenErrorCode`**: a window with the number and one button. The console has a sentence of its own for many numbers, ours says the same for all.
+
 ## 27 December 2026: calls that later games import, and no made-up yes to deleting
 Every older game: build the runtime again, nothing has to be translated again.
 - **`Dialog::destroys`** (`dialogs.h`, the last field): a question whose yes loses something for good gets a no when nobody is there, wherever the cursor stands, and with `TMX_YES=1` too. Both ways to delete a saved game set it. Before, `cellSaveDataDelete2` in a run with `TMX_YES=1` deleted every saved game of the user folder. A game with such a question of its own sets it there. Tests `noyes`, `savedelete`.
