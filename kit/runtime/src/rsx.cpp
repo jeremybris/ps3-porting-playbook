@@ -34,7 +34,7 @@ namespace tmx::rt::gpu {
 ChipStats chip_stats; void (*chip_watch)(u32 what, const Bound&);
 
 // ---- what a register means for the next draw
-enum : u16 { KNOWN = 1, TARGETS = 2, VERTEX = 4, FRAGMENT = 16, UNIT = 32, VERTEX_UNIT = 64, ACTS = 128, WIDE = 256, TOLD = 512, AGAIN = 1024, STATE = 2048, VALUE = 4096, LAST = 8192, DIRTY = TARGETS | VERTEX | FRAGMENT | STATE };   // surfaces, vertex program, fragment program (what its text depends on), a texture unit, the pipeline's other parts and dynamic state; ACTS: not only a value; VALUE: of an attribute without an array; LAST: the last word of attribute 0's, which makes a vertex inside a draw
+enum : u16 { KNOWN = 1, TARGETS = 2, VERTEX = 4, FRAGMENT = 16, UNIT = 32, VERTEX_UNIT = 64, ACTS = 128, WIDE = 256, TOLD = 512, AGAIN = 1024, STATE = 2048, VALUE = 4096, LAST = 8192, ASIDE = 16384, DIRTY = TARGETS | VERTEX | FRAGMENT | STATE };   // surfaces, vertex program, fragment program (what its text depends on), a texture unit, the pipeline's other parts and dynamic state; ACTS: not only a value; VALUE: of an attribute without an array; LAST: the last word of attribute 0's, which makes a vertex inside a draw; ASIDE: no draw looks at it, so it may change between the pieces of one
 // WIDE: State::set does more with it than to keep it in its register. TOLD: gcm.cpp does something with it too. AGAIN: counts also when it has this value already
 static u16 kind_of[0x4000];
 static void mark(u32 from, u32 to, u32 bits) { for (u32 m = from; m <= to; m += 4) kind_of[m >> 2] = (u16)(bits | KNOWN); }
@@ -42,11 +42,12 @@ static void make_table() {
     memset(kind_of, 0, sizeof kind_of);
     // Needs nothing: what is called here changes nothing in the picture or has no meaning on a PC. A method that is not in this table is logged.
     mark(0x0000, 0x0000, 0); mark(0x0050, 0x0050, 0); mark(0x0060, 0x0064, 0);                           // object, reference (gcm.cpp), semaphore place
-    mark(0x0100, 0x0100, 0); mark(0x0110, 0x0110, 0);                                                    // names for debuggers, wait for idle: Vulkan keeps the order
+    mark(0x0100, 0x0100, ASIDE); mark(0x0110, 0x0110, ASIDE);                                                    // names for debuggers, wait for idle: Vulkan keeps the order
     mark(0x0180, 0x01BC, 0); mark(0x0300, 0x0300, 0); mark(0x03B0, 0x03B0, TARGETS); mark(0x03BC, 0x03BC, 0);  // memory contexts (some again below), dithering, control, smooth lines
     mark(0x0368, 0x0368, FRAGMENT);                                                                      // flat or smooth
     mark(0x02BC, 0x02FC, 0);                                                                       // window clip rectangles: see scissor()
     mark(0x1428, 0x1428, 0); mark(0x1450, 0x1454, 0); mark(0x1710, 0x1718, 0);                           // vertex caches: vertices are copied at every draw
+    mark(0x0234, 0x0234, 0); mark(0x1438, 0x1438, 0); mark(0x1EA4, 0x1EAC, 0);                          // zcull: throw it away, clear it, its direction and format, its limits, its stencil test. It only leaves out early what the depth test leaves out anyway, and the card has its own
     mark(0x17CC, 0x17CC, ACTS); mark(0x1804, 0x1804, 0); mark(0x1838, 0x1838, 0);                        // counting of passed pixels, zcull statistics, smooth polygons
     mark(0x1D64, 0x1D64, 0); mark(0x1D7C, 0x1D7C, FRAGMENT); mark(0x1D80, 0x1D84, 0); mark(0x1DA4, 0x1DA8, 0); mark(0x1DB4, 0x1DB8, 0);   // compression, zcull, clip identifiers, line stipple
     mark(0x1D98, 0x1D9C, 0); mark(0x1E94, 0x1E94, VERTEX); mark(0x1EC0, 0x1ECC, 0); mark(0x1EF8, 0x1EF8, 0); mark(0x1FC4, 0x1FC4, 0); mark(0x1FE8, 0x1FE8, 0); mark(0x1FEC, 0x1FEC, FRAGMENT); mark(0x1FF8, 0x1FF8, VERTEX);      // which branches of a vertex program are taken
@@ -106,7 +107,7 @@ struct Report { std::vector<u32> slots; u64 number, value; bool known, ever; flo
 struct Chip {
     State* s; VkPhysicalDeviceFeatures can; VkPhysicalDeviceLimits limits;
     // draws
-    u32 primitive, dirty = DIRTY; bool indexed; std::vector<Primitive> parts; std::vector<u32> inline_data, inline_indices, single; Geometry geo;      // single: vertices given one by one, the values of all 16 attributes for each
+    u32 primitive, dirty = DIRTY; bool indexed, cut; std::vector<Primitive> parts; std::vector<u32> inline_data, inline_indices, single; Geometry geo;      // cut: a piece of this draw is drawn already. single: vertices given one by one, the values of all 16 attributes for each
     Bound bound; float scale[2]; bool have_targets, touched, with_depth, depth_alone; struct Range { Space space; u32 begin, end; } range[kTargets + 1]; Unit unit[kTextures + kVertexTextures]; u8 unit_components[kTextures + kVertexTextures]; const FragmentPart* units_for; u32 unit_dirty = ~0u, unit_bound /* image is right */, unit_apart /* does not lie in what is drawn on */; TextureKind kinds[kTextures];
     u32 programs, vertex_from[29]; u64 vertex_now, fragment_now; VertexPart* vs; FragmentPart* fs; PipeKey key; Pipe* pipe; bool restart, was_flat; u32 what;                // pipes.cpp owns them
     // what the command buffer has
@@ -260,7 +261,10 @@ static bool depth_alone(const State& s, bool depth, bool colour) { return depth 
 static bool targets(Chip& c, const State& s, bool depth, bool colour, u32 anew = 0) {   // colour: something of the first target can be written. depth: this draw looks at it. Once it is there it stays until the target changes, so that a pass is not cut into pieces
     const bool alone = depth_alone(s, depth, colour); if (!(c.dirty & TARGETS) && (c.with_depth || !depth) && alone == c.depth_alone) return c.have_targets; c.depth_alone = alone; c.with_depth = depth || (c.with_depth && !(c.dirty & TARGETS)); c.dirty &= ~TARGETS;
     Bound n{}; bool ok = bind_targets(s, n, alone ? 16 : 15 | (c.with_depth ? 16 : 0), anew) && (n.depth || n.colour[0] || n.colour[1] || n.colour[2] || n.colour[3]); if (ok && !n.colour[0] && n.colour[1] && s(0x220) == 2) { n.colour[0] = n.colour[1]; n.colour[1] = nullptr; n.colours = 1; }     // only target B: the program's first output goes there
-    if (!c.have_targets || !ok || !same(n, c.bound)) { leave_pass(c); c.touched = false; c.unit_bound = 0; } c.bound = n; c.dirty |= STATE; c.unit_apart = 0; c.have_targets = ok; if (const bool l = ok && light_is_side(n.colour[0]); l != light_target) { light_target = l; c.dirty |= FRAGMENT; c.values_old = true; } if (!ok) { ONCE("rsx: no surface to draw on (target %X, format %X)", s(0x220), s(0x208)); return false; }
+    if (!c.have_targets || !ok || !same(n, c.bound)) { leave_pass(c); c.touched = false; c.unit_bound = 0; } c.bound = n; c.dirty |= STATE; c.unit_apart = 0; c.have_targets = ok; if (const bool l = ok && light_is_side(n.colour[0]); l != light_target) { light_target = l; c.dirty |= FRAGMENT; c.values_old = true; } if (!ok) {      // primitive 0: it is a clear
+        const u32 on = s(0x220) & 31; const bool others = s(0x1808) && on & ~1u && s(0x370) & 0xFFF0;      // a draw says in `colour` what target A takes, the others have masks of their own
+        if (!depth && (!on || (!colour && !others))) ONCE("rsx: a draw or clear that writes to no target is left out (primitive %X, target %X, format %X, size %X %X, counting %X)", s(0x1808), s(0x220), s(0x208), s(0x200), s(0x204), s(0x17CC));
+        else ONCE("rsx: no surface to draw on (primitive %X, target %X, format %X, size %X %X, depth wanted %d at %X:%X with pitch %X, test %X, stencil %X)", s(0x1808), s(0x220), s(0x208), s(0x200), s(0x204), (int)depth, s(0x198), s(0x214), s(0x22C), s(0xA74), s(0x328)); return false; }
     render_scale(c.bound, c.scale[0], c.scale[1]); u32 rows = ((s(0x204) >> 16) + (s(0x204) & 0xFFFF)) * (s(0x208) >> 12 & 15 ? 2 : 1), t = s(0x220); static const u32 where[kTargets + 1][3] = { { 0x194, 0x210, 0x20C }, { 0x18C, 0x218, 0x21C }, { 0x1B4, 0x288, 0x280 }, { 0x1B8, 0x28C, 0x284 }, { 0x198, 0x214, 0x22C } };
     for (u32 i = 0; i <= kTargets; i++) { bool on = i == kTargets ? n.depth != nullptr : i == 0 ? t == 1 || t >> 4 : i == 1 ? t == 2 || t >> 4 : t >> 4 && t >> (i - 1) & 1 && (i < 3 || t >> 3 & 1); u32 at = s(where[i][1]); c.range[i] = { space_of(s(where[i][0])), at, on ? at + (s(where[i][2]) & 0xFFFF) * rows : at }; } return true;
 }
@@ -385,7 +389,11 @@ static bool draw(Chip& c, State& s, bool again) {
     if (c.parts.empty() && c.inline_data.empty() && c.inline_indices.empty()) return false; chip_stats.draws++; if (c.condition == Chip::NEVER) { chip_stats.skipped++; return false; }
     if (!targets(c, s, looks_at_depth(s), s(0x324) & 0x1010101) || !shaders(c, s)) { chip_stats.lost++; return false; } send_early(c);
     const bool shelf = shelf_begin(); c.geo.find = shelf ? shelf_find : nullptr; c.geo.narrow = !shelf;
-    if (!geometry(s, c.primitive, c.indexed, c.parts, c.inline_data, c.inline_indices, c.geo)) { ONCE("rsx: vertices of a draw (primitive %u) cannot be read", c.primitive); chip_stats.lost++; return false; } if (!c.geo.count) { chip_stats.empty++; return false; }
+    if (!geometry(s, c.primitive, c.indexed, c.parts, c.inline_data, c.inline_indices, c.geo)) {
+        u64 asked = c.inline_indices.size(); for (auto& p : c.parts) asked += p.count; const char* rest = c.cut ? ", the rest of one that was cut" : "";
+        if (c.geo.vertex_bytes || asked > 1u << 25 || c.primitive > 10) { ONCE("rsx: a draw is left out: too large or of no known kind (primitive %u, %llu vertices asked, %llu MB)%s", c.primitive, asked, (u64)c.geo.vertex_bytes >> 20, rest); chip_stats.lost++; }      // geometry() knows vertex_bytes before it refuses for the size
+        else { if (c.cut) ONCE("rsx: the rest of a draw that was cut has no whole primitive (primitive %u, %llu vertices, first %X)", c.primitive, asked, c.parts.empty() ? 0u : c.parts[0].first); else ONCE("rsx: a draw without one whole primitive (primitive %u, %zu pairs, first %X, %llu vertices, %zu words sent along, indexed %d, restart %X/%X)", c.primitive, c.parts.size(), c.parts.empty() ? 0u : c.parts[0].first, asked, c.inline_data.size(), (int)c.indexed, s(0x1DAC), s(0x1DB0)); chip_stats.empty++; }
+        return false; } if (!c.geo.count) { chip_stats.empty++; return false; }
     for (auto& p : c.geo.pieces) if (!s.memory->at(p.space, p.offset, 1) || (p.bytes && !s.memory->at(p.space, p.offset + p.bytes - 1, 1))) ONCE("rsx: vertices (attributes %X) lie at %X (%X bytes) of %s, where not everywhere is memory: what is missing is read as zero", p.attributes, p.offset, p.bytes, p.space ? "main memory" : "graphics memory");
     u32 used = units_used(c); textures(c, s, used); if ((scene_two_samples || scene_marked) && !again && light_due(c.bound.colour[0])) { bool glow = false; for (u32 m = scene_marked ? 0 : used & 0xFFFF; m; m &= m - 1) glow |= light_glow(c.unit[std::countr_zero(m)].image.imageView); if (!glow) { leave_pass(c); light_finish(); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } } if (s(0x17CC) & 1) room_for_query(c);
     fill_vertex(c, s); u32 n = fill_fragment(c, s); constexpr u32 tail = sizeof(FragmentBlock) - sizeof(FragmentBlock::constants), at_tail = sizeof(FragmentBlock::constants);
@@ -543,6 +551,7 @@ static void answers_end(); void chip_stop() {                                   
 }
 static bool holds(const State& s, u32 method, u32 value) {             // writing it changes nothing. 0x1EFC only says which constants come next
     if (method >= 0x1F00 && method < 0x1F80) { const u32 at = (s(0x1EFC) + ((method - 0x1F00) >> 4)) & 511; return s.constants[at][method >> 2 & 3] == value; }
+    if (kind_of[method >> 2] & ASIDE) return true;                     // a mark for debuggers, a wait: nothing of the draw
     return method == 0x1EFC || (s(method) == value && (method & 0xFF80) != 0xB80 && method != 0x8E4);
 }
 static u32 unit_of(u32 method, u32 k) { return k & UNIT ? 1u << (method >= 0x1A00 && method < 0x1C00 ? (method - 0x1A00) >> 5 : method >= 0x1D00 ? (method - 0x1D00) >> 2 : method >= 0x1840 ? (method - 0x1840) >> 2 : (method - 0xB00) >> 2) : k & VERTEX_UNIT ? 1u << (kTextures + ((method - 0x900) >> 5)) : 0; }
@@ -604,7 +613,9 @@ void chip_method(State& s, u32 method, u32 value) {
     if (!k) { log("rsx: method %04X (value %08X) is not known", method, value); kind_of[method >> 2] = KNOWN; chip_stats.unknown++; }        // once each
     // Values that change between the pieces of one draw: what has been asked for until now is drawn with the old ones (the same plant three times, each with a place of its own, between one beginning and one end)
     if (!(k & ACTS) && s(0x1808) && (k & VALUE || !holds(s, method, value))) {      // something else from here on. Lists are cut; a strip or fan would lose what joins its pieces, and what comes through the queue word by word may be in the middle of a vertex
-        const bool list = c.primitive == 1 || c.primitive == 2 || c.primitive == 5 || c.primitive == 8; if (!c.parts.empty() && list) { draw(c, s); c.parts.clear(); }
+        const bool list = c.primitive == 1 || c.primitive == 2 || c.primitive == 5 || c.primitive == 8; if (!c.parts.empty() && list) {
+            u32 n = 0; for (auto& p : c.parts) n += p.count; if (n % (c.primitive == 5 ? 3 : c.primitive == 8 ? 4 : c.primitive)) ONCE("rsx: a list (primitive %u) is cut after %u vertices, in the middle of a primitive, by method %04X (%08X, before %08X)", c.primitive, n, method, value, s(method));
+            draw(c, s); c.parts.clear(); c.cut = true; }
         else if (!c.parts.empty() || (!(k & VALUE) && !(c.inline_data.empty() && c.inline_indices.empty()))) ONCE("rsx: values change within a draw that is not cut (primitive %u, method %04X): all of it is drawn with the last ones", c.primitive, method);
     }
     if (k & VALUE) { s.set(method, value); if (k & LAST && s(0x1808)) { const u32* v = &s.reg[0x1C00 >> 2]; c.single.insert(c.single.end(), v, v + 4 * kAttributes); } return; }      // not compared with the value before: eight ways lead to one place
@@ -614,7 +625,7 @@ void chip_method(State& s, u32 method, u32 value) {
     }
     if (method >= 0xA400) { if (method < 0xC000) { c.words.push_back(value); return; } }                    // the registers of the pixels themselves are never read
     switch (method) {
-    case 0x1808: if (value) { if ((value == 1) != (c.primitive == 1)) c.dirty |= FRAGMENT; c.primitive = value; c.indexed = false; c.parts.clear(); c.inline_data.clear(); c.inline_indices.clear(); c.single.clear(); s.set(method, value); } else { if (auto* p = photo::hooks.load(std::memory_order_relaxed); !p || !p->skips(s, false)) { if (c.single.empty()) draw(c, s); else draw_single(c, s); } s.set(method, value); } return;
+    case 0x1808: if (value) { if ((value == 1) != (c.primitive == 1)) c.dirty |= FRAGMENT; c.primitive = value; c.indexed = c.cut = false; c.parts.clear(); c.inline_data.clear(); c.inline_indices.clear(); c.single.clear(); s.set(method, value); } else { if (auto* p = photo::hooks.load(std::memory_order_relaxed); !p || !p->skips(s, false)) { if (c.single.empty()) draw(c, s); else draw_single(c, s); } s.set(method, value); } return;
     case 0x1814: case 0x1824: c.indexed = method == 0x1824; c.parts.push_back({ value & 0xFFFFFF, (value >> 24) + 1 }); return;
     case 0x1818: c.inline_data.push_back(value); return;
     case 0x180C: c.indexed = true; c.inline_indices.push_back(value & 0xFFFF); c.inline_indices.push_back(value >> 16); return;

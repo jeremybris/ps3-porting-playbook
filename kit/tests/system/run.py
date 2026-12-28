@@ -53,8 +53,9 @@ MUTANTS = [  # file, original, mistake, tests that should notice
     ('files', 'if (v.empty()) return false; v.pop_back(); continue;', 'v.push_back(p); continue;', 'files'),
     ('files', 'f->at += n; ReleaseSRWLockExclusive', 'ReleaseSRWLockExclusive', 'files'),
     ('services', '(mo > 2 ? -3 : 9)', '(mo > 3 ? -3 : 9)', 'clock'),
+    ('gcm', 'long_waits_sleep & WAITS_OF_READER ? 20u : 1000u', '1000u', 'queue'), ('threads', 'if (!(long_waits_sleep & WAITS_OF_THREADS)) { sleep_micros(us); return OK; }', '', 'timers'), ('threads', 'if (row >= 1000) sleep_roughly(us * time_slow()); else', '', 'timers'), ('threads', 'if (now - last > 100) row = 0;', '', 'timers'),
     ('gcm', 'for (u32 i = 0; inside(); i++) wait_a_little', 'for (u32 i = 0; false; i++) wait_a_little', 'queue'),
-    ('gcm', 'if (flip_mode == 2 && rate_now() == 30) { u64 since', 'if (flip_mode == 1 && rate_now() == 30) { u64 since', 'queue'), ('gcm', 'st32(g + labels + 0x10 + i, 0);', ';', 'queue'), ('gcm', 'wait_a_little(rounds++, at, ready);', 'wait_a_little(0, at, ready);', 'queue'), ('gcm', '& 7) ^ 7) * 0x40);', '& 7)) * 0x40);', 'queue'),
+    ('gcm', 'if (flip_mode == 2 && rate_now() == own_rate) { u64 since', 'if (flip_mode == 1 && rate_now() == own_rate) { u64 since', 'queue'), ('gcm', 'st32(g + labels + 0x10 + i, 0);', ';', 'queue'), ('gcm', 'wait_a_little(rounds++, at, ready);', 'wait_a_little(0, at, ready);', 'queue'), ('gcm', '& 7) ^ 7) * 0x40);', '& 7)) * 0x40);', 'queue'),
     ('services', 'if (creating) write_sfo(content);', '', 'gamedata'), ('services', '{ 102, "PARENTAL_LEVEL" }', '{ 101, "PARENTAL_LEVEL" }', 'gamedata'),
     ('files', 'cut && write ? CREATE_ALWAYS', 'cut && write && create ? CREATE_ALWAYS', 'files'),
     ('event_flags', 'if (mode & CLEAR) f->bits &= ~want;', 'if (mode & CLEAR) f->bits = 0;', 'flags'), ('event_flags', '== ALL ? (f->bits & want) != want', '== ALL ? !(f->bits & want)', 'flags'), ('event_flags', 'if (f->single && f->first) return EPERM_;', '', 'flags'),
@@ -63,13 +64,13 @@ MUTANTS = [  # file, original, mistake, tests that should notice
     ('spu_threads', 'if (InterlockedCompareExchange(line, (LONG)(v | 1), (LONG)v) != (LONG)v) return false;', 'v = line_read(ea); InterlockedExchange(line, (LONG)(v | 1));', 'spulines'),
     ('spu_threads', 'if (!t.reserved || t.line != ea) return false;', '', 'spulines'),
     ('spu_threads', 'copy_line(g + ea, from); InterlockedExchange(line, (LONG)(v + 2));', 'copy_line(g + ea, from); InterlockedExchange(line, (LONG)v);', 'spulines'),
-    ('spu_threads', 'l + 128 > ea && l < ea + size) poke(*t);', 'l + 128 > ea && l > ea + size) poke(*t);', 'shortwaits'),
+    ('spu_threads', 'l + 128 > ea && l < ea + size) || (bytes', 'l + 128 > ea && l > ea + size) || (bytes', 'shortwaits'),
     ('spu_threads', 'if (line && t.reserved) us = 1000;', 'if (line && t.reserved) us = 0;', 'spuplain'),
     ('spu_threads', '(k.lsa & ~15u) | (ea & 15), k.eah', 'k.lsa & ~15u, k.eah', 'spumoves'), ('spu_threads', '(n + 15 & ~15u)', 'n', 'spumoves'), ('spu_threads', 't.behind[tag].push_front(k);', '{}', 'spumoves'),
     ('spu_threads', 'if (t.mfc.stalled >> tag & 1 && op & 7) {', 'if (false) {', 'spumoves'), ('spu_threads', 't.mfc.stalled |= 1u << tag; t.stall_news', 't.stall_news', 'spumoves'), ('spu_threads', '!t.mfc.tag_mask || t.mfc.tag_mask != open : true', '!open : true', 'spumoves'),
     ('spu_threads', 't.sig_or >> k & 1 && t.sig_full[k] ? t.sig[k] | x : x', 'x', 'spuevents'), ('spu_threads', 'if (code < 64 || code == 128) {', 'if (code < 128) {', 'spuevents'), ('spu_threads', 'if (t.dec_armed && (s32)decrementer(t) < 0)', 'if (false)', 'spuevents'),
     ('spu_threads', 'o.t[i]->dying = true; poke(*o.t[i]);', 'o.t[i]->dying = true;', 'spugroups'), ('spu_threads', 'memset(t.ls, 0, LS);', '', 'spugroups'), ('spu_threads', 'if (!o.cause) { o.cause = 1; o.status = t.out; }', '', 'spugroups'),
-    ('gcm', 'for (u32 i = 0; rd(a) != x; i++) { if (i == 1)', 'for (u32 i = 0; i < 100 && rd(a) != x; i++) { if (i == 1)', 'queue'),
+    ('gcm', 'for (u32 i = 0; rd(a) != x; i++, p.looks++) { if (i == 1)', 'for (u32 i = 0; i < 10 && rd(a) != x; i++, p.looks++) { if (i == 1)', 'queue'),
 ]
 for extra in TEST.glob('*.mutants.py'): MUTANTS += eval(extra.read_text(encoding='utf8'))   # one list of the same form per part
 def mutant_header(k):                                                  # a mistake in a header: everything that includes it is compiled again with it

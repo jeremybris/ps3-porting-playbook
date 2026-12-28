@@ -1,5 +1,16 @@
 # What changed in the kit
 
+## 28 December 2026: SPU threads and long waits that really rest, clearer words about lost draws, settings that count
+Written by an AI (Claude). A header of the kit changed, so the translated code is built again once.
+- **`spu_wait_news(ea, size, seen, also, value)`** (`tmx/spu.h`), for a game's own piece in `natives.txt`: an SPU program that asks main memory for work in a loop, with plain transfers and without a reservation, sleeps until one of those lines is written, or until the word at `also` is no longer `value`. Four job threads of an engine kept four processors busy for nothing. Test `spunews`.
+- **`long_waits_sleep`** (game.h), off unless the game sets it before `main`: what really sleeps once a wait has lasted a millisecond, `WAITS_OF_READER` (the reader of the graphics commands, for a label), `WAITS_OF_THREADS` (a thread that polls with short `usleep` calls) or both. For a game with time to spare; measure it, pictures may come late. Tests `timers`, `queue`.
+- **A marker (methods 0100 and 0110) between the parts of a draw no longer cuts it.** Methods 0050, 0060 and 0064 still do, because of the order of the labels. Test `rsx`.
+- **What is left out says why**: a draw or clear that writes to no target, one that finds no surface, a draw that is too large or without a whole primitive, the rest of a cut draw, and a list cut in the middle of a primitive. The methods for the depth cull (0234, 1438, 1EA4 to 1EAC) are known and do nothing. Test `rsx`.
+- **`pause_background` had no effect**: it was read before `settings.ini` was. Test `pausesetting`.
+- **A game's own `standard` counts at the first start too**, and wherever `settings.ini` has no usable value for a row. Before, the kit's default counted there. The settings menu and the program for players go by it as well (`pc::standards`), and a row whose `standard` is "" is hidden there. Tests `playersettings`, `pc_settings_test`.
+- **F9 or 0 records what is on the screen** when `TMX_CAPTURE` and `TMX_CAPTURE_KEY=1` are set, five times at most. A 0 typed into a text dialog stays a 0.
+- `cellSyncLFQueueClear` has its name.
+
 ## 27 December 2026: a game of 60 pictures a second, a game with its own keys and its own settings
 Written by an AI (Claude). Nothing changes for a game that fills in none of this, but for the last three points.
 - **`own_rate`** (game.h): pictures a second on the console, 30 unless the game sets it before `main`. The rate, the pictures that count as late, the sound watch and the line `fps` in a new `settings.ini` go by it. A 30 in that file held a game of 60 back from its second start on. Test `playersettings`.

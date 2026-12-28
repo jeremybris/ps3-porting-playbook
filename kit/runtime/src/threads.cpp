@@ -50,7 +50,11 @@ void rest(u64 n) { rest_short(n); step_aside(); }
 void clock_init() {  // waits exact to 1 ms; Windows 11 ignores that for programs without a visible window unless they say otherwise
     timeBeginPeriod(1); PROCESS_POWER_THROTTLING_STATE s{ PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION | PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0 }; SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s, sizeof s);
 }
-SYS(141, timer_usleep) { sleep_micros(A64(0)); return OK; }
+SYS(141, timer_usleep) {
+    const u64 us = A64(0); if (!(long_waits_sleep & WAITS_OF_THREADS)) { sleep_micros(us); return OK; }
+    static thread_local u64 last, row; const u64 now = micros(); if (!us || us > 400) { row = 0; sleep_micros(us); return OK; }      // game.h: a millisecond of short sleeps in a row is a wait for something that takes long
+    if (now - last > 100) row = 0; if (row >= 1000) sleep_roughly(us * time_slow()); else sleep_micros(us); row += us; last = micros(); return OK;
+}
 SYS(142, timer_sleep) { sleep_micros((u64)A(0) * 1000000); return OK; }
 SYS(144, time_get_timezone) { TIME_ZONE_INFORMATION z; bool summer = GetTimeZoneInformation(&z) == TIME_ZONE_ID_DAYLIGHT; st32(m + A(0), (u32)-z.Bias); st32(m + A(1), summer ? (u32)-z.DaylightBias : 0); return OK; }
 SYS(145, time_get_current_time) { u64 t = (tape_clock() - 504911232000000000ull / 10) * 10 - 116444736000000000ull; if (A(0)) st64(m + A(0), t / 10000000); if (A(1)) st64(m + A(1), t % 10000000 * 100); return OK; }      // an early game asks for the seconds only and gives no place for the rest. Whether the console then says "bad address" is not known; it does not look at the answer

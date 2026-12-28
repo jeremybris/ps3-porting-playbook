@@ -210,7 +210,7 @@ Pictures:
 | `card_stop` | the card is idle and is about to be given back, on the thread that ends the renderer: "graphics" | |
 | `scaled_copy` | before every scaled copy of the graphics chip, on "graphics" | true: the game has done the copy itself |
 | `flat` | every draw, on "graphics" | the part of the width it takes and where it begins (0 to 1), for signs in a picture wider than 16:9; `alone`: it is a film or the like, what is beside it becomes black. Without it, or with 1 and 0, nothing changes |
-| `standard` | when the first `user/settings.ini` is written, for every setting of the kit's table | the value that this game wants there; nullptr, or one that the setting does not take: the kit's |
+| `standard` | at every start, for every setting of the kit's table: it counts where `user/settings.ini` says nothing that can be used, goes into the first file, and is the menu's default | the value that this game wants there; nullptr, or one that the setting does not take: the kit's |
 | `option` | a setting of `[picture]` that the kit does not know was changed while the game runs. On any thread: a menu, "graphics" in tests | false: there is no such option or value |
 
 Players. A port is a controller of the console, 0 to 6:

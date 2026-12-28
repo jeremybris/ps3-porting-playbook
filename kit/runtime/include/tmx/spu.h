@@ -557,6 +557,8 @@ struct SpuHit { const char* program; u32 pc, count, plain; u64 n; SpuHit* next; 
 #define SPU_LOOK(p, who, r, x, e)
 #define SPU_SAME(p, who, x)
 #endif
+// For the native piece of a program that polls main memory with plain transfers: rests, then sleeps, until the `size` bytes at `ea` differ from `seen`, the copy that the program has just decided on, or the word at `also` is not `value`. May come back early: the program looks again itself (spu_threads.cpp)
+void spu_wait_news(u32 ea, u32 size, const u8* seen, u32 also, u32 value);
 // ---- native versions of programs and loops (runtime/src/effects_*.cpp). They put themselves in here; null where they are not linked or are turned off (TMX_NATIVE)
 using SpuNative = bool(Spu& c, u8* ls);                                     // does a whole job at its entry; false: it did nothing, the program has to run
 inline SpuNative* (*spu_natives)(const SpuProgram& p) = nullptr;            // asked by spu_run

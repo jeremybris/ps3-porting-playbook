@@ -83,7 +83,7 @@ static void rows_by_hand() {
     }, nullptr, 0, nullptr));
 }
 void overlay_start(bool on) {                                         // after player_start and settings_load
-    if (!on) return; if (!pc::started()) pc::start(ui::widen(paths.user + "/settings.ini"));      // the developer's own build has no app.cpp that did it
+    if (!on) return; if (!pc::started()) pc::standards(game.standard); if (!pc::started()) pc::start(ui::widen(paths.user + "/settings.ini"));      // the developer's own build has no app.cpp that did it
 #if TMX_INPUT_LAYER
     pc::on_change([](const std::string& part, const std::string& name, const std::string& v) { if (part == "controls" || part == "keys" || part == "buttons") if (!input::set((part == "keys" ? "key." : part == "buttons" ? "pad." : "") + name, v)) log("the option %s cannot be \"%s\"", name.c_str(), v.c_str()); });
 #endif

@@ -16,6 +16,8 @@ u32 gate_word(u32 ea);                                                 // gcm.cp
 u32 chip_offset_of(u32 ea);                                            // where the graphics chip sees this place, in graphics memory or in main memory that is mapped for it; ~0: nowhere
 extern std::atomic<u32> shots_wanted;                                  // tests: so many of the next pictures go to TMX_SHOT, from the moment that a game's own part knows
 inline constinit u32 own_rate = 30;                                    // pictures a second on the console: with this one nothing is different. To be filled before main, as the functions
+enum : u32 { WAITS_OF_READER = 1, WAITS_OF_THREADS = 2 };
+inline constinit u32 long_waits_sleep = 0;                             // what really sleeps once a wait has lasted a millisecond, and may notice its end up to half a millisecond late. WAITS_OF_READER: the reader of the graphics commands, for a label. WAITS_OF_THREADS: a thread of the game that does one short usleep after the other. Spares a processor or two in a game with time to spare; look at "a flip takes" of TMX_STATS with and without: a thread that times the pictures like this lets some come late
 struct GameFunctions {
     // at the start (main.cpp), in this order
     void (*before_settings)() = nullptr;                              // the settings are not read yet: the place for input::own_keys and input::standard

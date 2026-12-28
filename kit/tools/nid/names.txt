@@ -59,3 +59,4 @@ sys_net: sys_net_abort_resolver
 cellCelpEnc: cellCelpEncQueryAttr cellCelpEncOpen cellCelpEncClose cellCelpEncStart cellCelpEncEnd cellCelpEncEncodeFrame cellCelpEncWaitForOutput cellCelpEncGetAu
 cellSysutil: cellDiscGameUnregisterDiscChangeCallback
 cellSync: cellSyncLFQueueGetDirection
+cellSync: cellSyncLFQueueClear

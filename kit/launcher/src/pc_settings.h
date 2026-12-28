@@ -47,6 +47,7 @@ void restart();                                                       // closes 
 void setup_again();                                                   // closes and opens the setup window with everything chosen as it is: other disc copy, repair, compile again
 bool can_set_up();                                                    // false under RecompLauncher, which has the setup itself: then no menu offers setup_again
 // ---- for the port itself, not for menus
+void standards(const char* (*of)(const char* part, const char* name));      // before start: what the game itself wants (game.standard) is what a row says without an entry, and "" hides the row: this game has no such thing
 bool started(); void start(const std::wstring& file); void finish();                  // finish: what is not saved is gone
 void on_change(std::function<void(const std::string& part, const std::string& name, const std::string& value)>);       // told of every changed row that is live, on the thread that changed it. Add as many as wanted
 struct Pc { int width = 0, height = 0, graphics_memory = 0; std::string graphics; bool built_in() const { return graphics_memory < 1500; } }; Pc this_pc(); std::string suits(const ui::Option&, const Pc&);       // the main display in pixels, the graphics card's own memory in MB and its name; built_in: it shares the PC's memory; the value of the first start and of defaults() on such a PC

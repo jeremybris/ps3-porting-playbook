@@ -126,6 +126,10 @@ std::vector<std::string> key_used_by(const std::string& name, std::string_view e
 }
 // ---- start and end
 bool started() { std::lock_guard l(m); return s && !s->file.empty(); }
+void standards(const char* (*of)(const char*, const char*)) {
+    if (!of) return; std::lock_guard l(m); if (s && s->file.empty()) s.reset();      // somebody asked before the start and got the kit's: asked anew
+    for (auto& o : ui::options()) if (!o.is_key) if (const char* v = of(o.part.c_str(), o.name.c_str())) { if (!*v) o.ready = false; else for (auto& x : o.values) if (x.value == v) o.otherwise = v; }
+}
 void start(const std::wstring& file) {
     ui::options_for_display(); std::lock_guard l(m); s = std::make_unique<Settings>(file); if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) { Pc p = this_pc(); for (auto& o : ui::options()) if (o.ready && !o.is_key) if (std::string v = suits(o, p); v != o.otherwise) s->choose_value(o.key, v); s->save(); }      // the first start
     at_start.clear(); for (auto& o : ui::options()) if (o.ready || ui::show_unready) at_start[o.key] = s->value(o); kept = s->ini; count++;

@@ -86,4 +86,6 @@
     ('spu_threads', 'if (readable(images[i].begin, images[i].size)) movable.push_back(', 'movable.push_back(', 'spucopied'),
     ('spu_threads', '|| ++hold.taken % hold.every) return;', ') return;', 'spuholds'), ('spu_threads', '|| ea != hold.line || !was_free', '|| ea != hold.line', 'spuholds'),
     ('spu_threads', 'if (!hold.every || ea != hold.line ||', 'if (!hold.every ||', 'spuholds'), ('spu_threads', '|| !was_free || !ld32(g + ea) ||', '|| was_free ||', 'spuholds'), ('spu_threads', 'hold %u", name, hold.ms, ea, n); Sleep(hold.ms);', 'hold %u", name, hold.ms, ea, n);', 'spuholds'),
+    ('spu_threads', ' || (bytes && from + bytes > ea && from < ea + size)', '', 'spunews'), ('spu_threads', 'spu_sleep(t, before, false, 1000); }', 'spu_sleep(t, before, false, 0); }', 'spunews'),
+    ('spu_threads', '!= 0 || (u32)ld32(g + also) != value;', '!= 0;', 'spunews'), ('spu_threads', 'if (!there) spu_sleep(t, before, false, 1000); }', '}', 'spunews'), ('spu_threads', 'die_if_told(t); if (news()) return;', 'die_if_told(t); return;', 'spunews'),
 ]

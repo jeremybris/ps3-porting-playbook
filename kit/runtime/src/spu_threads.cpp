@@ -38,7 +38,8 @@ struct SpuThread {
     struct Asked { u32 line; bool gave_back; u64 looked; V regs[48]; alignas(32) u8 kept[128]; } asked[2];      // the last two lines it looked at. gave_back: it wrote the line back as it was read, and has done nothing else since. looked: when that look ended. regs: r80 to r127 at that look
     u32 mask, latched, windows; u64 dec_from; u32 dec_value; bool dec_armed;
     SRWLOCK lock; std::deque<u32> in; u32 out, sig[2]; bool out_full, sig_full[2]; bool sig_waits[2], sig_handed[2]; u32 sig_given[2]; u32 sig_or; u32 ports[64];   // lock: what other threads change
-    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at; std::atomic<u32> sleeps_on; std::atomic<bool> dying; Doing doing; u64 moved, commands;
+    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at; std::atomic<u32> sleeps_on; std::atomic<u64> watches; std::atomic<bool> dying; Doing doing; u64 moved, commands;
+    // watches: address << 32 | bytes of main memory that spu_wait_news waits for, 0: none
     volatile u64 idle, idle_from;                                     // for TMX_STATS: ticks in which the program only waited, and since when it does now (0: it works)
     struct Sent { u32 pc, link, op, lsa, ea, size, tag, when; } sent[256]; u32 sent_count;     // the last transfers, for looking into a stop. when: the processor's own counter in steps of 4096 (to ask Windows or Linux for the time cost 4 % of an SPU's work); milliseconds in the file
     u64 code_map[4];                                                  // a bit for every KB of local store in which code of a loaded program lies
@@ -80,7 +81,7 @@ u64 sound::engine_idle() {                                            // SPU5 is
 
 // ---- lines
 void line_changed(u32 ea, u32 size) {                                 // called after a store when line_sleepers is not 0
-    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { u32 l = t->sleeps_on; if (l != ~0u && l + 128 > ea && l < ea + size) poke(*t); }
+    for (u32 i = 0, n = made_count; i < n; i++) if (SpuThread* t = made[i]) { const u32 l = t->sleeps_on; const u64 w = t->watches; const u32 from = (u32)(w >> 32), bytes = (u32)w; if ((l != ~0u && l + 128 > ea && l < ea + size) || (bytes && from + bytes > ea && from < ea + size)) poke(*t); }
 }
 static const bool flush_way = [] { const char* e = getenv("TMX_FLUSH"); return !e || *e != '0'; }();
 // Gates: a game leaves room in its graphics commands, puts a jump to itself at the beginning of the room and of each line in it, and lets an SPU write over them. On the console a line of 128 bytes counts as there at once. Here it comes in pieces, and the reader could be through the
@@ -375,7 +376,7 @@ void spu_sleep(SpuThread& t, LONG seen, bool on_line, u64 us) {       // until p
     if (on_line) { t.sleeps_on = t.line; line_sleepers++; if (flush_way) FlushProcessWriteBuffers(); }   // after this every processor's stores so far can be seen, and later ones see that we sleep
     if (counted) { t.poked_at = 0; t.sleeps = true; handover.sleeps++; }
     if (!t.dying && !(on_line && line_lost(t))) WaitOnAddress((volatile VOID*)&t.poke, &seen, 4, us ? (DWORD)std::max<u64>(1, us / 1000) : INFINITE);
-    if (counted) { t.sleeps = false; if (const u64 from = t.poked_at) { const u64 d = __rdtsc() - from; handover.woken++; handover.ticks += d; if (d > handover.worst) handover.worst = d; } }
+    if (counted) { t.sleeps = false; if (const u64 from = t.poked_at) { const u64 at = __rdtsc(), d = at > from ? at - from : 0; handover.woken++; handover.ticks += d; if (d > handover.worst) handover.worst = d; } }
     if (on_line) { t.sleeps_on = ~0u; line_sleepers--; }
 }
 static const u64 patience = [] { const char* e = getenv("TMX_PATIENCE"); return e ? strtoull(e, nullptr, 10) : processors() >= 16 ? 200ull : 20ull; }();            // microseconds to rest before sleeping: a resting thread keeps its processor, and with few of them that may be the one the awaited thread needs
@@ -402,6 +403,17 @@ template <class F> static void wait_until(SpuThread& t, const char* what, bool l
         if (unrung && line && t.reserved && t.poke == seen && !same_line(g + t.line, t.kept)) unrung_news(t, t.line, micros() - from);
     }
     t.doing = nullptr;
+}
+// Some job systems have no line that their SPUs lie in wait for: each copies the queue over and over with plain transfers, a million commands a second, and keeps a processor of the PC busy with nothing to do. A native piece at that place comes here.
+// Conditional stores and transfers of SPUs into the range wake the thread at once; a plain store of the PPU is seen at the next look, a millisecond and Windows' own steps later. Nothing is lost: the thread says that it sleeps before it compares, and it compares with the copy
+// that the program decided on. After a thousand sleeps it comes back anyway, for programs that count the turns of their clock
+void wait_news(u32 ea, u32 size, const u8* seen, u32 also, u32 value) {
+    SpuThread& t = *mine; auto news = [&] { _ReadWriteBarrier(); return memcmp(g + ea, seen, size) != 0 || (u32)ld32(g + also) != value; }; die_if_told(t); if (news()) return;
+    struct On { SpuThread& t; On(SpuThread& x, u32 ea, u32 size) : t(x) { t.watches = (u64)ea << 32 | size; line_sleepers++; } ~On() { t.watches = 0; line_sleepers--; } };
+    Idle rests(t); if (counted) handover.rests++; t.doing = "news in main memory"; bool there;
+    { On on(t, ea, size); there = rest_until(&t.poke, patience, [&] { return t.dying.load(std::memory_order_relaxed) || news(); }); }
+    for (int i = 0; !there && i < 1000; i++) { die_if_told(t); On on(t, ea, size); const LONG before = t.poke; if (flush_way) FlushProcessWriteBuffers(); there = news(); if (!there) spu_sleep(t, before, false, 1000); }      // die_if_told ends the thread without destructors: never while `on` stands
+    die_if_told(t); t.doing = nullptr;
 }
 static bool tags_done(SpuThread& t) { u32 open = t.mfc.tag_mask & t.mfc.stalled; return t.mfc.tag_update == 2 ? !open : t.mfc.tag_update == 1 ? !t.mfc.tag_mask || t.mfc.tag_mask != open : true; }
 
@@ -736,3 +748,4 @@ u32 spu_stop(Spu& c, u8*, u32 signal, u32 next) {
 }
 void spu_bad(Spu& c, u32 pc, const char* why) { SpuThread* t = (SpuThread*)c.thread; stop("%s at %X: %s (link %X)", t ? t->name : "SPU", pc, why, spu::w0(c, 0)); }
 }
+namespace tmx { void spu_wait_news(u32 ea, u32 size, const u8* seen, u32 also, u32 value) { rt::wait_news(ea, size, seen, also, value); } }

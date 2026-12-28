@@ -33,4 +33,5 @@
     ('pads', 'notice_stays("");', '', 'playerlost'),
     ('dialogs', '6000000 }); if (notices.size() > 5) notices.erase(notices.begin() + (notices.front().until == STAYS))', '6000000 }); if (notices.size() > 5) notices.erase(notices.begin())', 'playerlost'),
     ('pads', 'if (who && !(who & (who - 1))) notice_stays(t); else notice(t, 0);', '', 'playerdialogs'),
+    ('pause_self', 'if (const int x = said; x >= 0) return x != 0; const char* e', 'static const char* e', 'pausesetting'), ('pause_self', 'void pause_background(bool x) { said = x;', 'void pause_background(bool) {', 'pausesetting'),
 ]

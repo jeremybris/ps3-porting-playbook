@@ -4,6 +4,7 @@
 #include "dialogs.h"
 #include "../src/stage.h"
 #include "program.h"
+#include "game.h"
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -12,6 +13,7 @@ namespace tmx::rt { bool card_unused(); extern void (*program_ends)(int); extern
 namespace tmx::one {
 using namespace tmx::rt; namespace setup = rex::ui::setup;
 double since_start() { FILETIME a, b, c, d, n; GetProcessTimes(GetCurrentProcess(), &a, &b, &c, &d); GetSystemTimePreciseAsFileTime(&n); auto v = [](FILETIME t) { return (u64)t.dwHighDateTime << 32 | t.dwLowDateTime; }; return (double)(v(n) - v(a)) / 1e7; }
+const char* game_standard(const char* part, const char* name) { return game.standard ? game.standard(part, name) : nullptr; }
 void log(const std::string& s) { rt::log("%s", s.c_str()); }
 static std::mutex m; static std::condition_variable wake; static ui::Scene scene; static ui::Picture front; static u64 wanted = 1; static std::atomic<bool> playing; static bool let_go, gone; static std::atomic<int> key; static std::thread painter; static void (*drawn)();      // m: all of these; wanted grows when there is something new to paint
 static void changed() { wanted++; wake.notify_all(); }

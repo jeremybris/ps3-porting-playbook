@@ -21,6 +21,7 @@
 namespace tmx::look { const Messages& messages() { static const Messages none{}; return none; } }      // a game without launcher/look/pictures.cpp: from_game stays null and this is never asked
 #endif
 namespace tmx::rt {
+extern std::atomic<u32> capture_asked; extern const bool capture_key;      // gcm.cpp: F9
 // ---- keys and focus, from the window's messages: they do not see what is typed into other programs, and Alt+Enter is no Enter
 static std::atomic<u8> keys[256]; static std::atomic<bool> front, pointer_seen{ true }; static constexpr UINT kPointer = WM_APP + 78;        // kPointer: the input layer says that the mouse or a controller leads now
 static SHORT key_state(int k) { return keys[k & 255] ? (SHORT)0x8000 : (SHORT)0; }
@@ -94,6 +95,7 @@ static bool message(HWND h, UINT m, WPARAM a, LPARAM b, LRESULT& out) {
     case WM_KILLFOCUS: let_go(); return false;
     case WM_MOUSEACTIVATE: if (LOWORD(b) == HTCLIENT && !front) { out = MA_ACTIVATEANDEAT; return true; } return false;                        // the click that brings the window to the front is no shot
     case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+        bool typing; { Lock l(ui); typing = shown && dialog.typing; } if (capture_key && (a == VK_F9 || (a == '0' && !typing))) { if (!(b & 1 << 30)) capture_asked = 1; return true; }      // 0 as well: F9 alone is a key for the screen or the sound on many laptops
         if (m == WM_SYSKEYDOWN && (a == VK_RETURN || a == VK_F4)) return false; if (a == VK_F11 && !(b & 1 << 30)) { SendMessageW(h, WM_SYSKEYDOWN, VK_RETURN, 1 << 29); return true; }
         { Lock l(ui); if (key_for_dialog(a)) { return false; } }      // on to TranslateMessage's letters
         int k = (int)a, own = (int)MapVirtualKeyW(((UINT)b >> 16 & 0xFF) | (b & 1 << 24 ? 0xE000u : 0), MAPVK_VSC_TO_VK_EX); if (b & 1 << 30 && !keys[k & 255]) return m == WM_SYSKEYDOWN && k != VK_SPACE;     // the repetition of a press that was not for the game: it answered a question, or the window was not in front

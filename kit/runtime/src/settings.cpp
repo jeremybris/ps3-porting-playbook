@@ -118,15 +118,18 @@ std::string settings_renewed(const std::string& old) {
         size_t e = bare.find('='), c = l.find(';'); if (e != bare.npos) { std::string n = lower(trim(bare.substr(0, e))); const Entry* last = nullptr; for (auto& x : all) if (x.part == part && x.name == n) { x.used = true; last = &x; } if (last) { std::string s = n + " = " + last->value; if (c != l.npos) { s.resize(std::max(s.size() + 1, c), ' '); s += l.substr(c); } l = s; } } out += l + "\n"; }
     rest(part); std::string again; for (auto& x : all) if (!x.used) { if (again != x.part) out += "\n[" + (again = x.part) + "]\n"; out += x.name + " = " + x.value + "\n"; x.used = true; } return out;
 }
+static void own_standards() {                                         // what the game wants otherwise than the kit counts wherever the file says nothing that can be used, also at the first start
+    if (game.standard) for (auto& s : kSettings) if (const char* own = game.standard(s.part, s.name); own && *own && fits(s, own) && !getenv(s.variable)) _putenv_s(s.variable, own);
+}
 void settings_load() {
     std::string name = paths.user + "/settings.ini"; for (size_t i = name.find_first_of("/\\"); i != name.npos; i = name.find_first_of("/\\", i + 1)) if (i) CreateDirectoryA(name.substr(0, i).c_str(), nullptr);
-    if (GetFileAttributesA(name.c_str()) == INVALID_FILE_ATTRIBUTES) { std::string d = defaults(); FILE* f = fopen(name.c_str(), "wb"); if (!f || fwrite(d.data(), 1, d.size(), f) != d.size()) log("%s cannot be written, the settings are the defaults", name.c_str()); if (f) fclose(f); return; }
-    FILE* f = fopen(name.c_str(), "rb"); if (!f) { log("%s cannot be read, the settings are the defaults", name.c_str()); return; } std::string t; char b[4096]; for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) t.append(b, n); fclose(f); void settings_wrong(const std::string&);
+    if (GetFileAttributesA(name.c_str()) == INVALID_FILE_ATTRIBUTES) { std::string d = defaults(); FILE* f = fopen(name.c_str(), "wb"); if (!f || fwrite(d.data(), 1, d.size(), f) != d.size()) log("%s cannot be written, the settings are the defaults", name.c_str()); if (f) fclose(f); own_standards(); return; }
+    FILE* f = fopen(name.c_str(), "rb"); if (!f) { log("%s cannot be read, the settings are the defaults", name.c_str()); own_standards(); return; } std::string t; char b[4096]; for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) t.append(b, n); fclose(f); void settings_wrong(const std::string&);
     if (std::string s = settings_renewed(t); !s.empty()) {
         std::string aside; for (int i = 1; i < 100; i++) { aside = paths.user + "/settings.old" + (i > 1 ? std::to_string(i) : "") + ".ini"; if (GetFileAttributesA(aside.c_str()) == INVALID_FILE_ATTRIBUTES) break; } t = s; bool ok = MoveFileA(name.c_str(), aside.c_str());
         if (ok) { FILE* n = fopen(name.c_str(), "wb"); ok = n && fwrite(s.data(), 1, s.size(), n) == s.size(); if (n) ok &= !fclose(n); } std::string where = aside.substr(aside.rfind('/') + 1); if (ok) { log("settings.ini was one of the first version. Its keys mean something else now and start anew, the rest is taken over. The old file is %s", where.c_str()); settings_wrong("it was from an older version: the keys start anew, the rest is kept. The old file is " + where); } else log("settings.ini is one of the first version and cannot be renewed on the disk (Windows error %lu)", GetLastError());
     }
-    for (auto& w : settings_apply(t, true)) { log("settings.ini, %s", w.c_str()); settings_wrong(w); }
+    for (auto& w : settings_apply(t, true)) { log("settings.ini, %s", w.c_str()); settings_wrong(w); } own_standards();
 }
 #endif
 }

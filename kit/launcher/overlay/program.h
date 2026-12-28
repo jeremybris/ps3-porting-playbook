@@ -16,5 +16,6 @@ void listen(Calls);                                                   // from no
 [[noreturn]] void play();                                             // never comes back: the runtime ends the program
 int engine(int argc, char** argv);                                    // the game alone, as the variables TMX_... say it; also the step that makes the shaders. For tests and for our own children
 double since_start();                                                 // seconds since Windows made this process
+const char* game_standard(const char* part, const char* name);        // game.standard (runtime/src/game.h); nullptr when the game has none
 void log(const std::string&);                                         // into the game's log
 }
