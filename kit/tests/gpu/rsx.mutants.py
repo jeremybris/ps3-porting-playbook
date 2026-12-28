@@ -1,5 +1,11 @@
 # mistakes for rsx.cpp: file, original, mistake, tests that should notice one of them
 [
+ ('rsx.cpp', 'if (whole > 0) size[i] = whole;', '', 'rsx'),
+ ('rsx.cpp', '? size[i] / whole : 1;', '? 1 : 1;', 'rsx'),
+ ('rsx.cpp', 'std::ceil(size[i] - 0.01f)', 'std::ceil(size[i])', 'rsx'),
+ ('rsx.cpp', '(v.clip_offset[0] + 1) * k[0] - 1', 'v.clip_offset[0] * k[0]', 'rsx'),
+ ('rsx.cpp', '1 - (1 - v.clip_offset[1]) * k[1]', 'v.clip_offset[1] * k[1]', 'rsx'),
+ ('rsx.cpp', 'whole_viewport(c, d.viewport, even); d.topology', 'd.viewport[0] = c.bound.width * c.scale[0]; d.viewport[1] = c.bound.height * c.scale[1]; d.topology', 'rsx'),
  ('rsx.cpp', ' || memcmp(d.range, o.range, sizeof d.range)', '', 'rsx'),
  ('rsx.cpp', 'if (floats) d.bias[0] *= 128;', '', 'rsx'),
  ('rsx.cpp', 'if (floats) { d.range[0] = s.f(0x394); d.range[1] = s.f(0x398); }', '', 'rsx'),
