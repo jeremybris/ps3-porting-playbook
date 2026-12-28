@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: SPURS jobs of an early SDK
+- **`tools/scan/spu_programs.py`** finds jobs without a JOBCRT header (seen in a program for system software 1.93). They are known by the four words behind the signature, in both forms seen there: the fourth is a branch to the next instruction, or further on inside the image. They were listed as UNKNOWN before and not translated. A word in the data that points to one with a length behind it gives the size, but makes no job of an image that begins otherwise: images linked for a fixed place are named in the same way. Those stay under UNKNOWN, now with the length that was found. Test: `tests/scan/spu_programs_test.py`.
+
 ## 27 December 2026: programs with several TOCs
 - **`tools/ppu/analyze.cpp`**: a program whose TOC outgrows 64 KB has several, and functions known only by a descriptor with another TOC than the entry point's were not found. A word counts as a TOC if it lies in the same segment as the first, stands behind at least 64 addresses of code, and most of the different ones among them lie behind the end of a function (`blr`, `bctr`, `b`, or padding). Or if a linker's stub (`std r2; addis r2; addi r2`) leads there from a known one or back: one part had only 34 descriptors, and a word of ordinary data stood behind 63 addresses. The number alone is not enough: a program with one TOC had tables of records in which two small numbers looked like an address of code and a pointer followed, up to 2,017 times for the same pointer. That would have made 18 TOCs more and cut functions into pieces. If there is more than one TOC, the translator prints them. Test `tests/ppu/tocs_test.py`, with a made-up program.
 
