@@ -96,6 +96,7 @@ LIB(cellOskDialogUnloadAsync) {  // ({ result, room in characters without the 0 
 // The look of the console's keyboard, which is not drawn: only checked
 LIB(cellOskDialogAddSupportLanguage) { return OK; }
 LIB(cellOskDialogSetKeyLayoutOption) { return A(0) && A(0) <= 3 ? OK : OSK_PARAM; }
+LIB(cellOskDialogSetInitialKeyLayout) { return A(0) <= 2 ? OK : OSK_PARAM; }     // the system's, that of a phone, a full one: the player has a keyboard. The limit as in RPCS3 (from memory)
 LIB(cellOskDialogSetLayoutMode) { return OK; }
 LIB(cellOskDialogGetSize) { stop("cellOskDialogGetSize: the size of the console's keyboard is not known"); }   // imported, but no code of the game calls it
 
