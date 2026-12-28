@@ -120,6 +120,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **4.17 A line that counts as there at once came in pieces.** A game leaves room in its graphics commands, puts a jump to itself (a gate) at the beginning of the room and of every 128 bytes in it, and lets an SPU write over them. It relies on such a line being there in one step. We copied it from front to back, so the gate could be open before the rest had come, and the reader took the commands of an earlier picture for new ones. A test that widens the gap shows it a few times in 100,000 lines. The game stopped in 3 of its runs, 1.5 to 2.5 minutes after the start, each time with another message, and ran through in others. Our first cure, for a fault that we had only read in the code, was for something else.
 **Rule:** what the console does in one step needs an order here: whatever lets somebody in goes last. Write the reader's last jumps and the writer's last places into the log of such a stop before you guess. Here it showed that the wrong command was already a right one a moment after it had been read, so somebody was still writing.
 
+**4.18 Less load made fights slow.** Raw SPUs watched a count of jobs without a pause. We let them sleep until the game raises it. But it does so in two places, and only one of them woke the SPU. In a fight the queue behind the other filled up, the game slept 30 ms at a time for it, and 34 pictures in a row came at 7 a second.
+**Rule:** search the whole program for **every** store that writes the word. A profile shows mostly the common one (our conclusion). Test in a fight too.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.
@@ -152,6 +155,8 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 
 **5.15 All white, and right as soon as we looked.** A scene was far too bright, but every recorded frame showed it as it should be. Recording writes all targets back to memory, and one of them was a single pixel: the mean brightness, which the game's processor reads without telling anybody. **Rule:** if looking at a fault makes it go away, ask what the looking does besides. And test the repair without the tool that hid the fault.
 
+**5.16 An old answer belonged to another lamp.** A count of visible pixels that wasn't there yet was answered with the count that its place had held before. But the game gives the places to its lamps in turn. 1,748 of 2,395 late answers were wrong by more than a fifth, the glow became far too strong, and the picture went white beside a fire. **Rule:** an old answer may only stand in for a new one if both belong to the same object. The same address doesn't prove that.
+
 ## 6. Things tied to the frame rate
 
 **6.1 There is no single switch.** About 580 lines had changed in the end. **Rule:** plan the search by kinds ([PLAYBOOK.md, step 11](PLAYBOOK.md#11-unlocked-frame-rate)).
@@ -174,6 +179,10 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **6.9 The answer lies in the game's own clock.** The second game has one structure with its clocks and one function that counts timers down, used in 375 places. **Rule:** find that structure first, then all its readers, and follow each value to its **last** use. One use lay 180 lines behind the load. It was where every enemy chooses its target.
 
 **6.10 The game plays a recorded controller.** One scripted scene moves by a recording with one entry per frame. At 120 FPS it was over after a quarter of the time. No constant and no counter gave it away. **Rule:** compare scenes that run by themselves too, by places at fixed times.
+
+**6.11 Above 60 pictures a second, button presses were lost.** The speed of the game was right, but at 120 only 2 of 14 short presses fired the gun, at 144 only 1. The game reads the controller on a thread of its own every 16 ms and takes the input over once a picture. A new press got lost when a picture had no fresh look. With a pause that follows the rate, two looks a picture, it was 14 of 14. **Rule:** after a change of the rate, count short presses at every rate too, not only speed.
+
+**6.12 The rate stopped at 90.** Set before the start, 120 came. Raised step by step in the running game, it stayed at 90: the game has two frame timers, and we knew one of them only by the value it starts with. After the first change it was a stranger. **Rule:** count the game's timers, know each again at every value you may have given it, and test the change in the running game, more than once.
 
 ## 7. Release
 
@@ -246,3 +255,5 @@ For the second game we wrote a program that plays by itself: it finds the way, a
 **10.4 We measured what we had thought of.** Clock, driving, jumping and shots were right at every frame rate; the fog and the stairs were not. **Rule:** let a tool compare everything in memory at two frame rates (`kit/tools/rate_scan.py`), then measure whole movements by hand.
 
 **10.5 A test program that ends in the middle looks right.** In a game without films, our system tests stopped at the 21st of 151. The lines before it said "right", so nobody noticed. **Rule:** the runner knows how many tests there are before it begins, names the one that ended the program, and goes on with the next.
+
+**10.6 Nobody had seen the shaders before.** In 189 s of play, 298 pipelines were made while a draw waited. We knew one kind of archive, this game packs its shaders in its own. Now we catch each where the game opens it: at a first start the waiting fell from 5.11 s to 1.46, and to 0.34 with states learnt from earlier play. **Rule:** for stutter, look at first draws early. The log says how many shaders were found beforehand, and zero is a warning.
