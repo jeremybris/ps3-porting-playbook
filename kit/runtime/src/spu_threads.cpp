@@ -53,6 +53,7 @@ struct Group {
 struct RawSpu {                                                       // what lies at E0000000 + number * 100000: local store, and from +40000 on the registers, of which there are only these
     SpuThread* t; u32 number; std::atomic<bool> made, runs; SRWLOCK gate = SRWLOCK_INIT; u32 lsa, eah, eal, size, mask, npc; bool has_npc;      // gate: one access at a time
     u32 bytes, pieces, from, low;                                     // the load that is under way, for the log
+    u32 event, int_mask, int_latched, life; bool event_full; std::atomic<bool> served;      // interrupts of class 2, under interrupt_lock. event: the interrupt mailbox
 };
 constexpr u32 RAW_AT = 0xE0000000, RAW_STEP = 0x100000, RAW_COUNT = 5; static RawSpu raws[RAW_COUNT];
 static SRWLOCK all_lock = SRWLOCK_INIT; static CONDITION_VARIABLE group_ended = CONDITION_VARIABLE_INIT; static std::map<u32, Group*> groups; static u32 group_ids = 0x04000100;
@@ -420,9 +421,16 @@ void wait_news(u32 ea, u32 size, const u8* seen, u32 also, u32 value) {
 }
 static bool tags_done(SpuThread& t) { u32 open = t.mfc.tag_mask & t.mfc.stalled; return t.mfc.tag_update == 2 ? !open : t.mfc.tag_update == 1 ? !t.mfc.tag_mask || t.mfc.tag_mask != open : true; }
 
+// ---- interrupts of raw SPUs, class 2: 1 = there is a word in the interrupt mailbox, 2 = the SPU has stopped by itself. The first cannot be taken back while the word is there (the chip raises it again), so none gets lost
+enum : u32 { INT_MAILBOX = 1, INT_STOPPED = 2 }; static SRWLOCK interrupt_lock = SRWLOCK_INIT; static CONDITION_VARIABLE interrupt_news = CONDITION_VARIABLE_INIT;
+struct IntLocked { IntLocked() { AcquireSRWLockExclusive(&interrupt_lock); } ~IntLocked() { ReleaseSRWLockExclusive(&interrupt_lock); } };
+static u32 int_status(const RawSpu& r) { return r.int_latched | (r.event_full ? INT_MAILBOX : 0); }
+static void raw_event(SpuThread& t, u32 x) {
+    RawSpu& r = *t.raw; wait_until(t, "room in its interrupt mailbox", false, false, [&] { IntLocked l; if (r.event_full) return false; r.event = x; r.event_full = true; r.int_latched |= INT_MAILBOX; return true; }); WakeAllConditionVariable(&interrupt_news);
+}
 // ---- what a thread sends to PPU queues
 static void user_event(SpuThread& t, u32 x) {
-    if (t.raw) stop("%s writes %X to its interrupt mailbox: an interrupt on the PPU, which is not written yet (at %X)", t.name, x, t.c.at);
+    if (t.raw) { raw_event(t, x); return; }
     u32 code = x >> 24, value = x & 0xFFFFFF; if (!t.out_full) stop("%s: event %X without its data (at %X)", t.name, x, t.c.at); u32 data = t.out; t.out_full = false; u64 r;
     if (code < 128) { u32 port = code & 63, q; { Shared s(t); q = t.ports[port]; } r = q ? event_send(q, USER_KEY, t.id, (u64)port << 32 | value, data) : ENOTCONN_; if (r == ESRCH_) r = ENOTCONN_; }
     else if (code == 128 || code == 192) { if (value > 63) r = EINVAL_; else { Ppu c{}; c.r[3] = data; c.r[4] = 1ull << value; r = find_syscall(87)(c, g); } } else stop("%s: event of kind %X (at %X)", t.name, code, t.c.at);
@@ -440,7 +448,7 @@ static void start_image(SpuThread& t) {
     for (int i = 0; i < 4; i++) c.r[3 + i] = _mm_set_epi64x((s64)t.args[i], 0); c.r[1] = _mm_set_epi32(LS - 16, 0, 0, 0);
 }
 static void end_thread(SpuThread& t) {                                // by the thread itself, as the last thing it does
-    t.doing = nullptr; if (t.raw) { t.raw->runs = false; return; } AllLocked l; Group& o = *t.group; if (--o.running) return; o.state = Group::READY; o.ended = true; if (!o.cause) { o.cause = 2; o.status = 0; } log("%s: all threads of the group have ended (cause %u, status %X)", t.name, o.cause, o.status);
+    t.doing = nullptr; if (t.raw) { { IntLocked i; t.raw->runs = false; if (!t.dying) t.raw->int_latched |= INT_STOPPED; } WakeAllConditionVariable(&interrupt_news); return; } AllLocked l; Group& o = *t.group; if (--o.running) return; o.state = Group::READY; o.ended = true; if (!o.cause) { o.cause = 2; o.status = 0; } log("%s: all threads of the group have ended (cause %u, status %X)", t.name, o.cause, o.status);
     WakeAllConditionVariable(&group_ended);
 }
 static void tell_to_die(Group& o, SpuThread* but) { for (u32 i = 0; i < 8; i++) if (o.t[i] && o.t[i] != but) { o.t[i]->dying = true; poke(*o.t[i]); } }
@@ -577,8 +585,11 @@ static RawSpu& raw_at(Ppu& c, u32 ea, u32 size, const char* what) {
 // Taking and leaving the gate are barriers of the processor: whatever the game stored before is there when the SPU sees the register change
 struct Gate { RawSpu& r; explicit Gate(RawSpu& x) : r(x) { AcquireSRWLockExclusive(&r.gate); } ~Gate() { ReleaseSRWLockExclusive(&r.gate); } };
 static u32 raw_load(Ppu& c, u32 ea, u32 size) {
-    RawSpu& r = raw_at(c, ea, size, "load"); Gate in(r); u32 o = ea % RAW_STEP;
-    switch (o) { case 0x43014: return 0; case 0x4322C: return r.mask; }   // a command is always taken, and done when the store that gave it is over
+    RawSpu& r = raw_at(c, ea, size, "load"); Gate in(r); SpuThread& t = *r.t; u32 o = ea % RAW_STEP;
+    switch (o) { case 0x43014: return 0; case 0x4322C: return r.mask;
+    case 0x44004: { u32 x; { Shared s(t); x = t.out; t.out_full = false; } poke(t); return x; }      // an empty one gives the last word again
+    case 0x44014: { u32 events; { IntLocked l; events = r.event_full; } Shared s(t); return events << 16 | (4 - (u32)t.in.size()) << 8 | (u32)t.out_full; } }      // words for the interrupt, room for words to the SPU, words for the PPU
+      // a command is always taken, and done when the store that gave it is over
     stop("%s: load from register %X, %s, which is not written yet (link %X)", r.t->name, o, raw_register(o), (u32)c.lr);
 }
 static void raw_store(Ppu& c, u32 ea, u32 x, u32 size) {
@@ -592,6 +603,7 @@ static void raw_store(Ppu& c, u32 ea, u32 x, u32 size) {
     case 0x4321C: r.mask = x; return;
     case 0x4400C: { bool full; { Shared s(t); full = t.in.size() >= 4; if (full) t.in.back() = x; else t.in.push_back(x); } poke(t); if (full) log("%s: its mailbox is full, %X takes the place of the last word", t.name, x); return; }   // may come before the start, and stays there over a stop
     case 0x4401C: raw_run(r, x); return;
+    case 0x5400C: case 0x5C00C: signal(t, o == 0x5C00C, x); return;
     case 0x44034: if (r.runs) stop("%s gets an address to start at (%X) while it runs", t.name, x); if (x & 3 || x >= LS) stop("%s: %X is no address to start at", t.name, x); r.npc = x; r.has_npc = true; return;      // bit 0 would let interrupts in
     }
     stop("%s: store of %X to register %X, %s, which is not written yet (link %X)", t.name, x, o, raw_register(o), (u32)c.lr);
@@ -600,12 +612,24 @@ SYS(160, raw_spu_create) {                                            // (number
     if (!A(0)) return EFAULT_; if (A(1)) stop("a raw SPU with attributes (at %X), which nobody has read yet", A(1)); AllLocked l; u32 k = 0, n = 0; for (auto& r : raws) n += r.made; while (k < RAW_COUNT && raws[k].made) k++;
     if (n >= raw_spus || k == RAW_COUNT) { log("no raw SPU: %u are made, the game asked for %u when it began", n, raw_spus); return EAGAIN_; }
     RawSpu& r = raws[k]; u32 at = RAW_AT + k * RAW_STEP; if (!commit(at, LS)) stop("Windows has no memory left for the local store of a raw SPU"); if (!r.t) r.t = another(g + at); find_images(); SpuThread& t = *r.t; r.number = k; r.lsa = r.eah = r.eal = r.size = r.mask = 0; r.has_npc = false;
-    memset(&t.c, 0, sizeof t.c); t.c.ls = t.ls; t.c.thread = &t; memset(t.code_map, 0, sizeof t.code_map); fresh(t); t.in.clear(); t.out_full = t.sig_full[0] = t.sig_full[1] = t.sig_waits[0] = t.sig_waits[1] = t.sig_handed[0] = t.sig_handed[1] = false; t.sig_or = 0; t.group = nullptr; t.raw = &r; t.id = at; t.status = 0; snprintf(t.name, sizeof t.name, "raw SPU %u", k);
+    memset(&t.c, 0, sizeof t.c); t.c.ls = t.ls; t.c.thread = &t; memset(t.code_map, 0, sizeof t.code_map); fresh(t); t.in.clear(); t.out_full = t.sig_full[0] = t.sig_full[1] = t.sig_waits[0] = t.sig_waits[1] = t.sig_handed[0] = t.sig_handed[1] = false; t.sig_or = 0; t.group = nullptr; t.raw = &r; { IntLocked i; r.int_mask = r.int_latched = 0; r.event_full = false; } t.id = at; t.status = 0; snprintf(t.name, sizeof t.name, "raw SPU %u", k);
     r.runs = false; r.made = true; st32(m + A(0), k); log("raw SPU %u is made, its local store at %X", k, at); return OK;
 }
-SYS(153, raw_spu_set_int_stat) { AllLocked l; if (A(0) >= RAW_COUNT || !raws[A(0)].made) return ESRCH_; return A(1) > 2 ? EINVAL_ : OK; }      // (number, class, bits): the bits are taken back. No interrupt of a raw SPU is ever reported here, so there is none to take back
+// The interrupts, class 2 (0 is for errors, which end the program here). The tag names the SPU and the class; a thread that was made for interrupts gets it with 84
+static constexpr u32 TAG = 0x0A000000; static RawSpu* raw_of(u64 n) { return n < RAW_COUNT && raws[n].made ? &raws[n] : nullptr; }
+SYS(150, raw_spu_create_interrupt_tag) { AllLocked l; if (!raw_of(A(0))) return ESRCH_; if (A(1) && A(1) != 2) return EINVAL_; if (!A(3)) return EFAULT_; st32(m + A(3), TAG | A(0) << 8 | A(1)); return OK; }      // (number, class, which thread of the processor, tag*)
+SYS(151, raw_spu_set_int_mask) { AllLocked l; RawSpu* r = raw_of(A(0)); if (!r) return ESRCH_; if (A(1) && A(1) != 2) return EINVAL_; if (A(1)) { IntLocked i; r->int_mask = A(2); } WakeAllConditionVariable(&interrupt_news); return OK; }
+SYS(152, raw_spu_get_int_mask) { AllLocked l; RawSpu* r = raw_of(A(0)); if (!r) return ESRCH_; if (A(1) && A(1) != 2) return EINVAL_; IntLocked i; st64(m + A(2), A(1) ? r->int_mask : 0); return OK; }
+SYS(153, raw_spu_set_int_stat) { AllLocked l; RawSpu* r = raw_of(A(0)); if (!r) return ESRCH_; if (A(1) > 2) return EINVAL_; if (A(1) == 2) { IntLocked i; r->int_latched &= ~A(2); } return OK; }      // (number, class, bits): the bits are taken back
+SYS(154, raw_spu_get_int_stat) { AllLocked l; RawSpu* r = raw_of(A(0)); if (!r) return ESRCH_; if (A(1) > 2) return EINVAL_; IntLocked i; st64(m + A(2), A(1) == 2 ? int_status(*r) : 0); return OK; }
+SYS(163, raw_spu_read_puint_mb) { AllLocked l; RawSpu* r = raw_of(A(0)); if (!r) return ESRCH_; if (!A(1)) return EFAULT_; { IntLocked i; st32(m + A(1), r->event); r->event_full = false; r->int_latched &= ~INT_MAILBOX; } poke(*r->t); return OK; }      // (number, word*)
+SYS(84, interrupt_thread_establish) {                                 // (its number*, tag, thread, two values for its function)
+    static u32 numbers = 0x0B000000; const u32 tag = A(1), k = tag >> 8 & 0xFF; if (!A(0)) return EFAULT_; { AllLocked l; if ((tag & 0xFF0000FD) != TAG || !raw_of(k)) return ESRCH_; } if (!(tag & 2)) stop("a thread for the errors of raw SPU %u, which is not written yet", k); RawSpu& r = raws[k]; if (r.served.exchange(true)) return ESTAT_;
+    if (!thread_serves((u32)A64(2), { A64(3), A64(4) }, [&r, life = r.life](Thread&) { AcquireSRWLockExclusive(&interrupt_lock); while (life != r.life || !(int_status(r) & r.int_mask)) SleepConditionVariableSRW(&interrupt_news, &interrupt_lock, INFINITE, 0); ReleaseSRWLockExclusive(&interrupt_lock); })) { r.served = false; return ESRCH_; }
+    st32(m + A(0), ++numbers); log("raw SPU %u: its interrupts go to thread %08X", k, (u32)A64(2)); return OK;
+}
 SYS(161, raw_spu_destroy) {
-    u32 k = A(0); if (k >= RAW_COUNT) return ESRCH_; AllLocked l; RawSpu& r = raws[k]; if (!r.made) return ESRCH_; Gate in(r); if (r.runs) return EBUSY_; raw_said(r); raw_ends(r); r.made = false; VirtualFree(g + RAW_AT + k * RAW_STEP, LS, MEM_DECOMMIT);      // new memory is all zeros
+    u32 k = A(0); if (k >= RAW_COUNT) return ESRCH_; AllLocked l; RawSpu& r = raws[k]; if (!r.made) return ESRCH_; Gate in(r); if (r.runs) return EBUSY_; raw_said(r); raw_ends(r); { IntLocked i; r.life++; r.int_mask = 0; } r.served = false; r.made = false; VirtualFree(g + RAW_AT + k * RAW_STEP, LS, MEM_DECOMMIT);      // new memory is all zeros
     log("raw SPU %u is given back", k); return OK;
 }
 
@@ -673,6 +697,14 @@ bool spu_event_due(Spu& c, bool window) {
     if (!std::exchange(c.opened, false)) { t.windows = 0; die_if_told(t); return false; }
     if (++t.windows > 300) { die_if_told(t); Idle rests(t); t.doing = "an interrupt"; if (t.windows >= 2000) sleep_roughly(100); else if (patience < 100) SwitchToThread(); else rest_until(&t.poke, 100, [&] { return pending(t, t.mask) != 0; }); t.doing = nullptr; } return false;
 }
+// A store of the PPU into local store wakes nobody by itself. Who forgets to say it (spu_word_written) makes the SPU late by a millisecond at most, not deaf
+void spu_wait_word(u32 at, u32 value) {
+    SpuThread& t = *mine; const volatile u32* word = (const volatile u32*)(t.ls + (at & (LS - 4))); auto written = [&] { return _byteswap_ulong(*word) != value; }; die_if_told(t); if (written()) return;
+    Idle rests(t); if (counted) handover.rests++; t.doing = "a word of its local store";
+    if (!rest_until(&t.poke, patience, [&] { return t.dying.load(std::memory_order_relaxed) || written(); }) || t.dying) for (;;) { die_if_told(t); LONG seen = t.poke; if (written()) break; spu_sleep(t, seen, false, 1000); }
+    t.doing = nullptr;
+}
+void spu_word_written(u32 ea) { if (u32 k = (ea - RAW_AT) / RAW_STEP; ea >= RAW_AT && k < RAW_COUNT && raws[k].made && raws[k].t) poke(*raws[k].t); }
 u32 spu_read_channel(Spu& c, u8*, u32 k) {
     SpuThread& t = *(SpuThread*)c.thread; t.windows = 0; auto got = [&](std::deque<u32>& q) { u32 x = q.front(); q.pop_front(); return x; };
     switch (k) {
@@ -701,7 +733,7 @@ u32 spu_channel_count(Spu& c, u8*, u32 k) {
     case 27: return t.mfc.atomic_ready;
     case 28: return !t.out_full;
     case 29: { Shared s(t); return (u32)t.in.size(); }
-    case 30: if (t.raw) break; return 1;
+    case 30: if (t.raw) { IntLocked l; return !t.raw->event_full; } return 1;
     }
     stop("%s asks for the count of channel %u, which is not written yet (at %X)", t.name, k, c.at);
 }
@@ -723,9 +755,9 @@ void spu_write_channel(Spu& c, u8*, u32 k, u32 x) {
     case 22: t.mfc.tag_mask = x; return;
     case 23: t.mfc.tag_update = x; t.mfc.tag_ready = true; return;
     case 26: acknowledge(t, x); return;
-    case 28:                                                          // the PPU has no way yet to read the mailbox of a raw SPU (that would be an unknown register), so a second word waits for ever, as on the console. Being stopped ends it
-        if (t.raw && t.out_full) { log("%s has a second word (%X) for the PPU, which has not taken the first (%X): it waits (at %X)", t.name, x, t.out, c.at); wait_until(t, "room in its mailbox to the PPU", false, false, [&] { return !t.out_full; }); }
-        if (t.out_full) stop("%s: its mailbox to the PPU is full (at %X)", t.name, c.at); t.out = x; t.out_full = true; return;
+    case 28:                                                          // a second word waits until the PPU has taken the first. Being stopped ends it too
+        if (t.raw && t.out_full) { log("%s has a second word (%X) for the PPU, which has not taken the first (%X): it waits (at %X)", t.name, x, t.out, c.at); wait_until(t, "room in its mailbox to the PPU", false, false, [&] { Shared s(t); return !t.out_full; }); }
+        if (t.out_full) stop("%s: its mailbox to the PPU is full (at %X)", t.name, c.at); { Shared s(t); t.out = x; t.out_full = true; } return;
     case 30: user_event(t, x); return;
     }
     stop("%s writes %X to channel %u, which is not written yet (at %X)", t.name, x, k, c.at);

@@ -2,6 +2,7 @@
 #include "tape.h"
 #include "game_file.h"
 #include "rt.h"
+#include <memory>
 #include "game.h"
 #include "rate.h"
 #include "waits.h"
@@ -50,6 +51,7 @@ void rest(u64 n) { rest_short(n); step_aside(); }
 void clock_init() {  // waits exact to 1 ms; Windows 11 ignores that for programs without a visible window unless they say otherwise
     timeBeginPeriod(1); PROCESS_POWER_THROTTLING_STATE s{ PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION | PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0 }; SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s, sizeof s);
 }
+// Exact short sleeps keep a processor busy. A thread that asks for one after the other is waiting for something that takes long: after a millisecond of that it really sleeps, and is up to half a millisecond late
 SYS(141, timer_usleep) {
     const u64 us = A64(0); if (!(long_waits_sleep & WAITS_OF_THREADS)) { sleep_micros(us); return OK; }
     static thread_local u64 last, row; const u64 now = micros(); if (!us || us > 400) { row = 0; sleep_micros(us); return OK; }      // game.h: a millisecond of short sleeps in a row is a wait for something that takes long
@@ -152,8 +154,21 @@ void thread_exit(Thread& t, u64 value) {
 static u64 create(Ppu& c, u8* m) {
     s32 priority = (s32)A(3); if (priority < 0 || priority > 3071) return EINVAL_; u32 flags = (u32)A64(5); if (flags & ~3u) return EINVAL_;
     Thread* t = thread_create(A(6) ? text(m, A(6)) : "", A(1), A64(2), priority, (u32)A64(4), flags & 1); if (!t) return ENOMEM_;
+    if (flags & 2) { t->interrupt = true; st64(m + A(0), t->id); log("thread %08X \"%s\" is for interrupts, its function at %X", t->id, t->name, (u32)ld32(m + A(1))); return OK; }      // it begins when a device is given to it
     log("thread %08X \"%s\" starts at %X, priority %d, stack %X", t->id, t->name, (u32)ld32(m + A(1)), priority, t->stack_size); st64(m + A(0), t->id); thread_start(t); return OK;
 }
+// A thread for interrupts has no life of its own: its function runs from the top for every interrupt, until it says that this one is over (88). That call does not come back
+static thread_local jmp_buf* interrupt_over;
+bool thread_serves(u32 id, std::array<u64, 2> args, std::function<void(Thread&)> wait) {
+    AcquireSRWLockExclusive(&all_lock); auto i = all.find(id); Thread* t = i == all.end() ? nullptr : i->second; if (t && (!t->interrupt || t->native)) t = nullptr;
+    if (t) t->native = [args, wait](Thread& t) {
+        const auto fresh = std::make_unique<Ppu>(t.cpu); static thread_local jmp_buf here; interrupt_over = &here;
+        for (;;) { t.doing = "an interrupt"; wait(t); t.doing = nullptr; t.cpu = *fresh; t.cpu.r[2] = ld32(g + t.entry + 4); t.cpu.r[3] = args[0]; t.cpu.r[4] = args[1];
+            if (!setjmp(here)) { ((_JUMP_BUFFER*)&here)->Frame = 0; call(t.cpu, g, 0, (u32)ld32(g + t.entry)); stop("the function for interrupts of %s ends without saying that the interrupt is over", t.name); } }      // Frame 0: nothing on the way back needs undoing
+    };
+    ReleaseSRWLockExclusive(&all_lock); if (t) thread_start(t); return t != nullptr;
+}
+SYS(88, interrupt_thread_eoi) { if (!interrupt_over) stop("an interrupt is said to be over in a thread that has none"); longjmp(*interrupt_over, 1); }
 LIB(sys_ppu_thread_create) { return create(c, m); }
 LIB(sys_ppu_thread_exit) { thread_exit(self(c), A64(0)); }
 LIB(sys_ppu_thread_get_id) { st64(m + A(0), self(c).id); return OK; }

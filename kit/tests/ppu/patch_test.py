@@ -11,16 +11,21 @@ def run(T, lines):
 ON = 'if (tmx::code_state().on[tmx::FPS]) '
 with tempfile.TemporaryDirectory() as T:
     rc, _, plain = run(T, []); say(rc == 0 and len(plain) > 50, 'the program without patches')
-    for what, line, call in (('a call through a pointer (bctrl)', '2DE610 4E9E0421 tick FPS', '{ c.lr = 0x2DE614; call(c, m, 0x2DE610, (tmx::u32)c.ctr & ~3u); }'), ('a call (bl)', '3218C4 4BEA131D tick FPS', '{ c.lr = 0x3218C8; f_001C2BE0(c, m); }')):
+    # The places are looked for in the program itself, so any game will do: the first call of each kind that stands alone in its line, and the first word of each kind of jump
+    import struct; image = (R / 'exe/game/EBOOT.elf').read_bytes(); off, = struct.unpack_from('>Q', image, 32); _, _, o, va, _, fs, _ = struct.unpack_from('>IIQQQQQ', image, off); word = lambda at: struct.unpack_from('>I', image, o + at - va)[0]; text = [l for n in sorted(plain) for l in plain[n]]
+    def call_at(shape, good): return next((at, l) for l in text for m in [re.fullmatch(shape, l)] if m for at in [int(m[1], 16) - 4] if good(word(at)) and text.count(l) == 1)
+    def jump_at(good): return next(f'{va + i:X} {word(va + i):08X}' for i in range(0x20000, fs, 4) if good(word(va + i)))
+    through, line_through = call_at(r'\{ c\.lr = 0x([0-9A-F]+); call\(c, m, 0x[0-9A-F]+, \(tmx::u32\)c\.ctr & ~3u\); \}', lambda w: w & 0xFC0007FF == 0x4C000421); straight, line_straight = call_at(r'\{ c\.lr = 0x([0-9A-F]+); f_[0-9A-F]{8}\(c, m\); \}', lambda w: w & 0xFC000003 == 0x48000001)
+    for what, line, call in (('a call through a pointer (bctrl)', f'{through:X} {word(through):08X} tick FPS', line_through), ('a call (bl)', f'{straight:X} {word(straight):08X} tick FPS', line_straight)):
         rc, said, new = run(T, [line]); say(rc == 0, f'{what}: taken' + ('' if rc == 0 else '   ' + said.strip()[-120:]))
         d = [(a, b) for n in plain if n in new for a, b in zip(plain[n], new[n]) if a != b]; same = rc == 0 and plain.keys() == new.keys() and all(len(plain[n]) == len(new[n]) for n in plain)
         say(same and d == [(call, f'{ON}{{ if (tmx::code_state().tick) {{ {call} }} }} else {{ {call} }}')], '   one line is different, and it is the right one')
-    for what, line in (('a return (blr)', '461AC 4E800020'), ('a jump through a pointer (bctr)', '%s'), ('a branch', '2DE1D4 41820018'), ('a jump', '2DE338 4BFFFEB4')):
+    for what, line in (('a return (blr)', jump_at(lambda w: w == 0x4E800020)), ('a jump through a pointer (bctr)', '%s'), ('a branch', jump_at(lambda w: w & 0xFFFF0003 == 0x41820000)), ('a jump', jump_at(lambda w: w & 0xFC000003 == 0x48000000))):
         if '%s' in line:      # the first bctr of the program that is a jump table
             d = (R / 'exe/game/EBOOT.elf').read_bytes(); import struct; off, = struct.unpack_from('>Q', d, 32); _, _, o, va, _, fs, _ = struct.unpack_from('>IIQQQQQ', d, off)
             i = next(i for i in range(0, fs, 4) if d[o + i:o + i + 4] in (b'\x4E\x80\x04\x20', b'\x4E\x9E\x04\x20') and va + i > 0x20000); line = f'{va + i:X} {d[o + i:o + i + 4].hex().upper()}'
         rc, said, _ = run(T, [line + ' tick FPS']); say(rc != 0 and 'jumps cannot be replaced' in said, f'refused: {what} {line}' + ('' if rc else '   it was taken') + ('' if 'jumps' in said or not rc else '   ' + said.strip()[-100:]))
-    rc, said, _ = run(T, ['2DE610 4E9E0421 instead FPS']); say(rc != 0 and 'jumps cannot be replaced' in said, 'refused: `instead` of a call through a pointer')
+    rc, said, _ = run(T, [f'{through:X} {word(through):08X} instead FPS']); say(rc != 0 and 'jumps cannot be replaced' in said, 'refused: `instead` of a call through a pointer')
     # `turn`: the first comparison of each kind in the program; right after it the answer 'equal' is taken back in a picture without a new 1/30 s. The field of the condition register decides which bit
     import struct; d = (R / 'exe/game/EBOOT.elf').read_bytes(); off, = struct.unpack_from('>Q', d, 32); _, _, o, va, _, fs, _ = struct.unpack_from('>IIQQQQQ', d, off); W = [struct.unpack_from('>I', d, o + i)[0] for i in range(0, min(fs, 0x300000), 4)]
     is_cmp = lambda w: w >> 26 in (10, 11) or w & 0xFC0007BF == 0x7C000000; made = {}

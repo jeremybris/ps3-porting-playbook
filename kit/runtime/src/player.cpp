@@ -1,6 +1,7 @@
 // Between the player and the game: keys and mouse of the window, the console's own messages, questions, keyboard and notices drawn over the picture, and closing the window.
 // The panels are painted by the CPU, text by Windows (GDI), whenever something on them changes; surfaces.cpp lays the result over the picture (window.h). Sizes are for a window 720 high and grow with it.
 // Threads: message() runs on the window's thread, cover() and may_close() on the graphics thread, which also looks at the controllers for the dialogs; `ui` guards what both need.
+#include "game.h"
 #include "dialogs.h"
 #include "pads.h"
 #include "input.h"
@@ -76,10 +77,11 @@ static bool under(LPARAM b, bool press) {                             // ui held
 
 // ---- messages of the window
 // The pointer: there while the mouse leads (input_leader.h), and it stays until a controller, or in play a key that drives, is used. In play it is not on the picture as long as the mouse looks or steers; in menus, in the pause menu and over a
-// question it is. Another program in front: Windows decides
+// question it is, and with no_pointer_in_fullscreen (game.h) only in a window. Another program in front: Windows decides
+bool pointer_shown(bool in_front, bool whole_screen, bool mouse_leads, bool question, bool in_play) { return !in_front || (!whole_screen && mouse_leads && (question || !in_play)); }
 static bool pointer_wanted() {
-    if (!front) { HWND h = gpu::window(); if (h && GetForegroundWindow() == h) front = true; }      // Windows tells only the change: a window that was in front before anybody listened would count as behind for ever
-    return !front || (input::mouse_leads() && (asking || !(input::uses_mouse() || input::match_runs())));
+    HWND h = gpu::window(); if (!front && h && GetForegroundWindow() == h) front = true;      // Windows tells only the change: a window that was in front before anybody listened would count as behind for ever
+    return pointer_shown(front, no_pointer_in_fullscreen && h && GetWindowLongW(h, GWL_STYLE) & WS_POPUP, input::mouse_leads(), asking, input::uses_mouse() || input::match_runs());
 }
 static bool pointer_there() { CURSORINFO c{ sizeof c }; return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor; }
 static void show_pointer(HWND h) {

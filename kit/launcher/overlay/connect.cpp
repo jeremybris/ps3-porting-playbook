@@ -87,7 +87,7 @@ void overlay_start(bool on) {                                         // after p
 #if TMX_INPUT_LAYER
     pc::on_change([](const std::string& part, const std::string& name, const std::string& v) { if (part == "controls" || part == "keys" || part == "buttons") if (!input::set((part == "keys" ? "key." : part == "buttons" ? "pad." : "") + name, v)) log("the option %s cannot be \"%s\"", name.c_str(), v.c_str()); });
 #endif
-    pc::on_change([](const std::string& part, const std::string& name, const std::string& v) { if (part != "picture") return; if (name == "resolution") gpu::picture_size(gpu::lines_of(v.c_str()), 0); else if (name == "scale") gpu::picture_size(~0u, (float)atof(v.c_str())); else if (game.option) game.option(name, v); });
+    pc::on_change([](const std::string& part, const std::string& name, const std::string& v) { if (part != "picture") return; if (name == "resolution") gpu::picture_size(gpu::lines_of(v.c_str()), 0); else if (name == "scale") gpu::picture_size(~0u, (float)atof(v.c_str())); else { hdr::set(name, v); if (game.option) game.option(name, v); } });
     pc::on_change([](const std::string& part, const std::string& name, const std::string& v) {      // what used to count from the next start only
         if (part == "sound" && name == "on") sound_set(v != "0"); if (part != "picture") return; if (name == "fullscreen") gpu::window_change(v != "0", 0, 0); else if (u32 w = 0, h = 0; name == "window") { if (sscanf(v.c_str(), "%ux%u", &w, &h) == 2) gpu::window_change(-1, w, h); }
         else if (name == "vsync") { gpu::show_vsync(v != "0"); rate_ask(pc::value("frame_rate").c_str(), v != "0"); } else if (name == "fps") rate_ask(v.c_str()); });

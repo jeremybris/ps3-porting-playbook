@@ -1,5 +1,6 @@
 // The player's side: settings.ini, keys and focus out of window messages, dialogs answered with keys, mouse and controller, notices, closing. No window is opened: the messages go straight to the hooks.
 // TMX_PLAYER_SHOTS=folder writes every panel as a picture (BMP).
+#include "game.h"
 #include "test.h"
 #include "dialogs.h"
 #include "pads.h"
@@ -8,6 +9,7 @@
 #include "game.h"
 #include <map>
 #include "window.h"
+namespace tmx::rt { bool pointer_shown(bool in_front, bool whole_screen, bool mouse_leads, bool question, bool in_play); }      // player.cpp
 #include <set>
 namespace tmx::rt { std::vector<std::string> settings_apply(const std::string& text, bool to_environment); std::string settings_defaults(); void settings_load(); std::string settings_renewed(const std::string&); }
 using gpu::window_hooks; using gpu::Cover;
@@ -82,6 +84,7 @@ static void t_lost(Ppu& c) {
       player_drives(false); tmx::input::host.lost(0, true); CHECK(told() == 1); look(); quiet(); CHECK(!told()); tmx::input::host.lost(0, false); pause_host = was; tmx::input::pretend_gone(pad); pad = 0; for (int i = 0; i < 40 && !told(); i++) Sleep(20); CHECK(told()); quiet(); end();      // no player is known, or several: the game plays on, and the message goes by itself
 }
 static void t_dialogs(Ppu& c) {
+    for (int i = 0; i < 8; i++) { const bool leads = i & 1, asks = i & 2, plays = i & 4; CHECK(!pointer_shown(true, true, leads, asks, plays)); CHECK(pointer_shown(false, true, leads, asks, plays)); CHECK(pointer_shown(true, false, leads, asks, plays) == (leads && (asks || !plays))); }      // over the whole screen never, behind another program always
     begin(c); events.clear(); CHECK(!L(cellSysutilRegisterCallback, 0, native_descriptor(on_event), 0)); u32 f = native_descriptor(on_button), info = mem(128), data = mem(136); auto open = [&](u32 type, const char* t) { answers = button = 0; CHECK(!L(cellMsgDialogOpen2, type, str(t), f, 55, 0)); }; auto system = [&] { L(cellPadGetInfo2, info); return rd(info + 8); };
     auto quiet = [&] { for (int i = 0; i < 160 && look().pixels; i++) Sleep(50); }; quiet();      // a notice of the test before
     CHECK(!look().pixels); CHECK(system() == 0); open(0x191, "Confirm movie skip?"); Cover v = look(1280, 720, "question"); CHECK(v.pixels && v.pixels[0] >> 24 > 60 && (v.pixels[0] & 0xFFFFFF) == 0); CHECK(system() == 1); L(cellPadGetData, 0, data); CHECK(rd(data) == 0); Sleep(700); CHECK(answer(c) == 0);     // nobody answers for the player

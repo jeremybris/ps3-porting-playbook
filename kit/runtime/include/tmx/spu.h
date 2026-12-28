@@ -562,6 +562,9 @@ void spu_wait_news(u32 ea, u32 size, const u8* seen, u32 also, u32 value);
 // ---- native versions of programs and loops (runtime/src/effects_*.cpp). They put themselves in here; null where they are not linked or are turned off (TMX_NATIVE)
 using SpuNative = bool(Spu& c, u8* ls);                                     // does a whole job at its entry; false: it did nothing, the program has to run
 inline SpuNative* (*spu_natives)(const SpuProgram& p) = nullptr;            // asked by spu_run
+// For a program that watches a word of its local store until the PPU writes it, which on the PC keeps a processor busy: a native loop calls the first, and the game calls the second (code_hook) behind the store that ends the wait.
+void spu_wait_word(u32 at, u32 value);                                      // the calling SPU rests until the word at `at` is no longer `value`
+void spu_word_written(u32 ea);                                              // the PPU has stored something in the local store of a raw SPU: whoever rests there looks again
 // Loops, whole functions and pieces of programs: build/made/spu_natives.inc has them from the game's natives.txt (tools/game_file.py). The translated code calls them by their name, so without the list it does not compile
 #if __has_include("spu_natives.inc")
 #define LOOP(name, ...) inline void (*name)(u8* ls, u32 bias, __VA_ARGS__) = nullptr;
