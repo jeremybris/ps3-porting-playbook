@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 28 December 2026: system files that are not encrypted, and SPU code that writes itself
+Written by an AI (Claude). Found while a game of 2008 was ported and set up in an empty folder for the first time.
+- **The setup stood still at a file of the system software that is not encrypted** (`[data]` with `from = system ...`: the console's fonts, `launcher/src/prepare.cpp`). It was given to RPCS3, which never answers for one. Now it is only copied, as an ELF was already. A fault of this kind is not seen on the PC where the port was made, because the files are there already: **try the setup in an empty folder early.** Test: `unpack_test EMPTY_FOLDER RPCS3.EXE decrypt DISC UPDATE DEV_FLASH` in a game with such a file.
+- **Code that an SPU program writes for itself, to save and bring back registers** (`moves_at_once`, `runtime/src/spu_run.cpp`; test `spuowncode`): eight or more `lqa` or `stqa` in a row at a place that belongs to no known program, and the plain `bi` behind them, are done in one go and no longer one by one. The handler of interrupts of a geometry library of 2008 saves 76 registers that way and brings them back, 16,000 times a second. `interpreted` in the log counts them still; the list of `TMX_SPU_STEPS` does not.
+- **Look at `TMX_SPU_STEPS=1` early.** At the end of the log it lists where the interpreter had to begin. Here it was 1.38 billion instructions in 225 s: the handler itself, to which the program writes a jump at address 0, the place where it goes on, and the starts of jobs. Lines `entry` in `natives.txt` and the change above left 3.7 million.
+- **An `entry` in `natives.txt` that fits nothing ends the translation** (`translate.py`, test `tests/spu/entries_test.py`): another program, or an address without code. Before, the line did nothing and only the speed showed it.
+- **Measure speed on a quiet PC.** `LoadPercentage` of the processor beside every number: other work on the same PC made 33 ms a picture into 56.
+
 ## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
 Written by an AI (Claude). Found while a game of 2008 with photographs was ported. Nothing changes for a game that uses none of it.
 - **The console's photo album** (`cellPhotoExportInitialize`, `...FromFile`, `...Finalize`, `photo_export.cpp`): a picture that the game gives to it becomes a file in the folder `photos` beside the player's saved games, called as the game calls it, never over an older one. Test `photos`.

@@ -78,6 +78,7 @@ class Program:
         s.skips = {a: h for (image, sha, a), h in SKIPS.items() if image == p['image'] and hashlib.sha1(b).hexdigest() == sha}
         s.closely = hashlib.sha1(b).hexdigest() in CLOSELY and os.environ.get('TMX_SPU_CLOSELY') != '0'
         s.whole = {a: h for (image, sha, a), h in FUNCTIONS.items() if image == p['image'] and hashlib.sha1(b).hexdigest() == sha}
+        s.sha = hashlib.sha1(b).hexdigest()
         if s.kind == 0:
             sh = section_ranges(b) if p['kind'] == 'elf' else None; s.entry = p['entry']; s.pic = p['anywhere'] if 'anywhere' in p else p['kind'] == 'module' and p['loads'][0]['at'] < 0x200 and struct.unpack_from('>I', b, 24)[0] < 0x2000      # a module linked for the very beginning is a piece that other SPU code loads wherever it has room; with much empty memory (+18) it is a whole program for an SPU of its own. Where the index says it (anywhere), that counts
             for l in p['loads']:
@@ -237,6 +238,7 @@ class Program:
         if s.closely and os.environ.get('TMX_SPU_JOIN') != '0':   # a loop through a register that leads into another piece: one function
             s.table = {a: s.owner[a] for a in s.enter if a in s.code and a < 0x40000}; s.links(funcs); s.ways(funcs); funcs = s.functions(); s.owner = {a: f[0] for f in funcs for a in f}
         s.enter = {a for a in s.enter if a in s.code and a < 0x40000} | {f[0] for f in funcs}; s.table = {a: s.owner[a] for a in s.enter}; s.count = len(s.code); s.nfuncs = len(funcs)
+        if ALSO and (lost := sorted(a for image, sha, a in ALSO if image == s.p['image'] and a not in s.table and s.sha == sha)): sys.exit(f"{s.p['image']} has no code at {' '.join('%X' % a for a in lost)}, which the list names as an entry")
         s.back = {a + 4 for a in s.code if s.ins[a].op in ('brsl', 'brasl', 'bisl')} - s.calls - {f[0] for f in funcs}
         s.image(); s.links(funcs); s.ways(funcs); F = [Function(s, f) for f in funcs]; s.f = {x.me: x for x in F}
         s.keeps(F); s.needs(F)
@@ -1060,6 +1062,8 @@ def main():
     with concurrent.futures.ProcessPoolExecutor(min(8, os.cpu_count())) as ex: progs = list(ex.map(one_program, jobs))
     every = {**HOOKS, **SKIPS, **{k: (f,) for k, f in FUNCTIONS.items()}}; asked = {h[0] for h in every.values()}; seen = {h[0] for d in dirs for p in json.load(open(d / 'index.json'))['programs'] for (image, _, _), h in every.items() if image == p['image']}
     if asked - seen: sys.exit(f'native loops for programs that are not there: {" ".join(sorted(asked - seen))}')
+    there = {(j[2]['image'], hashlib.sha1((j[1] / j[2]['image']).read_bytes()).hexdigest()) for j in jobs if any(j[2]['image'] == x[0] for x in ALSO)}
+    if gone := sorted({x[0] for x in ALSO if x[:2] not in there}): sys.exit(f'entries for programs that are not there, or are other ones: {" ".join(gone)}')
     if gone := {k[0] for k in REPAIRS} - {j[2]['image'] for j in jobs}: sys.exit(f'repairs for programs that are not there: {" ".join(sorted(gone))}')
     names = [p[0] for p in progs]; reach = [p[3] for p in progs]
     for p in progs: made |= set(p[1])
