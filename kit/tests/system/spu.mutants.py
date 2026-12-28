@@ -82,4 +82,6 @@
     ('spu_threads', 'if (!entered) return false; spu_load', 'spu_load', 'spucopied'),
     ('spu_threads', 'if (i->second == ~0u) continue;', 'if (i->second == ~0u) break;', 'spucopied'),
     ('spu_threads', 'if (readable(images[i].begin, images[i].size)) movable.push_back(', 'movable.push_back(', 'spucopied'),
+    ('spu_threads', '|| ++hold.taken % hold.every) return;', ') return;', 'spuholds'), ('spu_threads', '|| ea != hold.line || !was_free', '|| ea != hold.line', 'spuholds'),
+    ('spu_threads', 'if (!hold.every || ea != hold.line ||', 'if (!hold.every ||', 'spuholds'), ('spu_threads', '|| !was_free || !ld32(g + ea) ||', '|| was_free ||', 'spuholds'), ('spu_threads', 'hold %u", name, hold.ms, ea, n); Sleep(hold.ms);', 'hold %u", name, hold.ms, ea, n);', 'spuholds'),
 ]

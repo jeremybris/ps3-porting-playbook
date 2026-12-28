@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 27 December 2026: a pause just where it hurts
+- **`TMX_HOLD_LINE=ADDRESS:EVERY:MS`** (hexadecimal, decimal, decimal), for tests: an SPU program that takes a lock (its conditional store changes the first word of this line from 0) stands still with the lock for MS milliseconds, every so many times, as if the system gave its thread no processor. The first 20 pauses and every 50th stand in the log. For hangs that come once in hours because one SPU has to lose its processor at one certain place (lesson 4.15). Nothing changes without the variable. Test: `spuholds`.
+
 ## 27 December 2026: a hidden run leaves the player's controllers alone
 - **With `TMX_HIDDEN_WINDOW` real controllers do not count.** A test of a new game ran hidden while somebody switched on a controller at the same PC: the buttons reached the game in the test, a menu opened and the player walked, and a game that shakes could have shaken it. Now SDL's drivers for them are off (Windows; the DualShock 3 has two of its own), and what still arrives is not taken, not even by the page that teaches a new controller. `TMX_PRESS` and `TMX_PLUG` work as before. **`TMX_REAL_CONTROLLERS=1`** lets them in, for a test of a real one. A run in a window that can be seen: as before. Test: `tests/input` ("hidden").
 
