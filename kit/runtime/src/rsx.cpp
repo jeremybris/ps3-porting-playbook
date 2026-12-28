@@ -186,8 +186,14 @@ static void scissor(const Chip& c, const State& s, bool drawing, s32 (&to)[4]) {
     to[0] = (s32)std::floor(x0 * sx); to[1] = (s32)std::floor(y0 * sy); to[2] = std::max(0, last(x1, sx, c.bound.width) - to[0]); to[3] = std::max(0, last(y1, sy, c.bound.height) - to[1]);
 }
 static StencilSide stencil_side(const State& s, bool back) { u32 m = back ? 0x34C : 0x32C; return { (u32)stencil_op(s(m + 16)), (u32)stencil_op(s(m + 24)), (u32)stencil_op(s(m + 20)), (u32)compare_op(s(m + 4)), s(m + 12) & 0xFF, s(m) & 0xFF, s(m + 8) & 0xFF }; }
+// The viewport of a target, in whole host pixels, and what the positions have to be multiplied with so that nothing moves (k: 1 where the size comes out even). 91 rows at 125 % are 113.75, and the image has 114: a card (Intel) that stops at the last row which lies
+// wholly inside the viewport never drew row 114, and what the memory held there before went into every blur that was made of the picture: a purple band along the lower edge
+static void whole_viewport(const Chip& c, float (&size)[2], float (&k)[2]) {
+    size[0] = c.bound.width * c.scale[0]; size[1] = c.bound.height * c.scale[1]; if (upscale::ratio_now() > 0) fill_image(c.bound, size[0], size[1]);
+    for (u32 i = 0; i < 2; i++) { const float whole = std::ceil(size[i] - 0.01f); k[i] = whole - size[i] > 0.01f ? size[i] / whole : 1; if (whole > 0) size[i] = whole; }      // 0.01: 1707 times a scale that float does not hold exactly is no 1708th column
+}
 static void dynamic_state(const Chip& c, const State& s, Dynamic& d) {
-    memset(&d, 0, sizeof d); float sx = c.scale[0], sy = c.scale[1]; d.viewport[0] = c.bound.width * sx; d.viewport[1] = c.bound.height * sy; if (upscale::ratio_now() > 0) fill_image(c.bound, d.viewport[0], d.viewport[1]); scissor(c, s, true, d.scissor);
+    memset(&d, 0, sizeof d); float sx = c.scale[0], sy = c.scale[1]; float even[2]; whole_viewport(c, d.viewport, even); scissor(c, s, true, d.scissor);
     d.range[1] = 1; const bool floats = depth_floats(s); if (floats) { d.range[0] = s.f(0x394); d.range[1] = s.f(0x398); }
     VkPrimitiveTopology t = topology_class(c.geo.topology); bool lines = t == VK_PRIMITIVE_TOPOLOGY_LINE_LIST, points = t == VK_PRIMITIVE_TOPOLOGY_POINT_LIST; u32 mode = lines || points ? 0 : polygon_mode(s); d.topology = c.geo.topology; d.restart = c.geo.restart && (t != c.geo.topology);
     d.line = c.can.wideLines ? std::clamp((s(0x3B8) & 0x1FF) / 8.0f * sy, c.limits.lineWidthRange[0], c.limits.lineWidthRange[1]) : 1;                              // in eighths
@@ -354,6 +360,7 @@ static void fill_vertex(Chip& c, const State& s) {
     // corners, and that has to be shifted with the rest. Smoke is drawn at half the size into the same pictures: half the way there
     if (upscale::shake.x != 0 && of_the_scene(c.bound)) { const float half = 1280.f > std::abs(s.f(0xA30)) * 3 ? 0.5f : 1; v.clip_offset[0] += 2 * upscale::shake.x * half / ((float)c.bound.width * c.scale[0]); v.clip_offset[1] -= 2 * upscale::shake.y * half / ((float)c.bound.height * c.scale[1]); }
     if (shaken(c, s)) { v.clip_offset[0] += shifted(c, 0); v.clip_offset[1] += shifted(c, 1); }
+    float size[2], k[2]; whole_viewport(c, size, k); if (k[0] != 1) { v.clip_scale[0] *= k[0]; v.clip_offset[0] = (v.clip_offset[0] + 1) * k[0] - 1; } if (k[1] != 1) { v.clip_scale[1] *= k[1]; v.clip_offset[1] = 1 - (1 - v.clip_offset[1]) * k[1]; }      // counted from the left and from the top
     v.first_index = c.geo.first_index; v.base_index = (s32)s(0x173C); v.frequency_modulo = s(0x1FC0); v.point_size = s.f(0x1EE0) * c.scale[1];       // the rest: fill_fragment
 }
 static u32 fill_fragment(Chip& c, const State& s) {                   // returns the number of constants
@@ -479,7 +486,7 @@ static void clear(Chip& c, const State& s, u32 x) {                         // 1
     if (part_colour || part_stencil) {                                // Vulkan's clears know no masks: a triangle over everything
         PipeKey k; memset(&k, 0, sizeof k); target_key(c, k); k.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; if (part_colour) for (u32 i = 0; i < k.targets; i++) if (k.formats[i]) k.mask[i] = (u8)mask;
         if (VkPipeline p = clear_pipe(k)->now) {
-            d.viewport[0] = c.bound.width * c.scale[0]; d.viewport[1] = c.bound.height * c.scale[1]; d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; d.line = d.range[1] = 1; if (part_stencil) { d.stencil_on = 1; d.side[0] = d.side[1] = { VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE, VK_COMPARE_OP_ALWAYS, 0xFF, write, ds.stencil }; }
+            float even[2]; whole_viewport(c, d.viewport, even); d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; d.line = d.range[1] = 1; if (part_stencil) { d.stencil_on = 1; d.side[0] = d.side[1] = { VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE, VK_COMPARE_OP_ALWAYS, 0xFF, write, ds.stencil }; }
             vkCmdBindPipeline(b, VK_PIPELINE_BIND_POINT_GRAPHICS, p); send_dynamic(c, b, d, true); vkCmdPushConstants(b, clear_layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, colour.color.float32); vkCmdDraw(b, 3, 1, 0, 0); c.state = ~0ull;   // another pipeline and layout: everything has to be sent again
         }
     }

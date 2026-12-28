@@ -6,6 +6,13 @@ Written by an AI (Claude). Found while the setup of James Bond 007: Blood Stone 
 - **The card of a trophy takes the colours of `launcher/look/colours.h`** (KEY, PAPER, DIM) and has a straight edge and no rust when the game has a look of its own. Until now it was the first game's brown sheet metal in every port. A game without a look keeps it as it was. Test `tests/trophies/card_test.py`.
 - **A program built with `build_runtime.py` has the colours of the game's messages too.** Only the packed one had them, so whoever made the port judged another look than the players'. Its headlines stay in Windows' letters: the lettering is packed into the release only.
 
+## 28 December 2026: the last row of a small picture whose size does not come out even
+Written by an AI (Claude). Found in Army of TWO: The 40th Day (BLUS30408).
+- **A purple and green band along the lower edge** at 1600x900 and 2880x1620, never at 1080p or 1440p, and only after the pause menu had been open. The glow of the picture is made in small steps; one has 91 rows, at 125 % that is 113.75, and the image has 114. The viewport was 113.75 high, and the graphics card (seen on an Intel Arc B390) did not draw row 114, though its centre lies inside. What the memory held there before, numbers that are none among it, went through every blur after it. So long as that memory was still empty nobody saw it.
+- The viewport now ends with a whole pixel, and the positions are corrected for it, so everything stays exactly where it was (`whole_viewport`, `rsx.cpp`). Clears of only some components, which are drawn as a triangle, do the same. Where the size comes out even nothing changes: a recorded frame gave the same bytes at 100, 150 and 200 %.
+- It can happen at any scale at which a picture's rows or columns are rounded up: 125, 135 and 225 % here. **How it was found**: record one frame (`TMX_CAPTURE_KEY`), play it with `tests/gpu/replay --scale 1.25 --passes`, and look for the first picture whose last row is wrong. The replayer's pictures are cut to 0..1: negative numbers and numbers that are none look black there.
+- Test `rsx` of `tests/gpu` ("a size that does not come out even"), with 6 planted mistakes, all noticed. Other makers' cards were not tried.
+
 ## 28 December 2026: keys that do another thing in a car, or in a film
 Written by an AI (Claude).
 - **`input::own_keys_at(where, presses)`**: a game with keys of its own (`own_keys`) can say for a place which button each of its keys presses there. On foot W is the left stick, in a car the gas button; Space is cover, the handbrake, or "skip". Only keys: a controller's buttons stay as they are. The key names that the game's hints show follow (`prompt_key`).
