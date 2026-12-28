@@ -16,6 +16,11 @@ static int failed; static void need(bool right, const char* what) { printf("%s %
 static std::vector<u8> head(bool fragment, u32 bytes, u8 flags) { std::vector<u8> h(32); memcpy(h.data(), "CGB", 4); h[8] = (u8)(bytes >> 8); h[9] = (u8)bytes; h[10] = fragment; h[11] = flags; return h; }
 static std::vector<u8> vertex(const char* text, u8 flags) { auto w = vertex_program(text); auto r = head(false, (u32)w.size() * 16, flags); for (auto& i : w) for (u32 x : i) for (int s = 24; s >= 0; s -= 8) r.push_back((u8)(x >> s)); return r; }
 static std::vector<u8> fragment(const char* text, u8 flags) { auto t = fragment_program(text); auto r = head(true, (u32)t.size(), flags); r.insert(r.end(), t.begin(), t.end()); return r; }
+// the same program with the older head: that, `parameters` of 48 bytes, the part that says how many instructions, and the text
+static std::vector<u8> older(const std::vector<u8>& v, u32 parameters) {
+    const u32 n = (u32)v.size() - 32, part = 32 + parameters * 48, text = part + 32; std::vector<u8> r(text + n); auto w = [&](u32 at, u32 x) { for (int i = 0; i < 4; i++) r[at + i] = (u8)(x >> (24 - i * 8)); }; const u32 h[8] = { 0x1B5B, 6, text + n, parameters, 32, part, n, text };
+    for (u32 i = 0; i < 8; i++) w(i * 4, h[i]); w(part, n / 16); memcpy(&r[text], &v[32], n); return r;
+}
 template <class F> static bool soon(const F& f) { for (int i = 0; i < 1000; i++) { if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(10)); } return false; }
 static Pipe* draw(const std::vector<u8>& v, const std::vector<u8>& f, u32 blend) {       // what a draw with these two asks for
     static auto text = std::make_unique<tmx::rt::gpu::TextMemory>(); static auto s = std::make_unique<State>(); memset((void*)s.get(), 0, sizeof(State)); s->memory = text.get(); Program p; if (!program_from(v.data(), p)) return nullptr; place_program(*s, p, text->text); if (!program_from(f.data(), p)) return nullptr; place_program(*s, p, text->text);
@@ -34,6 +39,7 @@ int main(int n, char** a) {
     const auto v = vertex("MOV o0, v0; MOV o1, v3", 2), f = fragment("MOV R0, f1", 2), f2 = fragment("MUL R0, f1, f1", 7), other = fragment("ADD R0, f1, f1", 3); auto late = [] { return pipe_stats.late.load(); };
     if (undrawn) { program_opened(v.data()); need(soon([] { return pipe_stats.taken == 1; }), "one program is opened, nothing is drawn"); chip_stop(); need(store_has("programs_met"), "it is kept"); end(); return 0; }
     if (!again) {
+        for (u32 parameters : { 1u, 400u }) { Program p; const auto o = older(v, parameters); need(program_from(o.data(), p) && !p.fragment && p.text == std::vector<u8>(v.begin() + 32, v.end()), parameters == 1 ? "the older head is known" : "also with more parameters before the text than a program of the newer form is long"); }
         auto broken = v; broken[0] = 'X'; program_opened(broken.data()); auto odd = f; odd[9] = 8; program_opened(odd.data()); need(pipe_stats.opened == 0, "what is no program is not taken");
         for (int i = 0; i < 3; i++) for (auto* p : { &v, &f, &f2 }) program_opened(p->data()); need(pipe_stats.opened == 3, "three programs, opened three times each, count once each"); need(soon([] { return pipe_stats.taken == 3; }), "all three are new");
         if (!device.libraries) puts("this card has no general parts: a first draw waits here as it did"); else {

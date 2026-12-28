@@ -108,7 +108,7 @@ void lines_looked_at() {
 TM_INLINE void changed(u32 ea, u32 size) { if (!flush_way) _mm_mfence(); if (line_sleepers.load(std::memory_order_relaxed)) line_changed(ea, size); }
 TM_INLINE void copy_line(u8* to, const u8* from) { for (u32 i = 0; i < 128; i += 16) _mm_store_si128((V*)(to + i), _mm_load_si128((const V*)(from + i))); }
 // All 128 bytes as they stood at one moment, as an SPU gets them. The number tells of conditional stores only; a plain store that comes during the copy is seen by looking again: whoever stores first an address and then a count must not be read as the new count with the old address
-static u32 read_line(u32 ea, u8* to) { for (;;) { u32 v = line_read(ea); copy_line(to, g + ea); _ReadWriteBarrier(); if (!same_line(g + ea, to)) continue; _ReadWriteBarrier(); if (*(volatile u32*)&line_version(ea) == v && same_line(g + ea, to)) return v; } }      // plain stores raise no version, so the content is looked at twice: or a flag at the end could come with old data from the beginning
+static u32 read_line(u32 ea, u8* to) { for (;;) { u32 v = line_read(ea); copy_line(to, g + ea); _ReadWriteBarrier(); if (!same_line(g + ea, to)) continue; _ReadWriteBarrier(); if (*(volatile u32*)&line_version(ea) == v) return v; } }
 static bool line_lost(SpuThread& t) { return *(volatile u32*)&line_version(t.line) != t.version || !same_line(g + t.line, t.kept); }
 // TMX_HOLD_LINE=ADDRESS:EVERY:MS (hexadecimal, decimal, decimal), for tests: a program that takes a lock in this line (its first word was 0 and is not any more) stands still with it for MS milliseconds, every so many times, as if the system gave its thread no processor
 static struct Hold { u32 line = 0, every = 0, ms = 0; std::atomic<u32> taken{ 0 }, held{ 0 }; Hold() { if (const char* e = getenv("TMX_HOLD_LINE"); e && sscanf_s(e, "%x:%u:%u", &line, &every, &ms) != 3) every = 0; } } hold;
@@ -173,22 +173,29 @@ static bool part_arrives(const SpuProgram& q, const SpuPart& s, u32 at, u32 ea, 
 static const u8* image_bytes(const SpuProgram& q) { if (q.guest) return g + spu_place(q) + q.file; for (Wanderer& w : wanderers) if (kSpuList[w.number] == &q) return w.code.data(); return nullptr; }
 static bool begins(const u8* ls, const u8* image, const SpuProgram& q, u32 bias) { const u32 n = q.hi - q.lo, e = q.entry - q.lo; return !memcmp(ls + q.lo + bias, image, std::min(n, 128u)) && (e < 128 || !memcmp(ls + q.entry + bias, image + e, std::min(n - e, 64u))); }
 static void stands(Spu& c, const SpuProgram& q, u32 bias) { spu_load(c, &q, bias, q.lo + bias, q.hi + bias); map_code(*(SpuThread*)((u8*)&c - offsetof(SpuThread, c))); }
+static bool image_there(u32 i) {                                       // a program of a library that is not loaded stands where there is no memory. Once there, always there: asking Windows is slow
+    static std::vector<u8> there(kSpuProgramCount); const SpuProgram& q = *kSpuList[i]; if (there[i] || !q.guest) return true; if (!readable(spu_place(q) + q.file, q.hi - q.lo)) return false; there[i] = 1; return true;
+}
 static bool job_at(Spu& c, const u8* ls, u32 pc) {                     // a whole job that begins at pc
     for (u32 i = 0; i < kSpuProgramCount; i++) {
-        const SpuProgram& q = *kSpuList[i]; if (q.kind != 1 || !q.relocatable || !spu_is_ours(i) || pc < q.entry - q.lo) continue; const u32 bias = pc - q.entry; if (bias & 15 || q.hi + bias > LS || q.lo + bias > pc) continue;
+        const SpuProgram& q = *kSpuList[i]; if (q.kind != 1 || !q.relocatable || !spu_is_ours(i) || pc < q.entry - q.lo) continue; const u32 bias = pc - q.entry; if (bias & 15 || q.hi + bias > LS || q.lo + bias > pc || !image_there(i)) continue;
         if (const u8* image = image_bytes(q); image && begins(ls, image, q, bias) && !memcmp(ls + q.lo + bias, image, q.hi - q.lo)) { stands(c, q, bias); return true; } }
     return false;
 }
+// A copy that the game made before a mistake of it was put right (find_images) begins otherwise than the image does now: that is the same program too, and its translation is the right one
+static bool begins_as_before(const u8* ls, const SpuProgram& q, u32 bias) { for (const Wanderer& w : movable) if (kSpuList[w.number] == &q && begins(ls, w.code.data(), q, bias)) return true; return false; }
 static bool as_image(const u8* ls, const SpuProgram& q, u32 bias, u32 lo, u32 hi) {      // is the code of it that is still known in local store what its image says? Between the pieces of code lies data, which may change
     if (in_parts(q)) {                                                 // its segments don't stand side by side in the file as they do here
         for (u32 k = 0; k < q.part_count; k++) for (u32 i = 0; i < q.run_count; i++) { const SpuPart& s = q.parts[k]; const u32 a = std::max({ q.runs[i][0], s.at, lo }), b = std::min({ q.runs[i][1], s.at + s.bytes, hi, LS }); if (a < b && memcmp(ls + a, g + spu_place(q) + s.file + (a - s.at), b - a)) return false; }
         return true; }
-    const u8* image = image_bytes(q); if (!image) return true; for (u32 i = 0; i < q.run_count; i++) { const u32 a = std::max(q.runs[i][0] + bias, lo), b = std::min({ q.runs[i][1] + bias, hi, LS }); if (a < b && memcmp(ls + a, image + (a - bias - q.lo), b - a)) return false; } return true;
+    const u8* image = image_bytes(q); if (!image) return true; auto same = [&](const u8* image) { for (u32 i = 0; i < q.run_count; i++) { const u32 a = std::max(q.runs[i][0] + bias, lo), b = std::min({ q.runs[i][1] + bias, hi, LS }); if (a < b && memcmp(ls + a, image + (a - bias - q.lo), b - a)) return false; } return true; };
+    if (same(image)) return true; for (const Wanderer& w : movable) if (kSpuList[w.number] == &q && same(w.code.data())) return true; return false;
 }
 static bool moved(Spu& c, const u8* ls, u32 pc) {                      // a job begins at pc. true: something else stands there than was known, look again
     u32 k = 0; while (k < c.loaded_count && !(pc >= c.loaded[k].lo && pc < c.loaded[k].hi && spu_find(*c.loaded[k].program, c.loaded[k].bias, pc))) k++; if (k == c.loaded_count) return false;
     const auto l = c.loaded[k]; const SpuProgram& q = *l.program; const u8* image = image_bytes(q); if (!image || q.hi + l.bias > LS) return false;
     if (begins(ls, image, q, l.bias)) { if ((l.lo == q.lo + l.bias && l.hi == q.hi + l.bias) || memcmp(ls + q.lo + l.bias, image, q.hi - q.lo)) return false; stands(c, q, l.bias); return true; }      // it is there as a whole again
+    if (begins_as_before(ls, q, l.bias)) return false;
     if (job_at(c, ls, pc)) return true;
     static std::atomic<bool> said; if (!said.exchange(true)) log("%s: at %X stands no longer %s, but a job that nobody knows: interpreted", ((SpuThread*)((u8*)&c - offsetof(SpuThread, c)))->name, pc, q.name);
     spu_overwritten(c, k, l.lo, l.hi);      // nobody knows how long the new one is: it may also cover what was known further on (the place it was copied from, say), and a branch to there would run the old translation on its data
@@ -265,13 +272,13 @@ static void copy(u8* to, const u8* from, u32 n) {                     // ascendi
     switch (n) { case 1: *(volatile u8*)to = *from; return; case 2: *(volatile u16*)to = *(const u16*)from; return; case 4: *(volatile u32*)to = *(const u32*)from; return; case 8: *(volatile u64*)to = *(const u64*)from; return; }
     for (; n >= 32; n -= 32, to += 32, from += 32) _mm256_storeu_si256((__m256i*)to, _mm256_loadu_si256((const __m256i*)from)); if (n) _mm_storeu_si128((V*)to, _mm_loadu_si128((const V*)from));
 }
-// An SPU that waits for a signal has it in the same moment. Here its thread has to wake up first, and a second signal would overwrite the first, which nobody has seen (a loader sends the numbers of its jobs like this):
-// so the first one is handed over, and the channel is empty again
 static void copy_large(u32 ea, const u8* from, u32 n) {               // to main memory: as it stands, or line by line if there are gates. The chip sees memory by the megabyte
     for (u32 k; n; ea += k, from += k, n -= k) { k = std::min(n, 0x100000 - (ea & 0xFFFFF)); const u32 word = gate_word(ea); if (!word || !any_gate(ea, k, word)) [[likely]] { copy(g + ea, from, k); continue; }
         for (u32 i = 0, l; i < k; i += l) { l = std::min(k - i, 128 - (ea + i & 127)); if (const u32 gate = gates(ea + i, l, word + i)) copy_gates_last(ea + i, from + i, l, gate); else copy(g + ea + i, from + i, l); } }
 }
 TM_INLINE void copy_out(u32 ea, const u8* from, u32 n) { if (n < 32) copy(g + ea, from, n); else copy_large(ea, from, n); }
+// An SPU that waits for a signal has it in the same moment. Here its thread has to wake up first, and a second signal would overwrite the first, which nobody has seen (a loader sends the numbers of its jobs like this):
+// so the first one is handed over, and the channel is empty again
 static void signal(SpuThread& t, u32 k, u32 x) { { Shared s(t); if (t.sig_waits[k]) { t.sig_waits[k] = false; t.sig_given[k] = x; t.sig_handed[k] = true; } else { t.sig[k] = t.sig_or >> k & 1 && t.sig_full[k] ? t.sig[k] | x : x; t.sig_full[k] = true; } } poke(t); }
 }
 namespace tmx { static void keep_beside_log(const rt::SpuThread& t); }

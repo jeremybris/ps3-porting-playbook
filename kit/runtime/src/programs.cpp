@@ -84,7 +84,7 @@ static bool program_at(const u8* p, size_t bytes, size_t& whole, Program* to) { 
     const u8* t = p + 32; if (!p[10]) { for (u32 i = 0; i < n; i += 16) if ((t[i + 15] & 1) != (i + 16 == n)) return whole = 0, false; }                     // only the last instruction ends the program
     if (to) { to->fragment = p[10]; memcpy(to->head, p, 32); to->text.assign(t, t + n); } return true;
 }
-bool program_from(const u8* head, Program& to) { size_t whole; return program_at(head, 32 + 1024 * 16, whole, &to); }
+bool program_from(const u8* head, Program& to) { size_t whole; return program_at(head, older_head(head) ? 1u << 18 : 32 + 1024 * 16, whole, &to); }      // the older form has its parameters before the text, and says itself how long it is
 void programs_in(const u8* d, size_t bytes, std::vector<Program>& to) {
     Program x; size_t whole; const u8* end = d + bytes; auto next = [&](const u8* p, u8 mark) { const u8* q = p < end ? (const u8*)memchr(p, mark, (size_t)(end - p)) : nullptr; return q ? q : end; };
     for (const u8 *p = d, *c = next(d, 'C'), *o = next(d, 0x1B);;) {                                     // the next one of either form: "CGB", or 00 00 1B 5B or 5C

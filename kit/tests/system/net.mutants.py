@@ -40,9 +40,9 @@
     ('l10n', 'a >= 0xC2 && a < 0xE0', 'a >= 0xC0 && a < 0xE0', 'l10n'),
     ('l10n', '(x < 0x800 || surrogate(x))', '(x < 0x800)', 'l10n'),
     ('l10n', 'if (surrogate(x)) return 0;', '', 'l10n'),
-    ('l10n', 'if (k > room - n)', 'if (n >= room)', 'l10n'),
+    ('l10n', 'r = SOURCE_ILLEGAL; break; } if (to) { if (k > room - n) { r = DESTINATION_FULL; break; } memcpy(m + to + n, b, k); } i++;', 'r = SOURCE_ILLEGAL; break; } if (to) { if (n >= room) { r = DESTINATION_FULL; break; } memcpy(m + to + n, b, k); } i++;', 'l10n'),
     ('l10n', 'if (result) st32(m + left_at, left);', 'st32(m + left_at, left);', 'l10n'),
-    ('l10n', '(x >> 6 & 0x3F)', '(x >> 6 & 0x1F)', 'l10n'),
+    ('l10n', 'o[1] = (u8)(0x80 | (x >> 6 & 0x3F))', 'o[1] = (u8)(0x80 | (x >> 6 & 0x1F))', 'l10n'),
     ('net', 'dialog_round++; dialog = NO_DIALOG;', 'dialog = NO_DIALOG;', 'netstate'),
     ('net', 'dialog_round++; dialog = NO_DIALOG;', 'dialog_round++;', 'netstate'),
 ]

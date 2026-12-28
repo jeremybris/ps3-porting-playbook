@@ -1,5 +1,5 @@
 [  # file, original, mistake, the test that should notice
-    ('np', 'if (A(0) < 0x20000) return NP_INSUFFICIENT_BUFFER;', 'if (A(0) <= 0x20000) return NP_INSUFFICIENT_BUFFER;', 'npsignedout'),
+    ('np', 'if (size < 0x20000) return NP_INSUFFICIENT_BUFFER;', 'if (size <= 0x20000) return NP_INSUFFICIENT_BUFFER;', 'npsignedout'),
     ('np', 'st32(m + A(0), ~0u); return OK)', 'st32(m + A(0), 0); return OK)', 'npsignedout'),
     ('np', '!A(1), return ENOENT_)', '!A(1), return NP_OFFLINE)', 'npsignedout'),
     ('np', 'MANAGER(sceNpManagerSubSignin, !A(1), return NP_OFFLINE)', 'MANAGER(sceNpManagerSubSignin, !A(1), return OK)', 'npsignedout'),
