@@ -29,6 +29,7 @@
     ('spu_threads', 'if (maps_code(t, lsa, n) || maps_image(ea, n)) code_arrives', 'if (maps_code(t, lsa, n) || n >= 64 && maps_image(ea, n)) code_arrives', 'spuarrivals'),
     ('spu_threads', 'if (loaded_sum(t.c) != was) map_code(t);', '', 'spucode'),
     ('spu_run', 'if (p && p->kind == 1 && spu_moved && spu_moved(c, ls, pc)) continue;', '', 'spujobs'),
+    ('spu_threads', 'if (in_parts(q)) {   ', 'if (false) {   ', 'spujobs'), ('spu_threads', 'g + spu_place(q) + s.file + (a - s.at), b - a)) return false; }', 'g + spu_place(q) + s.file + (a - s.at), b - a)) continue; }', 'spujobs'),
     ('spu_run', 'if (p && p->kind == 1 && spu_moved &&', 'if (p && p->kind == 1 && !strange && spu_moved &&', 'spujobs'),
     ('spu_threads', '    if (job_at(c, ls, pc)) return true;\n    return false;', '    return false;', 'spujobs'),
     ('spu_threads', '&& (e < 128 || !memcmp(ls + q.entry + bias, image + e, std::min(n - e, 64u)));', ';', 'spujobs'),
