@@ -14,11 +14,11 @@ static void doubts(Ppu& c) {
     // PUT moves while the reader works: it never stands still. After the lists, so that a wrong count of steps shows up
     told = 0; u32 m = n; a = tell(); word(offset(list) | 2); word(0); b = tell(SLOW); flush(); Sleep(20); d = tell(); u32 e = tell(); flush(); Sleep(20); go_on(); until(n - m + 1); same(a, b); later(b, d); same(d, e);
     // a gate that opens before the reader is there, with a jump or with nothing
-    for (u32 open : { 1, 0 }) { told = 0; m = n; a = tell(SLOW); b = tell(); u32 gate = at; word(0x20000000 | offset(at)); d = tell(); e = tell(); flush(); Sleep(20); CHECK(told == 1); put(gate, open ? 0x20000000 | offset(gate + 4) : 0); go_on(); until(n - m); same(a, b); later(b, d); same(d, e); }
+    u64 gates = gpu::statistics.gates; for (u32 open : { 1, 0 }) { told = 0; m = n; a = tell(SLOW); b = tell(); u32 gate = at; word(0x20000000 | offset(at)); d = tell(); e = tell(); flush(); Sleep(20); CHECK(told == 1); put(gate, open ? 0x20000000 | offset(gate + 4) : 0); go_on(); until(n - m); same(a, b); later(b, d); same(d, e); CHECK(gpu::statistics.gates == ++gates); }      // and it counts as the end of a wait
     // a gate where the reader waits
-    told = 0; m = n; a = tell(); u32 gate = at; word(0x20000000 | offset(at)); b = tell(); flush(); Sleep(30); CHECK(told == 1); put(gate, 0); until(n - m); later(a, b);
+    told = 0; m = n; a = tell(); u32 gate = at; word(0x20000000 | offset(at)); b = tell(); flush(); Sleep(30); CHECK(told == 1); put(gate, 0); until(n - m); later(a, b); CHECK(gpu::statistics.gates == ++gates);
     // a gate inside a list
-    told = 0; m = n; a = tell(SLOW); u32 inner = io + 0x90000; word(offset(inner) | 2); d = tell(); was = at; at = inner; gate = at; word(0x20000000 | offset(at)); b = tell(); word(0x00020000); at = was; flush(); Sleep(20); put(gate, 0); go_on(); until(n - m); later(a, b); same(b, d);
+    told = 0; m = n; a = tell(SLOW); u32 inner = io + 0x90000; word(offset(inner) | 2); d = tell(); was = at; at = inner; gate = at; word(0x20000000 | offset(at)); b = tell(); word(0x00020000); at = was; flush(); Sleep(20); put(gate, 0); go_on(); until(n - m); later(a, b); same(b, d); CHECK(gpu::statistics.gates == ++gates);
     L(cellGcmSetUserHandler, 0);
 }
 static int wanted = _putenv("TMX_SHELF=1"); static Test t1("doubt", doubts);                       // before the reader starts

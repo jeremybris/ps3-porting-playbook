@@ -13,6 +13,7 @@
 #include "programs.h"
 #include "mirror.h"
 #include "shelf.h"
+#include "tiles.h"
 #include "upscale.h"
 #include "game.h"
 #include <algorithm>
@@ -56,6 +57,7 @@ static u64 map_io(u32 ea, u32 io, u32 size) {
 static u64 to_offset(u32 ea, u32& offset) { if (ea >= kLocal && ea < kLocal + kLocalSize) { offset = ea - kLocal; return OK; } u16 p = io_of_ea[ea >> 20]; if (p == 0xFFFF) return GCM_FAILURE; offset = (u32)p << 20 | (ea & 0xFFFFF); return OK; }
 
 // ---- the reader of the command queue
+static gpu::Tiles tiles;                                              // tiled areas of main memory (tiles.h)
 static u32 rd(u32 a) { return (u32)ld32(g + a); }
 struct GameMemory final : gpu::Memory {                               // what the chip's offsets lead to. Mapped memory lies in pieces of a megabyte; those that follow each other in the game's memory are one piece
     static u32 place(gpu::Space s, u32 offset, u32 size) {
@@ -66,10 +68,21 @@ struct GameMemory final : gpu::Memory {                               // what th
         if (u32 a = place(s, offset, size)) { f(a, 0, size); return true; } bool all = true;
         for (u32 at = 0; at < size;) { u32 n = std::min(size - at, 0x100000 - (offset + at & 0xFFFFF)), a = (u64)offset + at < 0x20000000 ? place(s, offset + at, n) : 0; f(a, at, n); all &= a != 0; at += n; } return all;
     }
-    u8* at(gpu::Space s, u32 offset, u32 size) override { u32 a = place(s, offset, size); return a ? g + a : nullptr; }
-    bool read(gpu::Space s, u32 offset, void* to, u32 size) override { return pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) memcpy((u8*)to + at, g + a, n); else memset((u8*)to + at, 0, n); }); }
-    bool write(gpu::Space s, u32 offset, const void* from, u32 size) override { return pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) memcpy(g + a, (const u8*)from + at, n); }); }
-    bool written(gpu::Space s, u32 offset, u32 size, std::vector<u32>& pages) override {                       // from Windows' record of written pages (memory_init asks for it)
+    u8* at(gpu::Space s, u32 offset, u32 size) override { if (s == gpu::MAIN && tiles.first(offset, (u64)offset + std::max(1u, size))) return nullptr; u32 a = place(s, offset, size); return a ? g + a : nullptr; }
+    template <bool kOut, class C> static bool tiled(gpu::Space s, u32 offset, u32 size, bool& all, u8* rows, C copy) {      // false: no tiled area here. copy(address or 0, which byte, how many)
+        if (s != gpu::MAIN || !tiles.first(offset, (u64)offset + size)) return false; all = true;
+        tiles.split(offset, size, [&](u32 from, u32 n) { all &= pieces(s, from, n, [&](u32 a, u32 at, u32 m) { copy(a, from - offset + at, m); }); },
+            [&](const gpu::Tile& t, u32 from, u32 n) { if (const u32 a = place(s, t.from, t.to - t.from)) { t.template copy<kOut>(g + a, from - t.from, rows + (from - offset), n); return; } t.each(from - t.from, n, [&](u32 stands, u32 row, u32 m) { const u32 a = t.from + stands < t.to ? io_address(t.from + stands) : 0; all &= a != 0; copy(a, t.from + row - offset, m); }); }); return true;
+    }
+    bool read(gpu::Space s, u32 offset, void* to, u32 size) override { if (bool all; tiled<true>(s, offset, size, all, (u8*)to, [&](u32 a, u32 at, u32 n) { if (a) memcpy((u8*)to + at, g + a, n); else memset((u8*)to + at, 0, n); })) return all; return pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) memcpy((u8*)to + at, g + a, n); else memset((u8*)to + at, 0, n); }); }
+    bool write(gpu::Space s, u32 offset, const void* from, u32 size) override { if (bool all; tiled<false>(s, offset, size, all, (u8*)from, [&](u32 a, u32 at, u32 n) { if (a) memcpy(g + a, (const u8*)from + at, n); })) return all; return pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) memcpy(g + a, (const u8*)from + at, n); }); }
+    bool written(gpu::Space s, u32 offset, u32 size, std::vector<u32>& pages) override {                       // a page of a tiled area holds pieces of many rows: all rows that could lie in it count as written
+        if (s != gpu::MAIN || !tiles.first(offset & ~0xFFFu, ((u64)offset + size + 0xFFF) & ~0xFFFull)) return written_pages(s, offset, size, pages); const u32 begin = offset & ~0xFFFu; const u64 end = std::min<u64>(((u64)offset + size + 0xFFF) & ~0xFFFull, 0x20000000u); if (begin >= end) return true; bool known = true;
+        tiles.split(begin, (u32)(end - begin), [&](u32 from, u32 n) { known &= written_pages(s, from, n, pages); }, [&](const gpu::Tile& t, u32 from, u32 n) {
+            const u32 unit = t.unit(); for (u32 k = (from - t.from) / unit * unit; k < from + n - t.from; k += unit) { const u32 many = std::min(unit, t.to - t.from - k); static std::vector<u32> some; some.clear(); known &= written_pages(s, t.from + k, many, some); if (!some.empty()) for (u32 p = (t.from + k) >> 12; p < (t.from + k + many + 0xFFF) >> 12; p++) pages.push_back(p); } });
+        return known;
+    }
+    static bool written_pages(gpu::Space s, u32 offset, u32 size, std::vector<u32>& pages) {                       // from Windows' record of written pages (memory_init asks for it)
         u32 from = offset & ~0xFFFu; u64 end = std::min<u64>((u64)offset + size + 0xFFF & ~0xFFFull, s == gpu::LOCAL ? kLocalSize : 0x20000000u); if (from >= end) return true; static void* list[4096]; bool known = true;
         pieces(s, from, (u32)(end - from), [&](u32 a, u32 at, u32 n) { if (!a) return;
 #ifndef __linux__
@@ -79,7 +92,7 @@ struct GameMemory final : gpu::Memory {                               // what th
         return known;
     }
 #ifdef __linux__
-    bool written_runs(gpu::Space s, u32 offset, u32 size, std::vector<std::pair<u32, u32>>& runs) override { bool known = true; pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) known &= host::written_runs(g + a, n, [&](u32 from, u32 to) { runs.push_back({ (offset + at + from) >> 12, (offset + at + to) >> 12 }); }); }); return known; }
+    bool written_runs(gpu::Space s, u32 offset, u32 size, std::vector<std::pair<u32, u32>>& runs) override { if (s == gpu::MAIN && tiles.first(offset, (u64)offset + size)) return false; bool known = true; pieces(s, offset, size, [&](u32 a, u32 at, u32 n) { if (a) known &= host::written_runs(g + a, n, [&](u32 from, u32 to) { runs.push_back({ (offset + at + from) >> 12, (offset + at + to) >> 12 }); }); }); return known; }
 #endif
 };
 static GameMemory game_memory; static gpu::State chip{};              // everything about the chip belongs to the thread "graphics"
@@ -222,9 +235,10 @@ u32 gate_word(u32 ea) {                                                // game.h
     if (!control) return 0; const u16 p = *(volatile u16*)&io_of_ea[ea >> 20 & 0xFFF]; return p == 0xFFFF ? 0 : 0x20000000 | (u32)p << 20 | (ea & 0xFFFFF);
 }
 u32 commands_read() { return control ? io_address(rd(control + 4)) : 0; }      // game.h: where the drawing thread reads
+static bool gate_ahead = false;                                       // released() stopped at a closed gate
 static u32 released(u32 at, u32 back) {                               // how many steps of run_queue's loop lie ahead before PUT or a closed gate: what they draw was written before they were released, that is before now
-    u32 put = rd(control), n = 0; for (; at != put && n < 1u << 18; n++) {
-        u32 a = io_address(at); if (!a) break; u32 h = rd(a); if ((h & 0xE0000003) == 0x20000000 || (h & 3) == 1) { u32 to = (h & 3) == 1 ? h & 0xFFFFFFFC : h & 0x1FFFFFFC; if (to == at) break; at = to; }
+    u32 put = rd(control), n = 0; gate_ahead = false; for (; at != put && n < 1u << 18; n++) {
+        u32 a = io_address(at); if (!a) break; u32 h = rd(a); if ((h & 0xE0000003) == 0x20000000 || (h & 3) == 1) { u32 to = (h & 3) == 1 ? h & 0xFFFFFFFC : h & 0x1FFFFFFC; if (to == at) { gate_ahead = true; break; } at = to; }
         else if ((h & 3) == 2) { if (back) break; back = at + 4; at = h & 0xFFFFFFFC; } else if ((h & 0xFFFF0003) == 0x00020000) { if (!back) break; at = back; back = 0; } else if (h & 0xA0030003) break; else at += 4 + (h >> 18 & 0x7FF) * 4;
     }
     return n;
@@ -242,23 +256,43 @@ static std::atomic<u64> reader_at{ 0 };                                // where 
 // The jump right behind a flip, read before the flip is done. The console's flip takes no time, ours waits for the screen. A game whose own label stands before the flip takes that label as the end of the picture and
 // writes the next one over the jump meanwhile: read afterwards, it is the middle of some new command. 0: no jump, not handed over yet, or a gate, which is to be read when it opens
 static u32 jump_behind(u32 at) { if (at == rd(control)) return 0; _ReadWriteBarrier(); const u32 a = io_address(at); if (!a) return 0; const u32 h = rd(a), to = (h & 0xE0000003) == 0x20000000 ? h & 0x1FFFFFFC : (h & 3) == 1 ? h & 0xFFFFFFFC : at; return to == at ? 0 : to; }
+// The console's chip fetches commands ahead of what it does. A game that writes its label for "this picture is done" before the flip writes the next picture's commands over the flip and the jump behind it as soon as it sees that label:
+// harmless there, here a flip to screen 1010101 or a command that is none, whenever the PC is busy. So before a label can be seen, the next commands are taken along, as far as they are released, up to a gate or a wait
+static struct Kept {
+    static constexpr u32 kMost = 64; struct { u32 at, word; } list[kMost]; u32 n = 0, i = 0, end = 0, gate = ~0u; bool told = true;      // gate: where the last one ended at a closed gate. told: the renderer knows that these came into sight
+    bool has(u32 at) const { return i < n && list[i].at == at; }
+    void take(u32 from) {
+        if (i == n) i = n = 0, end = from; else if (i) { memmove(list, list + i, (n - i) * sizeof *list); n -= i; i = 0; }
+        for (const u32 put = rd(control); end != put && n < kMost;) {
+            const u32 a = io_address(end); if (!a) return; const u32 h = rd(a); told = false; if ((h & 0xE0000003) == 0x20000000 || (h & 3) == 1) { const u32 to = (h & 3) == 1 ? h & 0xFFFFFFFC : h & 0x1FFFFFFC; if (to == end) { gate = end; return; } list[n++] = { end, h }; end = to; continue; }
+            const u32 many = h >> 18 & 0x7FF; if (h & 0xA0030003 || (h & 0xFFFC) == 0x68 || n + 1 + many > kMost || (end & 0xFFFFF) + 4 + many * 4 > 0x100000 || (put > end && put - end < 4 + many * 4)) return;
+            for (u32 k = 0; k <= many; k++) list[n++] = { end + k * 4, rd(a + k * 4) }; end += 4 + many * 4;
+        }
+    }
+} kept;
 static void run_queue(Thread& t) {
     if (const u32 late = number("TMX_CARD_LATE", 0)) Sleep(late);       // for the test: a card that takes its time (milliseconds)
-    start_drawing(); reader_ready = true; u32 get = rd(control + 4), back = 0, ahead = 0; reader_at = (u64)get << 32; const bool shelf = gpu::shelf_wanted() || gpu::mirror_wanted();
+    start_drawing(); reader_ready = true; u32 get = rd(control + 4), back = 0, ahead = 0; reader_at = (u64)get << 32;
     for (;;) {
         if (get == rd(control)) { t.doing = "graphics commands"; Waiting w{ ON_COMMANDS }; while (get == rd(control)) w.a_little(control, [&] { return get != rd(control); }); t.doing = nullptr; }
-        u32 taken = 0; if (!capture.on && (ahead || !shelf)) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
-            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, shelf ? ahead : ~0u, headers, taken)) { get += k; if (shelf) ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
+        const bool own = kept.has(get); if (!own && kept.i != kept.n) kept.i = kept.n = 0; if (own) ahead = 0;      // counted in memory that may be another picture's by now
+        if (own && !kept.told) { kept.told = true; if (gate_ahead) { gate_ahead = false; gpu::chip_gate(chip); } gpu::memory_doubt(); }
+        u32 taken = 0; if (!capture.on && ahead) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
+            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { get += k; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
         }
-        if (ahead) ahead--; else if (shelf) { ahead = released(get, back); if (ahead) ahead--; gpu::memory_doubt(); }      // new commands came into sight. The next draw looks
-        static u32 before, now_at; before = now_at; now_at = get; u32 a = io_address(get); _mm_prefetch((const char*)g + a + 512, _MM_HINT_T0); _mm_prefetch((const char*)g + a + 576, _MM_HINT_T0); if (!a) lost_way(before, back), stop("the graphics commands go on at offset %X, which is not mapped (put %X)", get, rd(control)); u32 h = rd(a);
+        if (ahead) ahead--; else if (!own) { const bool gate = gate_ahead || kept.gate == get; kept.gate = ~0u; ahead = released(get, back); if (gate && (ahead || !gate_ahead)) gpu::chip_gate(chip); if (ahead) ahead--; gpu::memory_doubt(); }      // new commands came into sight. The next draw looks
+        static u32 before, now_at; before = now_at; now_at = get; u32 a = io_address(get); _mm_prefetch((const char*)g + a + 512, _MM_HINT_T0); _mm_prefetch((const char*)g + a + 576, _MM_HINT_T0); if (!a) lost_way(before, back), stop("the graphics commands go on at offset %X, which is not mapped (put %X)", get, rd(control)); u32 h = own ? kept.list[kept.i++].word : rd(a);
         if ((h & 0xE0000003) == 0x20000000) { u32 to = h & 0x1FFFFFFC; if (to == get) { t.doing = "a gate in the graphics commands"; Waiting w{ ON_COMMANDS }; while (rd(a) == h) w.a_little(a, [&] { return rd(a) != h; }); t.doing = nullptr; continue; } get = to; say_flipped(); } else if ((h & 3) == 1) get = h & 0xFFFFFFFC; else if ((h & 3) == 2) { if (back) lost_way(get, back), stop("a second call inside graphics commands at %X", get); back = get + 4; get = h & 0xFFFFFFFC; }
         else if ((h & 0xFFFF0003) == 0x00020000) { if (!back) lost_way(get, 0), stop("a return without a call in graphics commands at %X", get); get = back; back = 0; }
         else if (h & 0xA0030003) lost_way(get, back), stop("graphics command %08X at %X is not one", h, get);
         else {
-            u32 at = h & 0xFFFC, n = h >> 18 & 0x7FF, step = h & 0x40000000 ? 0 : 4, i = taken; at += taken * step; const u32 onward = at == 0xE920 || at == 0xE924 || at == 0xE940 ? jump_behind(get + 4 + n * 4) : 0; const u32 p = !n || capture.on ? 0 : (get & 0xFFFFC) != 0xFFFFC ? a + 4 : io_address(get + 4);
+            u32 at = h & 0xFFFC, n = h >> 18 & 0x7FF, step = h & 0x40000000 ? 0 : 4, i = taken; at += taken * step; const bool is_flip = at == 0xE920 || at == 0xE924 || at == 0xE940; const u32 after = get + 4 + n * 4; const u32* words = nullptr; u32 copy[Kept::kMost]; if (own) { for (u32 k = 0; k < n; k++) copy[k] = kept.list[kept.i++].word; words = copy; }
+            for (u32 k = i, m = at; k < n; k++, m += step) if (m == 0x6C || m == 0x1D70 || m == 0x1D74) { kept.take(after); break; }
+            u32 onward = 0; if (is_flip && kept.has(after)) { if (const u32 w = kept.list[kept.i].word; (w & 0xE0000003) == 0x20000000 || (w & 3) == 1) { kept.i++; onward = (w & 3) == 1 ? w & 0xFFFFFFFC : w & 0x1FFFFFFC; } } else if (is_flip) onward = jump_behind(after);
+            const u32 p = !n || capture.on || words ? 0 : (get & 0xFFFFC) != 0xFFFFC ? a + 4 : io_address(get + 4);
             if (p && (p & 0xFFFFF) + n * 4 <= 0x100000) for (; i < n; i++, at += step) { const u32 k = gpu::chip_values(chip, at, step, g + p + i * 4, n - i); i += k; at += k * step; if (i == n) break; method(t, at & 0xFFFC, rd(p + i * 4)); }
-            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get += 4 + n * 4; if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
+            else if (words) for (; i < n; i++, at += step) method(t, at & 0xFFFC, words[i]);
+            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = after; if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
         }
         _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get);
     }
@@ -339,16 +373,17 @@ LIB(cellGcmMapMainMemory) {  // (address, bytes, offset*): the first free piece 
     for (u32 p = 0, run = 0; p < 0xE0; p++) { run = ea_of_io[p] == 0xFFFF ? run + 1 : 0; if (run == n) { u32 io = (p + 1 - n) << 20; if (u64 r = map_io(ea, io, A(1))) return r; st32(m + A(2), io); return OK; } } return GCM_FAILURE;
 }
 LIB(cellGcmSetUserHandler) { user_handler = A(0); return OK; }
-LIB(cellGcmSetTileInfo) { return OK; }                                // tiles and zcull only change how fast the console's chip is
-LIB(cellGcmBindTile) { return OK; }
-LIB(cellGcmUnbindTile) { return OK; }
+// Tiles of graphics memory only change how fast the console's chip is; in main memory the processors see their order (tiles.h). (number, place 0 or 1, offset, bytes, bytes of a line, kind of packing, first tag, bank)
+LIB(cellGcmSetTileInfo) { log("tile %u: %s memory at %X, %X bytes, %u bytes a line, bank %u", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4), A(7)); tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7) & 3); return OK; }
+LIB(cellGcmBindTile) { tiles.bind(A(0), true); return OK; }
+LIB(cellGcmUnbindTile) { tiles.bind(A(0), false); return OK; }
 LIB(cellGcmBindZcull) { return OK; }
 LIB(cellGcmUnbindZcull) { return OK; }
 // (number, place 0 or 1, offset, bytes, bytes of a line, kind of packing, first tag, bank): the two above in one. That there are 15 tiles, that offset and size are multiples of 64 KB, and the error numbers are from memory and not checked
-LIB(cellGcmSetInvalidateTile) { return OK; }                          // (number): a tile given back. Tiles change nothing here
+LIB(cellGcmSetInvalidateTile) { tiles.bind(A(0), false); return OK; }
 LIB(cellGcmSetTile) {
     if (A(0) > 14 || A(6) > 0x7FF || A(7) > 3) return 0xFFFFFFFF80210003ull; if (A(1) > 1) return 0xFFFFFFFF80210002ull; if ((A(2) | A(3)) & 0xFFFF) return 0xFFFFFFFF80210004ull;      // invalid value, enum, alignment
-    log("tile %u: %s memory at %X, %X bytes, %u bytes a line", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4)); return OK;
+    log("tile %u: %s memory at %X, %X bytes, %u bytes a line", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4)); tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7)); tiles.bind(A(0), true); return OK;
 }
 LIB(cellGcmSetZcull) { return OK; }
 LIB(_cellGcmSetFlipCommand) { if (game.flip) game.flip(m); rate_turn(); flips_asked++; rate_asked(flips_asked); u32 id = A(1), at = room(c, A(0), 2); st32(m + at, 1 << 18 | 0xE920); st32(m + at + 4, id); return OK; }
