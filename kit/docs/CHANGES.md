@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 27 December 2026: encrypted SPU programs, saved games that a list leaves out, three small calls
+- **System calls 156 and 260 with an encrypted SPU program** open the decrypted copy that game.txt names as [data] (`open_decrypted`, files.cpp). The program ended there before. Only a program that is a file of its own, not one in the middle of another file. Test `encryptedspu`.
+- **A list no longer passes over a saved game that another program holds, or a damaged one, without a word**: it is logged, and the player hears that there is one which cannot be read if nothing else is there. If the game then saves over one that was held, the state it never saw is kept as `~kept`. Test `saveunseen`.
+- **`cellRtcSetTime_t`, `cellVideoOutGetNumberOfDevice`, `cellGcmSetInvalidateTile`** were missing. The error numbers are those of RPCS3. What a console says to a time after the year 9999 is not known. Tests `secondstotime`, `displays`.
+
 ## 27 December 2026: calls of an early game, functions with their descriptor in the code, and the memory behind a stop
 Every older game: build the runtime again. Whoever translates again may get more functions than before (that is the point).
 - **`cellSaveDataListLoad2`** (`saves.cpp`): the player picks the saved game to load, one question for each, beginning with the one that the game wants marked. It shares `pick` with the one that deletes; only there the cursor stands on no and a yes is never made up. Loading with nobody there takes the marked one. Test `savelist`.

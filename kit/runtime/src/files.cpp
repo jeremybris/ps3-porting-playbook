@@ -153,6 +153,7 @@ static u32 open_plain(const std::string& n) {                          // the de
     const std::string plain = plain_of(n); HANDLE h = CreateFileA(plain.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) stop("%s is encrypted and %s is missing", n.c_str(), plain.c_str()); auto f = std::make_shared<File>(); f->h = h; f->disc = true; f->path = n; return add(f);
 }
+u32 open_decrypted(u32 fd) { auto f = find(fd); if (!f) stop("no such open file: %u", fd); return open_plain(f->path); }
 LIB(cellFsSdataOpen) {
     std::string n = NAME; u32 fd = 0; u64 r = open_file(n, 0, fd); if (r) { st32(m + A(2), ~0u); return r; } char head[4]{}; u64 k; { auto f = find(fd); r = transfer(*f, false, (u8*)head, 4, 0, k); }
     if (!r && !memcmp(head, "NPD", 4)) { file_close(fd, false); fd = open_plain(n); }

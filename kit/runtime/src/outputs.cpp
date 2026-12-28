@@ -5,6 +5,7 @@ namespace tmx::rt {
 static const u64 VIDEO_BAD = 0xFFFFFFFF8002B225ull, VIDEO_NO_DEVICE = 0xFFFFFFFF8002B224ull;   // CELL_VIDEO_OUT_ERROR_UNSUPPORTED_DISPLAY_MODE, ..._DEVICE_NOT_FOUND
 static void put_mode(u8* p, u8 id) { p[0] = id; p[1] = 1; p[2] = 0; p[3] = 2; p[4] = p[5] = 0; st16(p + 6, 1); }   // progressive, no conversion, 16:9, 59.94 Hz
 static u8 used_format, used_aspect = 2; static u32 used_pitch = 1280 * 4;
+LIB(cellVideoOutGetNumberOfDevice) { return A(0) == 0 ? 1 : A(0) == 1 ? 0 : VIDEO_BAD; }      // one display at the first output, none at the second
 LIB(cellVideoOutGetDeviceInfo) {
     if (A(0) > 1) return VIDEO_BAD; if (A(0) == 1 || A(1)) return VIDEO_NO_DEVICE; u8* p = m + A(2); memset(p, 0, 12 + 20 + 32 * 8 + 32); p[1] = 1; st16(p + 2, 1000); p[4] = 1; p[5] = 1; p[6] = 1;   // HDMI, RGB, one mode, ready
     const u16 colour[8] = { 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF }; for (int i = 0; i < 8; i++) st16(p + 12 + i * 2, colour[i]); st32(p + 28, 100); put_mode(p + 32, 2); return OK;

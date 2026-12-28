@@ -48,6 +48,7 @@
     ('saves', '(r == FileState::HELD ? held : damaged) = true', 'damaged = true', 'saveheld'),
     ('saves', 'Save::unread().insert(q.dir); return E_ACCESS;', 'return E_ACCESS;', 'saveheld'),
     ('saves', 'unread().erase(name);', '', 'saveheld'),
+    ('saves', 'Save::unread().insert(n); q.left_out', 'q.left_out', 'saveunseen'),
     ('saves', 'held = !recover(dir); if (held) return;', 'recover(dir);', 'saveheld'),
     ('saves', 'SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);', '', 'saveforeign'),
     ('saves', 'drop(old, dir); return true;', 'drop(old); return true;', 'saveforeign'),

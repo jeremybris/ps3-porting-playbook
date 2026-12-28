@@ -145,6 +145,10 @@ LIB(cellRtcGetTime_t) {  // (time*, seconds since 1970*, 64 bits)
     const u32 p = A(0); if (!p || !A(1)) return 0xFFFFFFFF80010602ull; const s64 s = (days((s64)ld16(m + p), (s64)ld16(m + p + 2), (s64)ld16(m + p + 4)) - 719162) * 86400 + (s64)ld16(m + p + 6) * 3600 + (s64)ld16(m + p + 8) * 60 + (s64)ld16(m + p + 10);
     st64(m + A(1), (u64)std::max<s64>(s, 0)); return s < 0 ? 0xFFFFFFFF80010603ull : OK;
 }
+LIB(cellRtcSetTime_t) {  // (time*, seconds since 1970, 64 bits). What a console says to one after the year 9999 is not known
+    const u32 p = A(0); const s64 s = (s64)A64(1); if (!p) return 0xFFFFFFFF80010602ull; if (s < 0 || s >= 253402300800ll) return 0xFFFFFFFF80010603ull; FILETIME f; const u64 x = (u64)s * 10000000 + 116444736000000000ull; f.dwLowDateTime = (DWORD)x; f.dwHighDateTime = (DWORD)(x >> 32); SYSTEMTIME t; FileTimeToSystemTime(&f, &t);
+    const u16 v[6] = { t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond }; for (u32 i = 0; i < 6; i++) st16(m + p + 2 * i, v[i]); st32(m + p + 12, 0); return OK;
+}
 LIB(cellRtcSetTick) {
     u32 p = A(0); u64 t = ld64(m + A(1)), us = t % 1000000, s = t / 1000000 % 86400; s64 z = (s64)(t / 86400000000ull) + 306, e = z / 146097, o = z - e * 146097, y = (o - o / 1460 + o / 36524 - o / 146096) / 365, n = o - (365 * y + y / 4 - y / 100), k = (5 * n + 2) / 153, mo = k < 10 ? k + 3 : k - 9;
     st16(m + p, (u32)(y + e * 400 + (mo <= 2))); st16(m + p + 2, (u32)mo); st16(m + p + 4, (u32)(n - (153 * k + 2) / 5 + 1)); st16(m + p + 6, (u32)(s / 3600)); st16(m + p + 8, (u32)(s / 60 % 60)); st16(m + p + 10, (u32)(s % 60)); st32(m + p + 12, (u32)us); return OK;

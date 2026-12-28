@@ -197,6 +197,13 @@ struct Hold {   // keeps a file from being opened or moved, for good or for some
     Hold(const fs::path& p, u32 ms_ = 0, DWORD share = 0) : f(CreateFileW(p.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, 0, nullptr)), ms(ms_) { CHECK(f != INVALID_HANDLE_VALUE); if (ms) t = CreateThread(nullptr, 0, [](void* x) -> DWORD { Sleep(((Hold*)x)->ms); ((Hold*)x)->off(); return 0; }, this, 0, nullptr); }
     ~Hold() { if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); } off(); }
 };
+// One that another program holds is not in a list. The game goes on without it, and what it saves there does not replace the state it never saw
+static void t_saveunseen(Ppu& c) {
+    Home h; static u32 st = native_descriptor(stat_back), fi = native_descriptor(file_back), li = native_descriptor(list_back); const u32 list = mem(16); memset(g + list, 0, 16); st32(g + list + 8, str("TEST"));
+    for (const char* n : { "TEST-A", "TEST-C" }) { G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, std::string(n + 5) + "data" } }; CHECK(with(c, true, [] {}, n) == 0); }
+    { Hold k(h.save("TEST-C") / "PARAM.SFO"); P = { 1, nullptr, { "TEST-C" }, 0, 0, 0 }; again(); G.param = false; G.steps = {}; CHECK(L(cellSaveDataListLoad2, 0, list, set_buffer(4, 2, 256), li, st, fi, ~0u, 7) == 1); CHECK(P.seen == 1 && !G.files); }
+    G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "later" } }; CHECK(with(c, true, [] {}, "TEST-C") == 0); CHECK(slurp(h.save("TEST-C") / "SYS-DATA") == "later" && slurp(h.save("TEST-C~kept1") / "SYS-DATA") == "Cdata");
+}
 static void t_saveheld(Ppu& c) {
     Home h; std::string d; fs::path o = h.save("TEST-FIXED-~old"), n = h.save("TEST-FIXED-~new"), kept = h.save("TEST-FIXED-~kept1"); CHECK(save_game(c) == 0); { Hold k(h.save() / "SYS-DATA", 150); CHECK(load_game(c, &d) == 0 && d == kData); } { Hold k(h.save() / "PARAM.SFO", 150); CHECK(load_game(c, &d) == 0 && d == kData); }   // for a moment: nobody notices
     { Hold k(h.save() / "SYS-DATA"); CHECK(load_game(c) == 0xFFFFFFFF8002B402ull && G.stats == 0); CHECK(save_game(c, "fresh") == 0xFFFFFFFF8002B402ull); }                   // for long: not "damaged" and not "no save"
@@ -280,4 +287,4 @@ static void t_gamma(Ppu& c) {
     u32 f = native_descriptor(on_button), k = mem(40); answers = 0; CHECK(L(cellWebBrowserInitialize, f, ~0u) == 0 && !answers); pump(c); CHECK(answers == 1 && button == 1); CHECK(L(cellWebBrowserShutdown) == 0); pump(c); CHECK(answers == 2 && button == 4); memset(g + k, 0xEE, 40);
     CHECK(L(cellWebBrowserConfigWithVer, k, 0x100) == 0 && L(cellWebBrowserConfigSetHeapSize, k, 5) == 0 && L(cellWebBrowserConfigSetFunction, k, 6) == 0 && L(cellWebBrowserConfigSetDisableTabs, k) == 0 && rd(k) == 0x100 && rd(k + 4) == 5 && rd(k + 16) == 6 && rd(k + 20) == 1 && rd(k + 36) == 0xEEEEEEEE && L(cellWebBrowserDestroy2) == 0);
 }
-static Test tests[] = { { "savegame", t_savegame }, { "savecases", t_savecases }, { "saveparts", t_saveparts }, { "savecrash", t_savecrash }, { "savefixed", t_savefixed }, { "savelist", t_savelist }, { "savedelete", t_savedelete }, { "noyes", t_noyes }, { "savebusy", t_savebusy }, { "saveclose", t_saveclose }, { "saveheld", t_saveheld }, { "saveforeign", t_saveforeign }, { "users", t_users }, { "trophies", t_trophies }, { "messages", t_messages }, { "typing", t_typing }, { "gameerrors", t_gameerrors }, { "gamma", t_gamma } };
+static Test tests[] = { { "savegame", t_savegame }, { "savecases", t_savecases }, { "saveparts", t_saveparts }, { "savecrash", t_savecrash }, { "savefixed", t_savefixed }, { "savelist", t_savelist }, { "savedelete", t_savedelete }, { "noyes", t_noyes }, { "savebusy", t_savebusy }, { "saveclose", t_saveclose }, { "saveheld", t_saveheld }, { "saveunseen", t_saveunseen }, { "saveforeign", t_saveforeign }, { "users", t_users }, { "trophies", t_trophies }, { "messages", t_messages }, { "typing", t_typing }, { "gameerrors", t_gameerrors }, { "gamma", t_gamma } };

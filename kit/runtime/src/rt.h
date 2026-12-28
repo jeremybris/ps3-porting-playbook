@@ -107,6 +107,7 @@ u32 event_queue_by_key(u64 key);
 struct Paths { std::string disc = "game/disc", update = "game/update", user = "user"; };  // nothing is ever written to the first two
 extern Paths paths;
 u64 host_path(const std::string& guest, bool to_write, std::wstring& out);
+u32 open_decrypted(u32 fd);                                           // an open file that is encrypted -> its decrypted copy (game.txt, [data]) as a new open file; stops with the names if there is none
 
 // ---- services
 using Native = u64(Ppu& c, u8* m);

@@ -625,7 +625,11 @@ LIB(sys_spu_image_close) {
 static u64 image_open(Ppu& c, u8* m, u32 image, u32 fd, u64 from) {
     static Native *stat = find_library("cellFsFstat"), *read = find_library("cellFsReadWithOffset"), *import = find_library("sys_spu_image_import"); auto call = [&](Native* f, std::initializer_list<u64> a) { int i = 3; for (u64 x : a) c.r[i++] = x; return f(c, m); };
     u32 box = library_memory.take(64, 16); if (!box) return ENOMEM_; struct Give { u32 at; ~Give() { if (at) library_memory.give(at); } } b{ box }, d{ 0 }; if (u64 r = call(stat, { fd, box })) return r; u64 size = ld64(m + box + 36); if (from >= size || size - from > 0x1000000) return EINVAL_;
-    d.at = library_memory.take((u32)(size - from), 128); if (!d.at) return ENOMEM_; if (u64 r = call(read, { fd, from, d.at, size - from, box })) return r; if (ld64(m + box) != size - from) return EIO_; if (!memcmp(m + d.at, "SCE", 3)) stop("an SPU program in an encrypted file");
+    d.at = library_memory.take((u32)(size - from), 128); if (!d.at) return ENOMEM_; if (u64 r = call(read, { fd, from, d.at, size - from, box })) return r; if (ld64(m + box) != size - from) return EIO_;
+    if (!memcmp(m + d.at, "SCE", 4)) {      // the console's kernel decrypts such a program itself; here the copy that the setup has decrypted is taken
+        if (from) stop("an encrypted SPU program in the middle of a file"); static Native* close = find_library("cellFsClose"); const u32 plain = open_decrypted(fd); const u64 r = call(stat, { plain, box }) ? EIO_ : 0; u8 head[4]{}; if (!r && !call(read, { plain, 0, d.at, 4, box })) memcpy(head, m + d.at, 4);
+        if (memcmp(head, "\x7F" "ELF", 4)) stop("the decrypted copy of an SPU program is not a program"); const u64 done = image_open(c, m, image, plain, 0); call(close, { plain }); return done;
+    }
     if (u64 r = call(import, { image, d.at, 0 })) return r; AcquireSRWLockExclusive(&images_lock); image_files[(u32)ld32(m + image + 8)] = d.at; ReleaseSRWLockExclusive(&images_lock); d.at = 0; return OK;
 }
 SYS(156, spu_image_open) { static Native *open = find_library("cellFsOpen"), *close = find_library("cellFsClose"); u32 image = A(0), fd = library_memory.take(16, 16); c.r[3] = A(1); c.r[4] = 0; c.r[5] = fd; c.r[6] = c.r[7] = 0; u64 r = open(c, m); u32 f = (u32)ld32(m + fd); library_memory.give(fd); if (r) return r; r = image_open(c, m, image, f, 0); c.r[3] = f; close(c, m); return r; }
