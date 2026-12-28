@@ -11,6 +11,11 @@ Written by an AI (Claude). A header of the kit changed, so the translated code i
 - **F9 or 0 records what is on the screen** when `TMX_CAPTURE` and `TMX_CAPTURE_KEY=1` are set, five times at most. A 0 typed into a text dialog stays a 0.
 - `cellSyncLFQueueClear` has its name.
 
+## 28 December 2026: the player picks where a game is saved
+Written by an AI (Claude).
+- **`cellSaveDataListSave2`** was missing: a program that calls it ended there. The console shows a list; here it is one question for each saved game that the game lists, and another for the new one it offers, beginning with the one that it wants marked. Nothing is written over without a yes to exactly that, and without a player only the new one is taken. The layout of the new one's description is as in RPCS3 (from memory). A new one whose name is there already is asked about like any other: that is a guess. Test `savepick`.
+- **`cellOskDialogSetInitialKeyLayout`** was missing too. The player has a keyboard, so it changes nothing. Test `typing`.
+
 ## 27 December 2026: a game of 60 pictures a second, a game with its own keys and its own settings
 Written by an AI (Claude). Nothing changes for a game that fills in none of this, but for the last three points.
 - **`own_rate`** (game.h): pictures a second on the console, 30 unless the game sets it before `main`. The rate, the pictures that count as late, the sound watch and the line `fps` in a new `settings.ini` go by it. A 30 in that file held a game of 60 back from its second start on. Test `playersettings`.
