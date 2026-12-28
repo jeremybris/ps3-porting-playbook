@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 27 December 2026: shader programs with the head of the first years
+From a game of 2008. A program of the graphics chip begins there with the number of a profile (0x1B5B vertex, 0x1B5C fragment: CgBinaryProgram, what `cellGcmCgInitProgram` opens), then come its parameters, then the text.
+- **`programs.cpp`, `older_program_at`**: the search knew only the newer head ("CGB") and found none of them, so nothing could be prepared. They are now taken as if they had the newer head, so nobody else has to know both. Register 0x1D60 of a fragment program is put together from the bytes about its registers, half precision results, depth and dropped pixels.
+- Layout and bits as RPCS3 describes them (`CgBinaryProgram.h`, `gcm_enums.h`; facts only). Seen: the heads of all 2661 programs in that game's data hold together (sizes, number of instructions, last instruction). In three recorded frames, 22 fragment programs: the number of registers and the bits 0x40, 0xE and 0x400 are what the game sent; it also sets 0x8000, which nothing in the kit reads, so it is left out. Half precision results and dropped pixels (0x80) occurred in none, so those two are not confirmed by a game.
+- Not done: the walk through `.psarc` archives still looks for the newer head only. The game that needed this has archives of another kind.
+- Test: `older` in `tests/gpu/prepare.py` (no graphics card), 14 of 14 planted mistakes noticed.  `prepare.py` did not link any more (`moves`, `mirror`, `relay` were not in its list of files); it does again.
+
 ## 27 December 2026: the default queue and a reader inside a called list
 - **`next_segment` (`gcm.cpp`) also looks at where the reader comes back to.** Before it gives the writer a segment, it waits until the reader has left it, but it looked only at the reader's own place. While the reader is in a called list that place is outside of the queue, so the segment behind the call looked free. A writer a full round ahead wrote over it, and the reader came back into the middle of other commands: "a return without a call", or on through zeros until "offset ... is not mapped". The reader now says its place and its way back in one piece (`reader_at`). Test: `calledlist`, which holds the reader in a list, and once in the queue itself, while the writer goes round.
 
