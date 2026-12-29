@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 29 December 2026: SPU jobs without a header, three missing calls, and raw modules in the comparison
+Written by an AI (Claude). Needed by an open-world game of 2008 with an engine of its own.
+- **`images.txt` knows movable raw images** (`job`, with 0 0 for place and entry): SPURS jobs whose code has no JOBCRT header, so that the scan does not find them. Tests: `tests/scan/images_test.py`.
+- **`cellGcmSetQueueHandler`**: called when the chip has taken a prepared picture (command E940), not when it is shown. That the value is 1, like in the flip handler, is from memory. Test: `chipevents`.
+- **`cellSaveDataListDelete`**: as `cellSaveDataUserListDelete`, without a user. Test: `savelistdelete`. **`console_write`**: text and length, into the log. Test: `console`.
+- **`tests/spu/real.sh` compares raw modules of the list too.** They are kept as `.bin`, and the code may begin behind a header (`file` of the program): before, the test ended at the first one with "no image" and compared nothing behind it.
+- **A false alarm of the same test is gone:** a run that begins in the middle of one function and falls out of another one that it called was judged only by what the first one has to keep. Registers 80, 88, 126 and 127 "differed", which the inner function may leave as rubbish, and no caller read them.
+- **Lesson.** What happened: the first start stood still after 3 to 10 pictures, at another one in each run, with put and get at the same place. Why: the game hands over picture N and N+1 in two buffers in turn, and put was back where the reader slept. Rule: when frames handed over and frames done differ by 2 and put equals get, name the place where the game hands over in `reader_leaves` before looking for anything else.
+
 ## 29 December 2026: 120 pictures a second in a game made for up to 60
 Written by an AI (Claude). Notes only, no code. Found while an open-world game of 2008 got 120 pictures a second with `rate_by_signal`. "Measured" and "only read" are marked.
 - **The clock rounds up to whole signals of the display, and takes 60 of them a second for granted** (measured: 1.3 to 2 s of game in one second at 120, 2.00 in 2.00 after the cure). The time it is given is the picture's work without the wait, so handing it on as it is would be too short. Tell the game the true rate where it keeps that number, and raise its largest count of signals by the same factor: a largest count of 2 is 1/30 s at 60, but only 1/60 s at 120, and longer pictures then go a way of their own that leaves out the wait.

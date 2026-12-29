@@ -38,7 +38,7 @@ struct FlipStatus {
     void operator=(u32 x) { u64 now = micros(); if (x) since = now; else if (is && now - since > 1000000) log("the game waited %.1f s for a picture", (now - since) / 1e6); is = x; }
     operator u32() { if (is && micros() - since > 100000) sleep_micros(1000); return is; }
 }; static FlipStatus flip_status;
-static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
+static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, queue_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
 u32 pictures_so_far() { return flips; }
 static HANDLE vblank_event;
 // A flip is done for the game only when the reader has read on behind it. The console's chip queues a flip and reads on at once, so when the game sees it done, the rest of that picture's commands (a label, the jump to
@@ -213,7 +213,7 @@ static void method(Thread& t, u32 at, u32 x) {
         // The other two places give the newest value that is there, a picture old: right for a game that asks about the same thing at the same place every time. One that takes the next places round and round gets the answer for another
         // thing, and what stands in plain sight is left out, a patch here and a patch there. Such a game sets TMX_EXACT_REPORTS=1 ([start]): its questions are noted too, and one wait answers all of them
         static const char* exact = [] { const char* e = getenv("TMX_EXACT_REPORTS"); return e ? e : exact_counts ? "1" : nullptr; }(); if (drawing && report_noted(to, exact)) { if (game.asked) game.asked(a); gpu::chip_ask(x, a); break; } before_label(); u64 samples = 0; gpu::chip_report(chip, x >> 24, samples); write_report(a, samples); break; }
-    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); close_when_asked(); break; }
+    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); if (u32 f = at == 0xE940 ? queue_handler.load() : 0) interrupt(f, 1); close_when_asked(); break; }
     case 0xEB00: before_label(); if (u32 f = user_handler) interrupt(f, x); break;
     }
 }
@@ -382,6 +382,7 @@ LIB(cellGcmMapMainMemory) {  // (address, bytes, offset*): the first free piece 
     for (u32 p = 0, run = 0; p < 0xE0; p++) { run = ea_of_io[p] == 0xFFFF ? run + 1 : 0; if (run == n) { u32 io = (p + 1 - n) << 20; if (u64 r = map_io(ea, io, A(1))) return r; st32(m + A(2), io); return OK; } } return GCM_FAILURE;
 }
 LIB(cellGcmSetUserHandler) { user_handler = A(0); return OK; }
+LIB(cellGcmSetQueueHandler) { queue_handler = A(0); return OK; }      // called when the chip has taken a picture into its row (cellGcmSetQueueCommand), with the number of the screen output, 1
 // Tiles of graphics memory only change how fast the console's chip is; in main memory the processors see their order (tiles.h). (number, place 0 or 1, offset, bytes, bytes of a line, kind of packing, first tag, bank)
 LIB(cellGcmSetTileInfo) { log("tile %u: %s memory at %X, %X bytes, %u bytes a line, bank %u", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4), A(7)); tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7) & 3); return OK; }
 LIB(cellGcmBindTile) { tiles.bind(A(0), true); return OK; }
