@@ -237,6 +237,8 @@ For the second game we wrote a program that plays by itself: it finds the way, a
 
 **8.10 A level is played to its end when the next one has begun,** not when the last place was reached.
 
+**8.11 The game hung while loading, and had not hung.** At 60 pictures a second a race never got past one step of loading, and at 30 it had. We read the game's code for the message that ends the step. Then a run at 30 stopped there too, and one picture showed the level ready, with "START: begin event" on it. Our player had just been told to press nothing while loading. The keys were wrong as well: the port said "riding" too early, so Enter would have pressed the wrong button for people, too. **Rule:** when a game stands still, look at its picture before its code, and ask what changed in the player that presses the buttons. Compare the suspected setting (here the frame rate) both ways with the same player.
+
 ## 9. The setup on other people's PCs
 
 **9.1 "Install again" deleted what it still needed.** Files that the translators had laid beside the programs were on nobody's list. The made-up game of our tests wrote nothing there, so every test was right. **Rule:** a made-up game does everything a real one does.
