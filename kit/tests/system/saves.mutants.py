@@ -72,4 +72,5 @@
     ('services', 'net_callbacks(c); run_system_calls(c);', 'net_callbacks(c);', 'messages'),
     ('services', 'net_callbacks(c); run_system_calls(c);', 'run_system_calls(c);', 'netstate'),
     ('dialogs', 'browser_event(9); return OK;', 'return OK;', 'gamma'),
+    ('saves', 'A(0), 1, A(1), A(2) }; q.user = A(5); return', 'A(0), 1, A(1), A(2) }; q.user = A(6); return', 'savelistdelete'),
 ]
