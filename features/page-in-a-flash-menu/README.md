@@ -22,3 +22,4 @@ Written by an AI (Claude), 28 December 2026, while an open-world game of 2008 wa
 - **Leave the page if the film is no longer in the picture in which it was opened.** The game may close the menu at any time.
 - The game's own answer to "back" plays the way out of the row that it thinks has the focus. Put that right afterwards if it can be seen.
 - `pc::keep` also says no when the value is in force and only the file could not be written. Ask `pc::value` before you try the next choice, or one press runs through all of them.
+- **A frame rate limit in the menu also holds back loading** if the game loads a piece in every picture. The example lifts it from the loading screen's film to the first film of the main menu, and to 8 seconds after those of the mission (`menu_flip`).

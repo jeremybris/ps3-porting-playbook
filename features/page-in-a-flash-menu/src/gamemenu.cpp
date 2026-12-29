@@ -4,11 +4,13 @@
 // of ours added at the end of its first picture: names for two of the film's rows, so that a script may make more of them, and our script (src/film/*.py, made into bytecode by tools/film_script.py). The script draws
 // the page and hears the buttons; it asks for something with FSCommand:Recomp, and the answer goes back by a call into the film.
 // TMX_RECOMP_MENU=0: the films stay as they are. TMX_TRACE_MENU=1: films and questions go into the log.
+#include "game.h"
 #include "own.h"
 #include "film_scripts.h"
 #include "programs.h"
 #include "rate.h"
 #include "../../launcher/src/pc_settings.h"                              // the kit's, found from its runtime/src
+#include <atomic>
 #include <cstring>
 #include <map>
 #include <string>
@@ -16,6 +18,18 @@
 namespace tmx::rt {
 static Own film_opens, film_says;
 static bool traced() { static const bool on = getenv("TMX_TRACE_MENU") != nullptr; return on; }
+// ---- no limit of the frame rate while the game loads: it loads a piece in every picture, so at 30 the start took 42 s instead of 15 and a mission 18 instead of 10
+static constexpr u32 LOADS_AT_MOST = 90000;                            // milliseconds: if the film that ends the loading never comes
+static constexpr u32 MISSION_LOADS_ON = 8000;                          // after the films of the mission: a film of the story and a second loading screen, 8.3 s at 60
+static std::atomic<u64> loads_until{ micros() / 1000 + LOADS_AT_MOST };      // of micros() / 1000; from the start of the program on. 0: nothing is loaded
+static std::atomic<u32> held{ 0 };                                     // the player's rate, while it is lifted
+static void loading_film(const std::string& name) {                    // the last films before the main menu and before the mission: the loading is over
+    if (name.find("loadingscreen") != name.npos) loads_until = micros() / 1000 + LOADS_AT_MOST; else if (name.find("shell.gfx") != name.npos) loads_until = 0; else if (loads_until && (name.find("topbar.gfx") != name.npos || name.find("minimap.gfx") != name.npos)) loads_until = micros() / 1000 + MISSION_LOADS_ON;
+}
+void menu_flip(u8*) {                                                  // the game's own thread, between two pictures
+    const bool loads = micros() / 1000 < loads_until; const u32 now = rate_now();
+    if (loads && now && now < own_rate) { held = now; rate_set(own_rate); } else if (!loads) if (const u32 h = held.exchange(0)) rate_set(h);
+}
 // ---- the settings
 struct Choice { const char *value, *label; };
 struct Row { const char *label, *help, *key; std::vector<Choice> choices; };
@@ -36,6 +50,7 @@ static const std::vector<Row>& table() {
 }
 static std::string shown(const Row& r) { const std::string v = pc::value(r.key); for (auto& x : r.choices) if (v == x.value) return x.label; pc::Row p; return pc::row(r.key, p) && !p.text().empty() ? p.text() : v; }
 static void step(const Row& r, int way) {
+    if (!strcmp(r.key, "frame_rate")) { loads_until = 0; held = 0; }      // the choice made here counts
     const int n = (int)r.choices.size(); int at = -1; const std::string v = pc::value(r.key); for (int i = 0; i < n; i++) if (v == r.choices[i].value) at = i;
     if (at < 0) at = way > 0 ? -1 : n;                                // a value of the file that is none of the choices
     for (int i = 0; i < n; i++) { at = (at + way + n) % n; if (pc::keep(r.key, r.choices[at].value)) { log("menu: %s = %s", r.key, r.choices[at].value); return; } if (pc::value(r.key) == r.choices[at].value) { log("menu: %s = %s, but settings.ini cannot be written", r.key, r.choices[at].value); return; } log("menu: %s cannot be %s", r.key, r.choices[at].value); }      // not possible on this PC: the next one
@@ -84,12 +99,13 @@ static std::vector<u8> with_ours(const u8* p, u32 size) {
     t[0] = 'G'; for (u32 i = 0; i < 4; i++) t[4 + i] = (u8)(t.size() >> 8 * i); log("menu: Recomp is in the film %s", f->name); return t;
 }
 static TM_FUNC(own_opens) {                                           // answers with the file in memory: +10 its bytes, +14 how many, +18 where it is read
-    film_opens(c, m); const u32 file = (u32)c.r[3]; if (!file) return; const u32 at = ld32(m + file + 0x10), size = ld32(m + file + 0x14); if (!at || size < 32) return;
+    film_opens(c, m); const u32 file = (u32)c.r[3]; if (!file) return; const u32 at = ld32(m + file + 0x10), size = ld32(m + file + 0x14); if (!at || size < 32) return; loading_film(string_at(file + 0x1C, 0x7F));
+    static const bool page = [] { const char* e = getenv("TMX_RECOMP_MENU"); return !e || *e != '0'; }(); if (!page) return;
     if (traced()) log("menu: film %s, %u bytes at %X, %u unpacked", string_at(file + 0x1C, 0x7F).c_str(), size, at, le32(m + at + 4));
     static SRWLOCK lock = SRWLOCK_INIT; struct Made { u32 at, size; std::string of; }; static std::vector<Made> made; AcquireSRWLockExclusive(&lock);
     const Made* use = nullptr; for (auto& x : made) if (x.of.size() == size && !memcmp(x.of.data(), m + at, size)) use = &x;
     if (!use) if (const std::vector<u8> t = with_ours(m + at, size); !t.empty()) if (const u32 to = library_memory.take(((u32)t.size() + 0xFFF) & ~0xFFFu, 0x1000)) { memcpy(m + to, t.data(), t.size()); made.push_back({ to, (u32)t.size(), std::string((const char*)m + at, size) }); use = &made.back(); }
     if (use) { st32(m + file + 0x10, use->at); st32(m + file + 0x14, use->size); } ReleaseSRWLockExclusive(&lock);
 }
-void menu_ready() { if (const char* e = getenv("TMX_RECOMP_MENU"); e && *e == '0') return; film_opens.take(0x5B9378, own_opens); film_says.take(0x5BA300, own_says); }
+void menu_ready() { film_opens.take(0x5B9378, own_opens); film_says.take(0x5BA300, own_says); }
 }
