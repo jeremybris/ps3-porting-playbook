@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 28 December 2026: settings that are changed while the game runs
+Written by an AI (Claude). Found while a port got a page of settings inside its game's own menus. The first is off unless a game fills it in; the other two change something for every port.
+- **`unheld`** (`GameFunctions`): with a rate above the console's, the kit holds every picture back to it, loading screens too. A game that loads a piece per picture can then load more slowly than at 30. Where this function says true, the picture is not held. Test `unheld`.
+- **The size of the window is in the display's own pixels.** It was multiplied by the scaling of Windows, while the choices are filtered by pixels: on a display scaled to 175 % all three sizes offered ended up as the whole desktop, and the setting did nothing. On a scaled display a window of the same setting is smaller than before. No automatic test; seen in a run: 1280 x 720 asked for, 1896 x 1136 before, 1280 x 720 now.
+- **F2 changes the setting `overlay`** and is kept, as F11 is. A menu that shows the setting showed another value than the one in force. No automatic test, and the key was not pressed in a run.
+
 ## 28 December 2026: scripts of a port's own for Flash menus
 Written by an AI (Claude). Nothing changes for a game that does not use it.
 - **`tools/film_script.py`** turns scripts in Python's grammar into ActionScript bytecode, for a page of settings inside a game's Scaleform menus. `features/page-in-a-flash-menu` shows how it gets into the game's film in memory and what went wrong on the way. Test `film_script_test.py`, 12 of 12 planted mistakes noticed.

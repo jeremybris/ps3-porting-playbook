@@ -50,7 +50,7 @@ static u64 give_way(u64 step, u64 now) {                              // microse
 }
 // The thread of the graphics commands, before the game hears that the picture is shown. The next picture is due one step after the last was due, or now if that has passed: a late picture does not make the next one short.
 void rate_wait() {
-    flips_shown++; static u64 due; u32 n = wanted; if (n == own_rate || rate_by_signal) { due = 0; return; } u64 now = micros(); u64 step = n ? 1000000 / n : 1000000 / rate_most(); step = give_way(step, now);
+    flips_shown++; static u64 due; u32 n = wanted; if (n == own_rate || rate_by_signal || (game.unheld && game.unheld())) { due = 0; return; } u64 now = micros(); u64 step = n ? 1000000 / n : 1000000 / rate_most(); step = give_way(step, now);
     if (due > now + step) due = now;                                  // the rate was raised, or the clock is another
     if (due > now) { if (due - now > 1500) sleep_micros(due - now - 1000); static const bool few = processors() <= 8; while ((now = micros()) < due) { _mm_pause(); if (few) SwitchToThread(); } }
     due = (now > due + step / 2 ? now : due) + step;
