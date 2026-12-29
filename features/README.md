@@ -19,6 +19,7 @@ Two kinds of things are left. They come from the Twisted Metal port. **Read them
 | `effects-on-the-graphics-card` | the game's picture effects as compute shaders instead of SPU programs, with tests. The base for upscaling, HDR and photo mode | `runtime/parts/effects` |
 | `camera-distance-wide` | camera options, view distance, wide pictures, removing old TV borders | - |
 | `page-in-a-flash-menu` | a page of settings inside a game's Scaleform (Flash) menus, in the game's own look, without changing a file of the disc | `tools/film_script.py` |
+| `page-in-an-unreal-menu` | the same for menus made of Unreal Engine 3's own scenes | none, an example to read |
 | `photo-mode` | what a game tells the photo mode, and its tests | `runtime/parts/photo` |
 | `any-frame-rate` | drives that compare speeds at many rates | `runtime/src/rate.*` |
 | `upscaling` | a test with moving pictures | `runtime/src/upscale*` |
