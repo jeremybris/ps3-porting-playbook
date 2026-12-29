@@ -170,7 +170,8 @@ static bool layer_takes(std::string_view part, const std::string& name, const st
     for (size_t a = 0; a <= value.size();) {
         const size_t b = std::min(value.find(',', a), value.size()); const std::string k = trim(std::string_view(value).substr(a, b - a)), bare = plain(k); a = b + 1; if (k.empty() || bare.starts_with("pad") != pad) return false; bool there = false; int n = 0;
         if (pad) { for (auto& x : pad_names()) there |= plain(x) == bare; if (there) continue; return false; }
-        static const char* const more[] = { "wheelup", "wheeldown", "numpadenter", "printscreen", "leftwindows", "rightwindows", "semicolon", "equals", "hash", "leftbracket", "rightbracket", "up", "down", "left", "right", "escape", "return" }; for (auto x : more) there |= bare == x;      // names that the layer knows and the menu's own table does not
+        static const char* const more[] = { "wheelup", "wheeldown", "numpadenter", "printscreen", "leftwindows", "rightwindows", "semicolon", "equals", "hash", "leftbracket", "rightbracket", "up", "down", "left", "right", "escape", "return",
+            "minus", "equal", "bracketleft", "bracketright", "quote", "backquote", "backslash", "period", "slash", "intlbackslash", "numpadadd", "numpadsubtract", "numpadmultiply", "numpaddivide", "numpaddecimal", "contextmenu" /* as RecompLauncher writes them */ }; for (auto x : more) there |= bare == x;      // names that the layer knows and the menu's own table does not
         there |= vk_from_key(k) != 0 || (bare.size() == 1 && !strchr(";=[]#", bare[0])) || (unsigned char)bare[0] >= 0x80 || (sscanf(bare.c_str(), "key%d", &n) == 1 && n > 0 && n < 256); for (int c = 1; c < 256 && !there; c++) there = !key_from_vk(c).empty() && plain(key_from_vk(c)) == bare; if (!there) return false;
     } return true;
 }
