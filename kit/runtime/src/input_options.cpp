@@ -80,6 +80,7 @@ static std::vector<Row>& rows() {
         { "background", "Controllers", "Controllers work in the background", "On: the game also listens to controllers while another window is in front.", "off", SWITCH(background) },
         { "nintendo_labels", "Controllers", "Nintendo buttons by letter", "Off: a button does what lies in the same place on a PlayStation controller. On: A confirms and B goes back.", "off", SWITCH(nintendo_labels) },
         { "swap_sticks", "Controllers", "Swap sticks", "The left stick does what the right one does, and the other way round.", "off", SWITCH(swap_sticks) },
+        { "swap_shoulders", "Controllers", "Swap shoulder buttons and triggers", "On: R1 does what R2 does and L1 what L2 does, and the other way round. For every controller, before [buttons].", "off", SWITCH(swap_shoulders) },
         { "stick_response", "Controllers", "Stick response", "The game ignores the first 29 % of each stick, for old controllers. Direct takes that away and steers finer.", "original", { "original", "direct" }, 0, 0, CHOICE(direct_sticks, 0) },
         { "dead_zone", "Controllers", "Stick dead zone", "Percent of the way that counts as the middle, on top of the game's own. Raise it if a stick drifts.", "0", {}, 0, 50, CHOICE(dead_zone, 0) },
         { "trigger_zone", "Controllers", "Trigger dead zone", "Percent of the way before L2 and R2 count.", "12", {}, 0, 90, CHOICE(trigger_zone, 0) },

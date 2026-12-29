@@ -16,6 +16,7 @@
 #include "tiles.h"
 #include "upscale.h"
 #include "game.h"
+#include "stutter.h"
 #include <algorithm>
 #include <thread>
 #include <string>
@@ -153,10 +154,14 @@ static void statistics(u32 n) {
 static std::atomic<bool> match_seen; static void look_for_match() { if (!match_seen && somebody_in_match()) { match_seen = true; log("the first match begins to load: somebody has a vehicle"); } }      // tests and the scripts that play look for these words
 static void spot_flip() { static const u32 spot = [] { const char* e = getenv("TMX_SPOT"); return e ? (u32)strtoul(e, nullptr, 16) : 0; }(); if (!spot) return; static u64 was[2]; u64 now[2]; memcpy(now, g + kLocal + spot, 16); if (memcmp(now, was, 16)) { log("SPOT at flip %u: %016llX %016llX, before %016llX", flips + 1, _byteswap_uint64(now[0]), _byteswap_uint64(now[1]), _byteswap_uint64(was[0])); memcpy(was, now, 16); } }
 // Pictures that came late are always in the log, with what the draws waited for: a player says "it stuttered", and here stands when and why. The first of a run and long pauses (loading) are no stutter.
-// Late: 1.4 times what the rate allows, a line from twice as long on, 400 lines at most. Above 60 a second it is measured as if it were 60
-static void look_for_stutter() {
+// Late: 1.4 times what the rate allows; a line from twice as long on, if it is also half as long again as the middle one of the 15 before (stutter.h). Above 60 a second it is measured as if it were 60
+// 400 lines at most. A film of 30 pictures a second in a menu of 60 once used them all up before the game was played: what is steadily slow is told every 30 s in one line, with the slowest ones
+// TMX_PICTURES=FILE: a line for every picture, for measuring
+static void look_for_stutter() { static Pace pace;
     static u64 before, making, translating, ticks, lines, pipelines, draws, stood[3], own; const u64 mine = own_time(), now = micros(), t = __rdtsc(), took = now - before, step = 1000000 / (rate_now() ? std::min(rate_now(), 60u) : 60); const gpu::ChipStats& x = gpu::chip_stats; const double ms = before ? (double)(t - ticks) / (took / 1000.0) : 1;
-    if (before && took > step * 7 / 5 && took < 2000000) { late_pictures++; late_longest = std::max(late_longest, took); if (took > step * 2 && lines++ < 400) log("picture %u came after %.0f ms: waited %.0f for the game's labels, %.0f for its commands, %.0f for the screen; %llu draws, this thread worked %.0f ms; %llu pipelines took %.0f, new shaders %.0f", (u32)flips, took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making) / ms, (x.translating - translating) / ms); }
+    if (before && took > step * 7 / 5 && took < 2000000) { late_pictures++; late_longest = std::max(late_longest, took); if (took > step * 2 && pace.sticks_out(took) && lines++ < 400) log("picture %u came after %.0f ms: waited %.0f for the game's labels, %.0f for its commands, %.0f for the screen; %llu draws, this thread worked %.0f ms; %llu pipelines took %.0f, new shaders %.0f", (u32)flips, took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making) / ms, (x.translating - translating) / ms); }
+    static FILE* const file = [] { const char* e = getenv("TMX_PICTURES"); return e && *e ? fopen(e, "w") : nullptr; }(); if (before && file) { fprintf(file, "%u %.3f %.2f %.2f %.2f %.2f %llu %.2f %llu %.2f\n", (u32)flips, seconds(), took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making + x.translating - translating) / ms); if (!(flips % 64)) fflush(file); }
+    if (before) { static u64 told; if (!told) told = now; pace.add(took); if (now - told >= 30000000) { told = now; if (const std::string s = pace.text(); !s.empty()) log("%s", s.c_str()); } }
     before = now; ticks = t; making = x.making; translating = x.translating; pipelines = x.pipelines; draws = x.draws; memcpy(stood, waited, sizeof stood); own = mine;
 }
 // With flips_behind (game.h): the flip is only noted, the reader goes on with the next picture, and the signal says that it is done. Until then label 1 is not 0, which is what cellGcmSetWaitFlip waits for. A second flip waits for the first
@@ -318,8 +323,10 @@ u32 signal_step(u32 rate, u32 told) { return !rate_by_signal ? 16683 : told ? 10
 static void signal_comes() {
     const bool due = flip_due; vblanks++; if (due && flips_behind) return behind_shown(), (void)SetEvent(vblank_event); SetEvent(vblank_event); if (due && (vblank_handler || second_handler)) for (const u64 since = micros(); flip_due && micros() - since < 3000;) SwitchToThread();
 }
+// This thread woke up late. A game that counts many short signals for each picture takes them for time: those that are missing follow at once, or its world goes slower than the clock on a busy PC. After a long stop they are forgotten
+bool signal_made_up(u64 late, u32 told) { return rate_by_signal && told && late < 50000; }
 static void run_vblank(Thread& t) {
-    u64 next = micros(); for (;;) { next += signal_step(rate_now(), signals_a_second); u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
+    u64 next = micros(); for (;;) { const u32 told = signals_a_second; next += signal_step(rate_now(), told); u64 now = micros(); if (next > now) sleep_micros(next - now); else if (!signal_made_up(now - next, told)) next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
 }
 
 // ---- writing commands: { begin, end, current, function for a full buffer }

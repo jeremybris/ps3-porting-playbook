@@ -2,11 +2,12 @@
 #include "test.h"
 #include "game.h"
 #include "rate.h"
-namespace tmx::rt { u32 signal_step(u32 rate, u32 told); }
+namespace tmx::rt { u32 signal_step(u32 rate, u32 told); bool signal_made_up(u64 late, u32 told); }
 static void signals(Ppu&) {
     const bool was = rate_by_signal; const u32 console = own_rate; own_rate = 30; rate_by_signal = false; for (u32 rate : { 30, 60, 144 }) CHECK(signal_step(rate, 0) == 16683 && signal_step(rate, 240) == 16683);      // a game that did not ask for it
     rate_by_signal = true; CHECK(signal_step(30, 0) == 16683); CHECK(signal_step(60, 0) == 16683); CHECK(signal_step(45, 0) == 22222); CHECK(signal_step(120, 0) == 8333); CHECK(signal_step(144, 0) == 6944);
     CHECK(signal_step(60, 240) == 4166); CHECK(signal_step(45, 180) == 5555); CHECK(signal_step(144, 50) == 20000);
+    CHECK(signal_made_up(3000, 240) && !signal_made_up(3000, 0) && !signal_made_up(60000, 240)); rate_by_signal = false; CHECK(!signal_made_up(3000, 240)); rate_by_signal = true;      // short signals that are missing follow at once, but not after a long stop
     own_rate = 60; CHECK(signal_step(30, 0) == 33333); CHECK(signal_step(60, 0) == 16683); rate_by_signal = was; own_rate = console;      // whatever the game of this folder has
 }
 // The display itself, while it runs: the setting counts from the next signal on, and 0 gives the console's 60 back

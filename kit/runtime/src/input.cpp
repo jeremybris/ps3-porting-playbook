@@ -253,9 +253,9 @@ const char* label(Pictures set, Input i) {
     if (i >= INPUTS || set >= KEYBOARD) return ""; if (set == NINTENDO && config.nintendo_labels) i = i == CROSS ? CIRCLE : i == CIRCLE ? CROSS : i == SQUARE ? TRIANGLE : i == TRIANGLE ? SQUARE : i; return k[set][i];
 }
 Input stands_on(Input i) {
-    static const Input k[15] = { CROSS, CIRCLE, SQUARE, TRIANGLE, SELECT, INPUTS, START, L3, R3, L1, R1, UP, DOWN, LEFT, RIGHT }; if (i >= 16) return i; Lock l; if (config.pad[i].empty()) return i; const int c = config.pad[i][0]; return c == PAD_L2 ? L2 : c == PAD_R2 ? R2 : c >= PAD_CODE && c < PAD_CODE + 15 && k[c - PAD_CODE] != INPUTS ? k[c - PAD_CODE] : INPUTS;
+    static const Input k[15] = { CROSS, CIRCLE, SQUARE, TRIANGLE, SELECT, INPUTS, START, L3, R3, L1, R1, UP, DOWN, LEFT, RIGHT }; if (i >= 16) return i; Lock l; if (config.pad[i].empty()) return i; const int c = config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0]; return c == PAD_L2 ? L2 : c == PAD_R2 ? R2 : c >= PAD_CODE && c < PAD_CODE + 15 && k[c - PAD_CODE] != INPUTS ? k[c - PAD_CODE] : INPUTS;
 }
-int pad_code(Input i) { if (i >= 16) return 0; Lock l; return config.pad[i].empty() ? 0 : config.pad[i][0]; }
+int pad_code(Input i) { if (i >= 16) return 0; Lock l; return config.pad[i].empty() ? 0 : config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0]; }
 int prompt_key(Input i, uint32_t port) { return prompt_key(i, where_of(port), scheme_of(port)); }
 int prompt_key(Input i, Where w, Scheme s) {
     Lock l; auto first = [&](int t) { return config.key[t].empty() ? 0 : config.key[t][0]; };
