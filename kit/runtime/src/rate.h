@@ -7,6 +7,9 @@ constexpr u32 RATE_MOST = 240;                                        // `unlimi
 u32 rate_most();                                                       // RATE_MOST, or TMX_RATE_MOST=N: only to measure what holds a picture back, no player gets it
 constexpr double RATE_LONGEST = 1 / 20.;                               // seconds that pass for the game in one picture at most, not with 30
 bool rate_set(const char* text);                                      // the setting [picture] fps, also while the game runs; false: not understood, 30 is used
+// With rate_by_signal (game.h): microseconds between two signals of the display for that rate. The console's 59.94 a second stay for its own rate, where the game counts the signals itself, for 0, and for 59 and 60, which mean the same display
+constexpr u32 signal_period(u32 rate, u32 own) { return !rate || rate == own || rate == 59 || rate == 60 ? 16683 : 1000000 / rate; }
+constexpr u32 signal_display(u32 hertz) { return hertz == 59 ? 60 : hertz; }      // Windows says 59 for 59.94: a game that then waits 1/59 s is slower than the signal and misses one every few seconds
 u32 rate_now();                                                       // pictures a second, 0 = unlimited
 void rate_set(u32 fps);                                               // also while the game runs
 void rate_start();

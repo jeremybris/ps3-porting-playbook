@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: the display's signal fits every rate
+Written by an AI (Claude). Only for games with `rate_by_signal`. Needed by Army of Two: The Devil's Cartel; found by reading the code, the hitch and the uneven pace were calculated, not seen.
+- **DISPLAY on a screen that Windows calls 59 Hz** (59.94) counted as 59: a game that waits 1/59 s is slower than the signal and misses one about every three seconds. It is 60 now (`signal_display`, `rate.h`).
+- **Rates from 31 to 58** were shown in steps of 1/60 s, one long and one short in turn. The signal follows them now (`signal_period`). On a screen with a fixed 60 Hz 45 stays uneven.
+- Test `tests/small/signal_test.py`, with six planted mistakes, the old behaviour among them.
+
 ## 28 December 2026: settings that are changed while the game runs
 Written by an AI (Claude). Found while a port got a page of settings inside its game's own menus. The first is off unless a game fills it in; the second changes something for every port.
 - **`unheld`** (`GameFunctions`): with a rate above the console's, the kit holds every picture back to it, loading screens too. A game that loads a piece per picture can then load more slowly than at 30. Where this function says true, the picture is not held. Test `unheld`.

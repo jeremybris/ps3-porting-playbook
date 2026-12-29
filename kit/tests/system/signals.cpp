@@ -4,7 +4,7 @@
 namespace tmx::rt { u32 signal_step(u32 rate, u32 told); }
 static void signals(Ppu&) {
     const bool was = rate_by_signal; rate_by_signal = false; for (u32 rate : { 30, 60, 144 }) CHECK(signal_step(rate, 0) == 16683 && signal_step(rate, 240) == 16683);      // a game that did not ask for it
-    rate_by_signal = true; CHECK(signal_step(30, 0) == 16683); CHECK(signal_step(60, 0) == 16683); CHECK(signal_step(120, 0) == 8333); CHECK(signal_step(144, 0) == 6944);
+    rate_by_signal = true; CHECK(signal_step(30, 0) == 16683); CHECK(signal_step(60, 0) == 16683); CHECK(signal_step(45, 0) == 22222); CHECK(signal_step(120, 0) == 8333); CHECK(signal_step(144, 0) == 6944);
     CHECK(signal_step(60, 240) == 4166); CHECK(signal_step(45, 180) == 5555); CHECK(signal_step(144, 50) == 20000); rate_by_signal = was;
 }
 // The display itself, while it runs: the setting counts from the next signal on, and 0 gives the console's 60 back
