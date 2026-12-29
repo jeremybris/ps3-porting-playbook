@@ -204,6 +204,8 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 
 **6.15 60 pictures a second, 30 movements.** The counter said 60, the speed of the game was right, and still nothing looked smoother: every second picture was nearly the same as the one before. Army of Two: The Devil's Cartel (Frostbite 2) moves in 30 steps a second by the clock. Three things had to go together: the main loop's own wait, a switch that counts every picture as 1/30 s, and the engine's own switch for pictures between two steps (`VisualFrameInterpolation`, off on the console). Then the film was smooth, but not the player's view: it is no part of the world that is filled in. Turning went 115, 0, 115, 0 points a picture. The engine foretells the view from the stick, but only in slow motion; made to do it always, turning goes 57, 57, 59, 57. **Rule:** a rate is unlocked when every picture shows a movement, not when the counter rises. Compare pictures that follow each other, once in a scene that runs by itself and once while the stick turns the view. Look first for what the engine brings for it: its own names for settings are in the program.
 
+**6.16 The game that counts two signals for each picture.** Sony's OpenGL shows a picture at every second signal of the display. With `rate_by_signal` alone a chosen 60 would have changed nothing there, because the kit leaves the signal at the console's 59.94 for 60 (read in the code before the first run, not seen). **Rule:** first count how many signals the game lets pass for one picture. If it is more than one, set `signals_a_second` in `rate_changed` to the rate times that number, and 0 for the console's own rate. Then check with the same script of button presses at both rates that a walk and a turn end at the same place. Here they did at 30 and at 60, in one run each.
+
 ## 7. Release
 
 **7.1 It worked only on the builder's PC.** **Rule:** test from the packed file, in a new folder with foreign letters, with an empty PATH. Start the packed program after every join.
@@ -221,6 +223,8 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **7.7 Tests left 74 files with build paths in the finished release.** **Rule:** the release check runs last, and no test writes into the release.
 
 **7.8 Five keys were accepted and refused at the next start.** **Rule:** write, start again, compare.
+
+**7.9 One more button did not fit into the room made for four.** We put a fifth tab into a game's own row of four by handing the game a menu file with one more record and a child count one higher. It stopped with a read from an address without memory while it built the page. Its files (Rainbow Six Vegas, Ubisoft's "Magma" menus, `.mgb`) begin with a table: for each kind of part, how many there will be, and the loader makes room for that many. With 8 more of each kind in use the page came up (one run without, five with). **Rule:** before a record is added to a packed file, find every number that is worked out from the records: counts, sizes, places, and room reserved per kind. If only the reading function of that one file is answered differently, nothing on the disc changes, and no size has to match. The page itself needed no new object: the game's page of rows and drop-down lists was filled with other words while our tab was chosen.
 
 ## 8. A program that plays the game
 
