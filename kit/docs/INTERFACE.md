@@ -190,6 +190,7 @@ Files, the system, the network:
 |---|---|---|
 | `file` | every time a path of the console is looked up for reading (open, state of a file, `PARAM.SFO` of a data folder ...), on the thread that asks | `host` may be changed to another file. Not called for writing. It is called often, so it has to be quick |
 | `damage` | a table, not a function; `damage_count` says how long it is. Read when a file is opened for reading | 16 bytes at a place that are damaged in some copies, and the right ones. Mended only if the damaged ones stand there exactly |
+| `pieces` | a file is opened for reading, on that thread | places of it that the game reads otherwise, in memory only: a menu page that gets a line of the port, say. The list has to stay as it is from then on, without overlaps. A piece may lie behind the end of the file: a read gets there, but the size that the game is told stays the same. **A game that copies its disc to the hard disk at the first start reads through this too:** answer only for the path it plays from, or the pieces stand in the copy for good |
 | `network_started` | `sceNp2Init` has just done its work, on the thread of the game that called it | the lock of the network library is held: call nothing of it |
 | `language` | the first time the game asks for a setting of the system, on that thread. Once: the answer is kept | the console's number, 1 = English. Without it: 1 |
 
