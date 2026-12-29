@@ -6,6 +6,8 @@ Written by an AI (Claude). Found while a shooter of 2008 was ported. What was se
 - **Three of them had passed for policy modules**, because a long job can hold a `lqa` from 1C0 and one from 1D0 among its data. They were translated for A00, arrived at 4000 and ran interpreted. The log said so ("arrives at 4000, not where it was linked"): take that line seriously.
 - **`sys_mmapper_allocate_memory_from_container`**: the block counts against its container and gives the room back when it is freed. Test `containerblocks`, three planted mistakes.
 - **`sceNpDrmProcessExitSpawn` and `sceNpDrmProcessExitSpawn2`**: like `sys_game_process_exitspawn2`, with the licence's key in front. Only read, not yet seen in a run.
+- **`setjmp` over the linker's stub** (`analyze.cpp`, `emit.cpp`, `scratch.cpp`): in a program with several TOCs most callers reach it that way. Their marks were lost, and the first `longjmp` (an error that leads back to the menu) stopped the program. Seen in a run, and gone since. A game with one TOC is translated as before; one with several has to be translated again. Test: `t_farjumps` in `tests/ppu/programs`, wrong with the old translator.
+- **`cellMicOpenEx`**: no microphone, like `cellMicOpen`. Test `oldrest`.
 - **More in the log when the commands of the graphics chip make no sense**: the reader's last 32 jumps, calls and returns, and the words around the last two of them. With `TMX_SPU_PUTS=1` also which of the last 262144 pieces that SPUs wrote touched the place. The record of each SPU holds 256 commands, and an idle SPU that polls fills it in a fraction of a millisecond.
 
 ## 29 December 2026: 120 pictures a second in a game made for up to 60

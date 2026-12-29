@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
     for (size_t k = 0; k < files.size(); k++) old.erase(fmt("ppu_%04zu.cpp", k));
     old.erase("ppu_all.h"); old.erase("ppu_table.cpp"); for (auto& n : old) fs::remove(out / n);
 
-    printf("setjmp %08X, longjmp %08X\n", p.set_jump, p.long_jump); size_t targets = 0; for (auto& [at, x] : p.tables) targets += x.targets.size();
+    printf("setjmp %08X, longjmp %08X, %zu stubs to setjmp\n", p.set_jump, p.long_jump, p.set_jumps.empty() ? 0 : p.set_jumps.size() - 1); for (u32 a : p.set_jump_lost) printf("NOT UNDERSTOOD: the jump to setjmp at %08X; a longjmp to what it saves will stop the program\n", a); size_t targets = 0; for (auto& [at, x] : p.tables) targets += x.targets.size();
     printf("functions %zu (%zu from descriptors, %zu imports), instructions %zu, largest %zu, files %zu\n", p.functions.size(), p.descriptors, p.stubs.size(), total, biggest, files.size());
     printf("jump tables %zu, %zu targets; %zu jumps through a pointer\n", p.tables.size(), targets, p.loose.size());
     for (u32 x : p.loose) printf("  jump through a pointer at %08X\n", x);
