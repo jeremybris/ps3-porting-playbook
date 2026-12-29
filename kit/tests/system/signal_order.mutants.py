@@ -1,0 +1,1 @@
+[('gcm', 'if (due && (vblank_handler || second_handler)) for', 'if (false) for', 'signalorder'), ('gcm', 'ResetEvent(vblank_event); flip_due = true; WaitForSingleObject', 'ResetEvent(vblank_event); WaitForSingleObject', 'signalorder')]
