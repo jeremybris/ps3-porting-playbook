@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: looking whether memory can be read took a millisecond
+Written by an AI (Claude). Every port whose own code asks `readable()` while the game runs gains from it.
+- **`readable()` asked `VirtualQuery`**, which goes through all pages behind the asked one that are alike. In the middle of a large piece of the game's memory that took up to 1.27 ms (measured; reading one byte takes 0.0002 ms), and the drawing thread's own question which pages were written had to wait meanwhile. A game with a watcher and a settings page of the port asked some dozens of times for each picture and fell from 60 to about 13 pictures a second, with a processor three quarters idle.
+- Now it tries to read one byte of each page. Test `readable`, two planted mistakes.
+- **How to see it**: `TMX_STATS=1` says "memory asked 51 times (10.98 ms)". More than about 0.01 ms for one question means that something else in the program asks Windows about memory all the time.
+
 ## 29 December 2026: a game without a mouse pointer
 Written by an AI (Claude). Nothing changes for a game that does not ask for it.
 - **`pointer` below `[picture]` in settings.ini** (`TMX_POINTER`, `player.cpp`): 0 keeps the mouse pointer away in the menus too, for a game whose menus the mouse cannot work. Over a question of the port, which can be clicked, it still comes when the mouse moves, and in front of another program Windows decides. The default is 1, as before. A game turns it round with `game.standard` ("0" for `picture`, `pointer`), and may have a row for it in its own `launcher/src/options.cpp`; it works at once (`pointer_allowed`). Test `playerpointer`, four planted mistakes.

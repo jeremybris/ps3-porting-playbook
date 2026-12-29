@@ -18,7 +18,8 @@ Region user_memory{ 0x20000000, 0x40000000, 0x10000, SRWLOCK_INIT, {} }, mapped_
 bool commit(u32 at, u32 size) { return VirtualAlloc(g + at, size, MEM_COMMIT, PAGE_READWRITE) != nullptr; }
 bool readable(u32 at, u32 size) {
     if ((u64)at + size > 0x100000000ull) return false;
-    for (u32 p = at & ~0xFFFu;; p += 0x1000) { MEMORY_BASIC_INFORMATION i; if (!VirtualQuery(g + p, &i, sizeof i) || i.State != MEM_COMMIT || i.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return false; if (p + 0xFFFull >= (u64)at + size - 1) return true; }
+    // One byte of each page is read, which fails where nothing may be read. Not VirtualQuery: it goes through all pages behind this one that are alike, up to 1.3 ms in a large piece of memory, and holds up every other question about memory for so long
+    for (u32 p = at & ~0xFFFu;; p += 0x1000) { u8 b; SIZE_T n = 0; if (!ReadProcessMemory(GetCurrentProcess(), g + p, &b, 1, &n) || n != 1) return false; if (p + 0xFFFull >= (u64)at + size - 1) return true; }
 }
 u32 Region::take(u32 size, u32 align, bool now) {
     if (align < page) align = page; size = (size + page - 1) & ~(page - 1); if (!size) size = page; AcquireSRWLockExclusive(&lock); u64 at = ((u64)begin + align - 1) & ~(u64)(align - 1); if (!at) at = align;

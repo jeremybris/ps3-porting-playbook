@@ -46,6 +46,7 @@ MUTANTS = [  # file, original, mistake, tests that should notice
     ('threads', 'bool held = c.res_size == size && c.res_addr == ea;', 'bool held = true;', 'reservations'),
     ('threads', 'stack_memory.give(t.stack); library_memory.give(t.tls);', 'stack_memory.give(t.stack);', 'threads'),
     ('threads', 'while (ld32(m + once) == 1) SleepConditionVariableSRW(&done, &lock, INFINITE, 0);', '', 'threads'),
+    ('core', 'if (!ReadProcessMemory(GetCurrentProcess(), g + p, &b, 1, &n) || n != 1) return false;', 'MEMORY_BASIC_INFORMATION i; if (!VirtualQuery(g + p, &i, sizeof i) || i.State != MEM_COMMIT || i.Protect & PAGE_NOACCESS) return false;', 'readable'), ('core', 'if (p + 0xFFFull >= (u64)at + size - 1) return true;', 'return true;', 'readable'),
     ('core', 'if (at + size <= a) break;', 'if (at + size <= a + 16) break;', 'memory'),
     ('core', 'if (page < 0x1000) memset(g + at, 0, size);', '', 'memory'),
     ('core', 'o.saved.assign(g + o.last, g + o.last + o.size); ', '', 'memory'),
