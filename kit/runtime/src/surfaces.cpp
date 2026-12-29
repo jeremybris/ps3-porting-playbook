@@ -680,7 +680,10 @@ static bool in_scene_or_depth(const Bound& b) { return b.width == 1280 && b.heig
 // A game whose scene is what goes into a target with two samples a pixel, 1280x720 (scene_two_samples). The first draw after it into a plain 1280x720 makes one of the two: the finished scene, still small. What is drawn there later, glow and signs, asks for the same
 // place at full size, and rescale() brings it up on the way, through the upscaler (up_scene.inc). scene_step: 0 not yet in this picture, 1 the scene, 2 the draw that finishes it, 3 behind it
 static u32 scene_step; static bool scene_comes; bool scene_open() { return scene_step == 1; } bool scene_waits() { return scene_marked && !scene_step; } Image* scene_depth; float scene_view[8];
+// A blur takes its few samples so many pixels of the console's apart that the filter just closes the gaps between them. In a picture of twice the size there are gaps, and a fine grid shows (helpers_as_console). The pictures it is made of and laid onto keep their size
+static bool helper(const State& st, u32 w, u32 h, u32 colours) { return colours && w <= helpers_as_console[0] && h <= helpers_as_console[1] && (st(0x208) & 31) == 11; }
 static Scale scale_of_targets(const State& st, u32 w, u32 h, u32 colours) {
+    if (helper(st, w, h, colours)) return { std::min(kx, kOne), std::min(ky, kOne) };
     if (const bool large = upscale::ratio_now() > 0; scene_two_samples && (large || photo::hooks.load(std::memory_order_relaxed))) {      // the photo mode wants to know when the scene is complete, too
         const bool twice = st(0x208) >> 12 & 15, whole_size = w == 1280 && h == 720; if (twice && whole_size) scene_step = 1; else if (scene_step == 1 && whole_size && colours) scene_step = 2; else if (!(scene_step == 2 && whole_size)) { if (scene_step) scene_step = 3; }
         return large && (scene_step == 1 || scene_step == 2) ? scene_scale : whole_scale();

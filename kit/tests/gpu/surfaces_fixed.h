@@ -53,6 +53,14 @@ static void textures_change() {
         words(sp, b, 1024 * 1024, [](u32 i) { return noise(i + 77); }); show(none); CHECK(sees(l, 5, 6), "a new texture in the same place"); memory.base[sp][b + 1000 * 4096 + 999 * 4] ^= 0x55; changed_by_cpu(sp, b + 1000 * 4096 + 999 * 4, 1); CHECK(sees(l, 999, 1000), "changed by the queue");
     }
 }
+// A game that says how large the small pictures of its blur are (helpers_as_console): half floats up to that size keep the console's size, nothing else does, and what is in memory comes back as it was
+static void helpers(const Settings& s) {
+    const u32 at = kFar + 0x3C00000, w = 64, h = 48; struct Case { u32 kind, w, h; bool kept; }; const Case all[] = { { 4, w, h, true }, { 4, w / 2, h / 2, true }, { 4, w + 1, h, false }, { 4, w, h + 1, false }, { 0, w, h, false }, { 6, w, h, false }, { 9, w, h, false } };
+    for (u32 on = 0; on < 2; on++) for (const Case& c : all) { helpers_as_console[0] = on * w; helpers_as_console[1] = on * h; words(LOCAL, at, 256 * 64, [](u32 i) { return i * 0x00010001u & 0x3FFF3FFF; }); changed_by_cpu(LOCAL, at, 1024 * 64);
+        const Bound b = bind_one(kinds[c.kind], LOCAL, at, 1024, c.w, c.h); float x, y; render_scale(b, x, y); const float want = on && c.kept ? std::min(s.scale, 1.f) : s.scale; CHECK(std::abs(x - want) < .01f && std::abs(y - want) < .01f, "helpers %u: %ux%u of kind %u is drawn at %.2f x %.2f, not %.2f", on, c.w, c.h, c.kind, x, y, want);
+        if (c.kind == 4 && s.scale >= 1) { drawn(b); write_back(LOCAL, at, 1024 * 64); u32 bad = 0; for (u32 i = 0; i < 256 * 64; i++) { u32 v; memcpy(&v, memory.base[0] + at + i * 4, 4); bad += _byteswap_ulong(v) != (i * 0x00010001u & 0x3FFF3FFF); } CHECK(!bad, "helpers %u: %ux%u: %u words are not as they were", on, c.w, c.h, bad); } }
+    helpers_as_console[0] = helpers_as_console[1] = 0;
+}
 // A game that says that nobody reads what a shadow map leaves in memory (shadows_leave_nothing): it is dropped when a picture is drawn over all of it, and only then; no byte of others in its first and last row is touched
 static void shadows() {
     const u32 at = kFar + 0x3C00000, rows = 192, map = 0x4000, word = 0x12345607; auto shadow = [&](u32 offset) { Aim z{ &kinds[9], LOCAL, offset - where, 256, 64, 64, true }; set_targets(nullptr, 0, &z, 64, 64); Bound b{}; CHECK(bind_targets(state, b), "a shadow map"); render_begin(b); VkClearAttachment d{ VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, {} }; d.clearValue.depthStencil = { real24(word >> 8), word & 255 }; VkClearRect r{ { {}, { edge(64), edge(64) } }, 0, 1 }; vkCmdClearAttachments(commands(), 1, &d, 1, &r); drawn(b); };
@@ -152,7 +160,7 @@ static void blocks_in_a_picture() {                                   // a compr
     write_back(LOCAL, to, 0x4000); right(2, "in memory"); fill(to, 9); right(9, "written by the CPU"); Bound d = bind_one(kinds[0], LOCAL, to, 256, 64, 64); drawn(d); right(9, "drawn on again"); { fill(from, 4); Bound s = bind_one(kinds[0], LOCAL, from, 256, 64, 64); drawn(s); Blit b{ LOCAL, LOCAL, from, 256, 64, 64, 3, to, 256, 0xA, 0, 0, 1, 1, 0, 0, 64, 64, 0, 0, 64, 64, false, false, 0, 0, 3 }; CHECK(blit(b), "blit"); right(4, "before it grows"); bind_one(kinds[0], LOCAL, to, 256, 64, 96); right(4, "grown, not drawn on yet"); TextureInfo old = t; t.width = 32; t.height = 8; right(4, "a first look at a grown picture"); t = old; }
     t.offset = to + 0xFC; look(t);      // over the end of a row: the long way
 }
-static void fixed_test(const Settings& s) { state.memory = &memory; blocks_in_a_picture(); stand_ins(); if (s.scale == 1) every_depth(); means(); no_means(); smooth_blit(); blit_borders(); without_alpha(); shadows(); whole_lines_right(); picture(); if (s.scale == 1) rooms(); textures_change(); read_while_bound(); shapes(); growing(); layouts(); passes(); if (!s.check) many_frames(); }
+static void fixed_test(const Settings& s) { state.memory = &memory; blocks_in_a_picture(); stand_ins(); if (s.scale == 1) every_depth(); means(); no_means(); smooth_blit(); blit_borders(); without_alpha(); shadows(); helpers(s); whole_lines_right(); picture(); if (s.scale == 1) rooms(); textures_change(); read_while_bound(); shapes(); growing(); layouts(); passes(); if (!s.check) many_frames(); }
 // Memory that tells which pages were written, in places where nobody has ever had a picture or a texture: our own old writing there is no news for a picture that is made later, and what the CPU writes later is
 static void unwatched_test() {
     state.memory = &memory; memory.tells = true; u32 from = 0x8000000; words(LOCAL, from, 256 * 64, noise); Bound s = bind_one(kinds[0], LOCAL, from, 1024, 256, 64); drawn(s); u32 place = 0x9000000;
