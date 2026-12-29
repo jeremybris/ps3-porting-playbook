@@ -26,7 +26,10 @@ static bool same(const std::string& a, const std::string& b) { return plain(a) =
 int key_code(const std::string& n) {
     static const struct { const char* also; int code; } kAlso[] = { { "Mouse1", VK_LBUTTON }, { "Mouse2", VK_RBUTTON }, { "Mouse3", VK_MBUTTON }, { "Mouse4", VK_XBUTTON1 }, { "Mouse5", VK_XBUTTON2 }, { "Up", VK_UP }, { "Down", VK_DOWN }, { "Left", VK_LEFT }, { "Right", VK_RIGHT }, { "Escape", VK_ESCAPE }, { "Return", VK_RETURN } };
     if (n.empty()) return 0; if (n.size() == 4 && !_strnicmp(n.c_str(), "Num", 3) && n[3] >= '0' && n[3] <= '9') return VK_NUMPAD0 + n[3] - '0'; for (auto& k : kAlso) if (same(n, k.also)) return k.code; for (auto& k : kKeys) if (same(n, k.name)) return k.code; if (n.size() > 4 && !_strnicmp(n.c_str(), "Key ", 4)) { int c = atoi(n.c_str() + 4); return c > 0 && c < 256 ? c : 0; }
-    for (int c = 1; c < 256; c++) if (same(n, key_name(c))) return c; return 0;
+    for (int c = 1; c < 256; c++) if (same(n, key_name(c))) return c;
+    static const struct { const char* name; int place, code; } kByPlace[] = { { "Minus", 0x0C }, { "Equal", 0x0D }, { "BracketLeft", 0x1A }, { "BracketRight", 0x1B }, { "Semicolon", 0x27 }, { "Quote", 0x28 }, { "Backquote", 0x29 }, { "Backslash", 0x2B }, { "Period", 0x34 }, { "Slash", 0x35 }, { "IntlBackslash", 0x56 },
+        { "NumpadAdd", 0, VK_ADD }, { "NumpadSubtract", 0, VK_SUBTRACT }, { "NumpadMultiply", 0, VK_MULTIPLY }, { "NumpadDivide", 0, VK_DIVIDE }, { "NumpadDecimal", 0, VK_DECIMAL }, { "ContextMenu", 0, VK_APPS } };      // how RecompLauncher's page of keys writes these: by the place on the keyboard (KeyboardEvent.code), whatever is printed there. launcher/src/options.cpp has the same names
+    for (auto& k : kByPlace) if (same(n, k.name)) return k.place ? (int)MapVirtualKeyW((UINT)k.place, MAPVK_VSC_TO_VK) : k.code; return 0;
 }
 static std::string list_text(const std::vector<int>& v) { std::string s; for (int c : v) { if (!s.empty()) s += ", "; s += key_name(c); } return s.empty() ? "none" : s; }
 static bool list_from(const std::string& t, std::vector<int>& v, bool pad) {
