@@ -35,7 +35,7 @@ void memory_init() { g = (u8*)VirtualAlloc(nullptr, 0x100010000ull, MEM_RESERVE 
 std::string string_at(u32 at, u32 max) { std::string s; for (u32 i = 0; i < max && g[at + i]; i++) s += (char)g[at + i]; return s; }
 
 static const u32 kTotal = 0x0D500000; static std::atomic<s64> in_use{ 0 };  // 213 MB, what a game has on a retail console
-static SRWLOCK blocks_lock = SRWLOCK_INIT; struct Block { u32 size = 0, at = 0, last = 0; std::vector<u8> saved; }; static std::map<u32, Block> shared, containers; static std::map<u32, u32> from_container; static u32 block_ids = 0x08000001;
+static SRWLOCK blocks_lock = SRWLOCK_INIT; struct Block { u32 size = 0, at = 0, last = 0, container = 0; std::vector<u8> saved; }; static std::map<u32, Block> shared, containers; static std::map<u32, u32> from_container; static u32 block_ids = 0x08000001;
 static bool charge(u32 size) { if (in_use.fetch_add(size) + size <= kTotal) return true; in_use -= size; return false; }
 static u32 page_of(u64 flags) { return (flags & 0xF00) == 0x200 ? 0x10000 : 0x100000; }
 SYS(324, memory_container_create) { u32 n = A(1) & ~0xFFFFFu; if (!n) return ENOMEM_; if (!charge(n)) return ENOMEM_; AcquireSRWLockExclusive(&blocks_lock); u32 id = block_ids++; containers[id].size = n; ReleaseSRWLockExclusive(&blocks_lock); st32(m + A(0), id); return OK; }
@@ -57,6 +57,10 @@ SYS(351, memory_get_page_attribute) { u32 a = A(0); if (!readable(a, 1)) return 
 SYS(352, memory_get_user_memory_size) { st32(m + A(0), kTotal); st32(m + A(0) + 4, (u32)(kTotal - in_use)); return OK; }
 // Blocks without an address. The bytes live where the block is mapped; mapped somewhere else later, they move along.
 LIB(sys_mmapper_allocate_memory) { u32 n = A(0), page = page_of(A64(1)); if (!n || n & (page - 1)) return EALIGN_; if (!charge(n)) return ENOMEM_; AcquireSRWLockExclusive(&blocks_lock); u32 id = block_ids++; shared[id].size = n; ReleaseSRWLockExclusive(&blocks_lock); st32(m + A(2), id); return OK; }
+LIB(sys_mmapper_allocate_memory_from_container) {  // (bytes, container, flags, number*): the same out of memory that a container has set aside
+    u32 n = A(0), page = page_of(A64(2)); if (!n || n & (page - 1)) return EALIGN_; AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_;
+    auto i = containers.find(A(1)); if (i == containers.end()) return ESRCH_; if ((u64)i->second.at + n > i->second.size) return ENOMEM_; i->second.at += n; const u32 id = block_ids++; shared[id].size = n; shared[id].container = A(1); st32(m + A(3), id); return OK;
+}
 LIB(sys_mmapper_map_memory) {
     AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; auto i = shared.find(A(1)); if (i == shared.end()) return ESRCH_; Block& b = i->second; u32 at = A(0); if (b.at) stop("memory block %X is mapped at two addresses", A(1));
     if (!mapped_memory.holds(at) || (u64)at + b.size > 0x100000000ull) return EINVAL_; if (at & 0xFFFF) return EALIGN_; for (auto& [id, o] : shared) if (o.at && at < o.at + o.size && o.at < at + b.size) return EBUSY_;
@@ -66,7 +70,7 @@ LIB(sys_mmapper_map_memory) {
 }
 LIB(sys_mmapper_unmap_memory) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; for (auto& [id, b] : shared) if (b.at == A(0)) { b.at = 0; st32(m + A(1), id); return OK; } return EINVAL_; }
 SYS(331, mmapper_free_address) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; const u32 at = A(0); if (mapped_memory.holds(at) != at || !at) return EINVAL_; for (auto& [id, b] : shared) if (b.at && mapped_memory.holds(b.at) == at) return EBUSY_; AcquireSRWLockExclusive(&mapped_memory.lock); mapped_memory.used.erase(at); ReleaseSRWLockExclusive(&mapped_memory.lock); return OK; }      // the other way round from 330: only the addresses, most of which never held anything; what lay there was emptied with its block. Games do it when they end
-LIB(sys_mmapper_free_memory) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; auto i = shared.find(A(0)); if (i == shared.end()) return ESRCH_; if (i->second.at) return EBUSY_; if (i->second.last) empty(i->second.last, i->second.size); in_use -= i->second.size; shared.erase(i); return OK; }
+LIB(sys_mmapper_free_memory) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; auto i = shared.find(A(0)); if (i == shared.end()) return ESRCH_; if (i->second.at) return EBUSY_; if (i->second.last) empty(i->second.last, i->second.size); if (i->second.container) containers[i->second.container].at -= i->second.size; else in_use -= i->second.size; shared.erase(i); return OK; }
 
 // ---- the system library's heaps
 LIB(_sys_heap_create_heap) { static std::atomic<u32> id{ 1 }; return id++; }
@@ -86,14 +90,18 @@ SYS(403, tty_write) { static std::string line; static std::mutex x; std::lock_gu
 SYS(872, ss_get_open_psid) { memcpy(m + A(0), "TMX native port.", 16); return OK; }
 LIB(sys_process_is_stack) { return stack_memory.holds(A(0)) != 0; }
 LIB(sys_process_exit) { log("the game ends itself with %d", (s32)A(0)); finish(0, "the game ended itself"); }
-LIB(sys_game_process_exitspawn2) {  // (path, arguments, environment, block, its size, priority, flags)
-    const std::string path = string_at(A(0)); log("the game wants to start %s", path.c_str()); if (game_file().programs.size() < 2) finish(0, "the game handed over to another program"); if (A(1) && ld32(m + A(1))) stop("%s is to be started with arguments, which is not written yet", path.c_str());
-    const u32 size = A(3) ? A(4) : 0; if (size > 0x10000) stop("%s is to be handed %u bytes, more than a console takes", path.c_str(), size); hand_over(path, m + A(3), size);
+static u64 exit_and_start(u8* m, u32 at, u32 arguments, u32 block, u32 bytes) {
+    const std::string path = string_at(at); log("the game wants to start %s", path.c_str()); if (game_file().programs.size() < 2) finish(0, "the game handed over to another program"); if (arguments && ld32(m + arguments)) stop("%s is to be started with arguments, which is not written yet", path.c_str());
+    const u32 size = block ? bytes : 0; if (size > 0x10000) stop("%s is to be handed %u bytes, more than a console takes", path.c_str(), size); hand_over(path, m + block, size); return OK;
 }
+LIB(sys_game_process_exitspawn2) { return exit_and_start(m, A(0), A(1), A(3), A(4)); }      // (path, arguments, environment, block, its size, priority, flags)
+LIB(sceNpDrmProcessExitSpawn2) { return exit_and_start(m, A(1), A(2), A(4), A(5)); }        // the same with a licence key in front, for programs that may be protected: ours are decrypted already, so the key is not looked at
+LIB(sceNpDrmProcessExitSpawn) { return lib_sceNpDrmProcessExitSpawn2(c, m); }
 LIB(sys_game_process_exitspawn) { return lib_sys_game_process_exitspawn2(c, m); }     // the older form, the same arguments
 LIB(_sys_process_atexitspawn) { return OK; }
 LIB(_sys_process_at_Exitspawn) { return OK; }
 LIB(sys_prx_register_library) { return OK; }
+LIB(sys_prx_unregister_library) { return OK; }
 
 // ---- services
 static Service* services; static Native* syscalls[1024]; static const char* syscall_names[1024];

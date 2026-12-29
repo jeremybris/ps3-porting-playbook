@@ -38,7 +38,7 @@ struct FlipStatus {
     void operator=(u32 x) { u64 now = micros(); if (x) since = now; else if (is && now - since > 1000000) log("the game waited %.1f s for a picture", (now - since) / 1e6); is = x; }
     operator u32() { if (is && micros() - since > 100000) sleep_micros(1000); return is; }
 }; static FlipStatus flip_status;
-static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
+static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, queue_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
 u32 pictures_so_far() { return flips; }
 static HANDLE vblank_event;
 // A flip is done for the game only when the reader has read on behind it. The console's chip queues a flip and reads on at once, so when the game sees it done, the rest of that picture's commands (a label, the jump to
@@ -216,7 +216,7 @@ static void method(Thread& t, u32 at, u32 x) {
         // The other two places give the newest value that is there, a picture old: right for a game that asks about the same thing at the same place every time. One that takes the next places round and round gets the answer for another
         // thing, and what stands in plain sight is left out, a patch here and a patch there. Such a game sets TMX_EXACT_REPORTS=1 ([start]): its questions are noted too, and one wait answers all of them
         static const char* exact = [] { const char* e = getenv("TMX_EXACT_REPORTS"); return e ? e : exact_counts ? "1" : nullptr; }(); if (drawing && report_noted(to, exact)) { if (game.asked) game.asked(a); gpu::chip_ask(x, a); break; } before_label(); u64 samples = 0; gpu::chip_report(chip, x >> 24, samples); write_report(a, samples); break; }
-    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); close_when_asked(); break; }
+    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); if (u32 f = at == 0xE940 ? queue_handler.load() : 0) interrupt(f, 1); close_when_asked(); break; }
     case 0xEB00: before_label(); if (u32 f = user_handler) interrupt(f, x); break;
     }
 }
@@ -248,9 +248,11 @@ static u32 released(u32 at, u32 back, u32 most) {                               
     gpu::statistics.counted += n; return n;
 }
 // Something that is no command where the reader is: what stands there and before it, and around the call it came in by. For the log, before the stop. Then a second look: words that are others now were being written at that moment
+static struct Turn { u32 from, to, when; } turns[32]; static u32 turn_count, straight = ~0u;      // the reader's last jumps, calls and returns, for lost_way
 void (*lost_more)();                                                  // tests: what a game's part has to say about it
 static void lost_way(u32 get, u32 back) {
     if (lost_more) lost_more();
+    { const u32 now = (u32)(__rdtsc() >> 12); for (u32 i = turn_count > 32 ? turn_count - 32 : 0; i < turn_count; i++) log("  the reader went from %X to %X, %d steps ago", turns[i & 31].from, turns[i & 31].to, (int)(now - turns[i & 31].when));  for (u32 k = 1; k <= 2 && k <= turn_count; k++) { const u32 from = turns[(turn_count - k) & 31].from; const u32 e = io_address(from); if (!e) continue; std::string b; char w[12]; for (int i = -24; i < 16; i++) { const u32 a = io_address(from + i * 4); snprintf(w, sizeof w, i ? " %08X" : " [%08X]", a ? rd(a) : 0); b += w; } log("  around %X (memory %08X):%s", from, e, b.c_str()); spu_moved_near(e - 0x40, e + 0x20); } }
     static u32 was[2][160]; const u32 from[2] = { get - 0x100, back - 0x240 }; for (int k = 0; k < 2; k++) for (u32 i = 0; i < 160; i++) { const u32 a = io_address(from[k] + i * 4); was[k][i] = a ? rd(a) : 0; }
     { const u32 now = (u32)(__rdtsc() >> 12); for (u32 i = passed_count > 24 ? passed_count - 24 : 0; i < passed_count; i++) { const Passed& p = passed[i & 63]; log("  the reader waited for label %X to be %X: came %d steps ago, went on after %d, looked %u times", p.place - labels, p.value, (int)(now - p.came), (int)(p.went - p.came), p.looks); } spu_moved_near(labels, labels + 0x1000); }
     log("what the SPUs have moved there last, a step is about 1 us:"); if (const u32 a = io_address(get)) spu_moved_near(a - 0x100, a + 0x100); log("and where the call is:"); if (const u32 a = io_address(back)) spu_moved_near(a - 0x40, a + 0x10);
@@ -286,10 +288,11 @@ static void run_queue(Thread& t) {
     count_anew = gpu::shelf_wanted() || gpu::mirror_wanted(); reader_ready = true;
     for (;;) {
         if (get == rd(control)) { if (ahead) { written_over(get); ahead = 0; } t.doing = "graphics commands"; Waiting w{ ON_COMMANDS }; while (get == rd(control)) w.a_little(control, [&] { return get != rd(control); }); t.doing = nullptr; }
+        if (get != straight) { turns[turn_count++ & 31] = { straight, get, (u32)(__rdtsc() >> 12) }; straight = get; }
         const bool own = kept.has(get); if (!own && kept.i != kept.n) kept.i = kept.n = 0; if (own && count_anew || kept.gate == get) ahead = 0;
         if (own && !kept.told) { kept.told = true; gpu::memory_doubt(); } if (own && (gate_ahead && !ahead || kept.gate == get)) { gate_ahead = false; if (kept.gate == get) kept.gate = ~0u; gpu::chip_gate(chip); }
         u32 taken = 0; if (!capture.on && ahead && !own) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
-            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { get += k; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
+            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { get += k; straight = get; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
         }
         if (ahead) ahead--; else if (!own) { const bool gate = gate_ahead || kept.gate == get; kept.gate = ~0u; ahead = released(get, back); if (gate && (ahead || !gate_ahead)) gpu::chip_gate(chip); if (ahead) ahead--; gpu::memory_doubt(); }      // new commands came into sight. The next draw looks
         static u32 before, now_at; before = now_at; now_at = get; u32 a = io_address(get); _mm_prefetch((const char*)g + a + 512, _MM_HINT_T0); _mm_prefetch((const char*)g + a + 576, _MM_HINT_T0); if (!a) lost_way(before, back), stop("the graphics commands go on at offset %X, which is not mapped (put %X)", get, rd(control)); u32 h = own ? kept.list[kept.i++].word : rd(a);
@@ -303,7 +306,7 @@ static void run_queue(Thread& t) {
             const u32 p = !n || capture.on || words ? 0 : (get & 0xFFFFC) != 0xFFFFC ? a + 4 : io_address(get + 4);
             if (p && (p & 0xFFFFF) + n * 4 <= 0x100000) for (; i < n; i++, at += step) { const u32 k = gpu::chip_values(chip, at, step, g + p + i * 4, n - i); i += k; at += k * step; if (i == n) break; method(t, at & 0xFFFC, rd(p + i * 4)); }
             else if (words) for (; i < n; i++, at += step) method(t, at & 0xFFFC, words[i]);
-            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = after; if (anew != ~0u) { ahead = anew; anew = ~0u; } if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
+            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = straight = after; if (anew != ~0u) { ahead = anew; anew = ~0u; } if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
         }
         _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get);
     }
@@ -402,6 +405,7 @@ LIB(cellGcmMapMainMemory) {  // (address, bytes, offset*): the first free piece 
     for (u32 p = 0, run = 0; p < 0xE0; p++) { run = ea_of_io[p] == 0xFFFF ? run + 1 : 0; if (run == n) { u32 io = (p + 1 - n) << 20; if (u64 r = map_io(ea, io, A(1))) return r; st32(m + A(2), io); return OK; } } return GCM_FAILURE;
 }
 LIB(cellGcmSetUserHandler) { user_handler = A(0); return OK; }
+LIB(cellGcmSetQueueHandler) { queue_handler = A(0); return OK; }      // called when the chip has taken a picture into its row (cellGcmSetQueueCommand), with the number of the screen output, 1
 // Tiles of graphics memory only change how fast the console's chip is; in main memory the processors see their order (tiles.h). (number, place 0 or 1, offset, bytes, bytes of a line, kind of packing, first tag, bank)
 LIB(cellGcmSetTileInfo) { log("tile %u: %s memory at %X, %X bytes, %u bytes a line, bank %u", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4), A(7)); tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7) & 3); return OK; }
 LIB(cellGcmBindTile) { tiles.bind(A(0), true); return OK; }

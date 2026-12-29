@@ -24,6 +24,7 @@ static std::string format(u32 at, Args a) {
 static u64 put(u32 to, u32 room, const std::string& s) { if (room) { u32 n = s.size() < room ? (u32)s.size() : room - 1; memcpy(g + to, s.data(), n); g[to + n] = 0; } return s.size(); }
 static u64 say(const std::string& s) { static SRWLOCK lock = SRWLOCK_INIT; static std::string line; AcquireSRWLockExclusive(&lock); for (char k : s) if (k == '\n') { log("GAME: %s", line.c_str()); line.clear(); } else line += k; ReleaseSRWLockExclusive(&lock); return s.size(); }
 LIB(_sys_printf) { return say(format(A(0), { &c, 1, 0 })); }
+LIB(console_write) { say(std::string(text(m, A(0)), A(1))); return OK; }      // (text*, bytes): no zero at the end
 LIB(_sys_vprintf) { return say(format(A(0), { &c, 0, A(1) })); }
 LIB(_sys_snprintf) { return put(A(0), A(1), format(A(2), { &c, 3, 0 })); }
 LIB(_sys_vsnprintf) { return put(A(0), A(1), format(A(2), { &c, 0, A(3) })); }

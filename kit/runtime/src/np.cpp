@@ -67,6 +67,7 @@ LIB(sceNpBasicUnregisterHandler) { NpLock l; if (!np_on) return BASIC_NOT_INITIA
 BASIC(sceNpBasicGetEvent, !A(0) || !A(1) || !A(2) || !A(3), BASIC_NO_EVENT)
 BASIC(sceNpBasicSetPresence, A(1) && !A(0), A(1) > 128 ? BASIC_EXCEEDS_MAX : (u64)OK)   // would be shown to friends after signing in
 BASIC(sceNpBasicSendMessageGui, !A(0), BASIC_NOT_CONNECTED)
+BASIC(sceNpBasicSendMessage, !A(0) || !A(1), BASIC_NOT_CONNECTED)      // (to whom, data, its size)
 BASIC(sceNpBasicAddBlockListEntry, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicAddPlayersHistoryAsync, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicRecvMessageAttachmentLoad, !A(1) || !A(2), BASIC_INVALID_DATA_ID)       // (which, buffer, size*): the game was not started from an invitation
@@ -92,6 +93,15 @@ BASIC(sceNpBasicMarkMessageAsUsed, false, BASIC_INVALID_DATA_ID)
 
 LIB(sceNpCustomMenuRegisterActions) { NpLock l; return np_on ? (u64)OK : NP_NOT_INITIALIZED; }      // entries for the menu of a friend, which nobody opens here
 LIB(sceNpCustomMenuActionSetActivation) { NpLock l; return np_on ? (u64)OK : NP_NOT_INITIALIZED; }
+
+// ---- signaling: ways to the PCs of other players. Without a sign-in there is no name to make a context with; the game gets the same answer as for the name
+LIB(sceNpSignalingCreateCtx) { NpLock l; return np_on ? NP_OFFLINE : NP_NOT_INITIALIZED; }      // (own name, callback, its argument, context*)
+#define NO_SIGNALING(name) LIB(name) { NpLock l; return np_on ? NP_ID_NOT_FOUND : NP_NOT_INITIALIZED; }      // there is no such context
+NO_SIGNALING(sceNpSignalingDestroyCtx)
+NO_SIGNALING(sceNpSignalingActivateConnection)
+NO_SIGNALING(sceNpSignalingDeactivateConnection)
+NO_SIGNALING(sceNpSignalingGetConnectionStatus)
+NO_SIGNALING(sceNpSignalingGetConnectionInfo)
 
 // ---- clans: the library starts and gives out requests, and each one is refused: nobody is signed in. The numbers of its errors are from memory
 static bool clans_on; static u32 clan_requests;                       // a bit for each request that is open, numbers from 1 on

@@ -186,6 +186,13 @@ static void spu_jobs(Ppu& c) {
         // a copy that the game made before a mistake near the beginning was put right, and one made afterwards: both are that job, also when a job that nobody knows comes before them
         for (int old = 0; old < 2; old++) for (int k = 0; k < 2; k++) {
             put(H, job_six); if (old) st32(ls + H + 0x40, 0x56000040); CHECK(begin(H) == 6); CHECK(known(H, job_six) == 0x200); get(D, job_three.guest, 0x200); for (u32 i = 0; i < 0x200; i += 4) st32(ls + D + i, 0x5F000000 + i); CHECK(begin(D) == 100); CHECK(known(H, job_six) == 0x200); }
+        // a job with JOBCRT in its head adds its own place to the two words behind it at its first run: run again without a new transfer it is still that job. Any other word that differs, or the same words in a job without that head, makes another job of it
+        const u32 J = 0x2C000; std::string head((const char*)g + job_three.guest + 0x30, 0x18);
+        for (int named = 0; named < 2; named++) {
+            if (named) memcpy(g + job_three.guest + 0x30, "JOBCRT Ver12", 12); auto fresh_job = [&] { put(J, job_three); CHECK(begin(J) == 3); };
+            get(J, job_three.guest, 0x200); CHECK(begin(J) == 3); for (u32 at : { 0x3Cu, 0x40u }) st32(ls + J + at, (u32)ld32(ls + J + at) + J); CHECK(begin(J) == (named ? 3 : 100)); CHECK(known(J, job_three) == (named ? 0x200u : 0u));
+            for (u32 at : { 0x20u, 0x38u, 0x44u, 0x58u }) { fresh_job(); ls[J + at] ^= 1; CHECK(begin(J) == 100); CHECK(!known(J, job_three)); } fresh_job(); }
+        memcpy(g + job_three.guest + 0x30, head.data(), head.size());
         // the same before a program in several segments, which don't stand side by side in the file as they do here: what is still there stays known, what has changed does not
         for (int changed = 0; changed < 2; changed++) {
             get(0x3A000, FIRST, 0x200); get(0x3A300, SECOND, 0x400); get(D, job_three.guest, 0x200); CHECK(known(0, apart) == 0x600); for (u32 i = 0; i < 0x200; i += 4) st32(ls + D + i, 0x5F000000 + i);

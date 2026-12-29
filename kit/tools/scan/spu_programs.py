@@ -8,7 +8,8 @@ images with the signature of the SPU's compiler (four `ila $2`) in the open, job
 lie outside of all that: mostly numbers that happen to look like one, but a program without a signature would show up there.
 
 LIST: raw images without a header, for example the jobs of a game's own scheduler. Nothing in them says where they belong, so somebody has to read that in the code that loads them. A line:
-  ADDRESS BYTES SHA-1 module|policy PLACE ENTRY ; why        hexadecimal; ADDRESS: in the program; PLACE and ENTRY: in local store
+  ADDRESS BYTES SHA-1 module|policy|job PLACE ENTRY ; why        hexadecimal; ADDRESS: in the program; PLACE and ENTRY: in local store
+job: a SPURS job without a JOBCRT header, position independent (the jobs of a sound engine that has its own start code are like this). SPURS puts it wherever there is room, so PLACE and ENTRY are both 0.
 An image that is not the one that the line was written for, or one that overlaps another program, stops everything."""
 import hashlib, json, re, struct, sys
 from pathlib import Path
@@ -43,6 +44,8 @@ for m in re.finditer(rb'\x7fELF\x01\x02\x01', d):
     # A name that ends in .pic, linked for the very beginning: a piece that other SPU code puts wherever it has room (the effects of Sony's sound library are built like this). The functions that its own table names are entries
     if name.endswith('.pic') and min((x['at'] for x in progs[-1]['loads']), default=0x40000) < 0x200:
         progs[-1].update(anywhere=True, entries=sorted({W(o + s[4] + 16 * i + 4) for s in sh if s[1] == 2 for i in range(s[5] // 16) if d[o + s[4] + 16 * i + 12] & 15 == 2}))
+    # The plug-ins of the sound engine FMOD Ex (effects and decoders) are such pieces too, under names of another form. Their functions are found by following the code from the entry. The place alone says nothing: whole programs are linked for 80 as well
+    elif re.match(r'PS3_(dsp|codec)_\w', name) and min((x['at'] for x in progs[-1]['loads']), default=0x40000) < 0x200: progs[-1].update(anywhere=True)
 # ---- images that the game's list describes
 listed = []
 if '--images' in sys.argv:
@@ -50,16 +53,17 @@ if '--images' in sys.argv:
         if not (line := line.split(';')[0].split()): continue
         try: at, size, sha, kind, place, entry = int(line[0], 16), int(line[1], 16), line[2].lower(), line[3], int(line[4], 16), int(line[5], 16); right = len(line) == 6
         except (ValueError, IndexError): right = False
-        if not right or kind not in ('module', 'policy') or kind == 'policy' and (place, entry) != (0xA00, 0xA00) or place % 16 or entry % 4 or not 0 <= place <= entry < place + size or place + size > 0x40000: sys.exit(f'images, line {n}: this makes no sense')
+        if not right or kind not in ('module', 'policy', 'job') or kind in ('policy', 'job') and place != entry or kind == 'policy' and place != 0xA00 or kind == 'job' and (place or at % 128 or size % 16) or place % 16 or entry % 4 or not 0 <= place <= entry < place + size or place + size > 0x40000: sys.exit(f'images, line {n}: this makes no sense')
         o = next((at - s[3] + s[2] for s in load if s[3] <= at and at + size <= s[3] + s[5]), None)
         if o is None or hashlib.sha1(d[o:o + size]).hexdigest() != sha: sys.exit(f'images, line {n}: at {at:X} does not stand the image that this line was written for')
-        progs.append(dict(kind=kind, file=o, va=at, size=size, **(dict(entry=entry, loads=[dict(at=place, file=0, bytes=size, memory=size, code=True)]) if kind == 'module' else {}))); listed.append((n, progs[-1]))
+        progs.append(dict(kind=kind, file=o, va=at, size=size, **(dict(entry=entry, loads=[dict(at=place, file=0, bytes=size, memory=size, code=True)]) if kind == 'module' else dict(header=[size, size] + [0] * 7, info=[0] * 8) if kind == 'job' else {}))); listed.append((n, progs[-1]))
 # ---- jobs
 inside = lambda o: any(p['file'] <= o < p['file'] + p['size'] for p in progs)
 for m in re.finditer(rb'JOBCRT Ver(\d+)', d):
-    o = m.start() - 0x30; i = d.find(b'%SPURS JOB INFO%', o); following = d.find(b'JOBCRT Ver', m.end())
+    o = m.start() - 0x30; i = d.find(b'%SPURS JOB INFO%', o); there = o + W(o + 0x3C) + 16 if o >= 0 and m.end() + 4 <= len(d) else -1; i = there if d[there:there + 16] == b'%SPURS JOB INFO%' else i      # the info block stands 16 bytes behind the length that the header tells; the same words can stand in the job's own data as well (seen with Ver12)
+    following = d.find(b'JOBCRT Ver', m.end())
     while following >= 0 and not d[following + 10:following + 11].isdigit(): following = d.find(b'JOBCRT Ver', following + 1)      # the bare words are a text of the header's owner
-    why = f'a job with the header {m[0].decode()}, only Ver13 and Ver14 are known' if m[1] not in (b'13', b'14') else 'a job whose header looks different' if o < 0 or W(o + 0x20) != 0xA5A5A5A5 else 'a job without an info block' if i < 0 or 0 <= following < i else ''
+    why = f'a job with the header {m[0].decode()}, only Ver12, Ver13 and Ver14 are known' if m[1] not in (b'12', b'13', b'14') else 'a job whose header looks different' if o < 0 or W(o + 0x20) != 0xA5A5A5A5 else 'a job without an info block' if i < 0 or 0 <= following < i else ''
     if why: odd(max(o, 0), 0x60, why); continue
     progs.append(dict(kind='job', file=o, va=va(o), size=i + 0x20 - o, header=[W(o + 0x3C + 4 * k) for k in range(9)], info=[W(i + 16 + 4 * k) for k in range(8)]))
 # ---- raw images with a signature. A policy module works with what the SPURS kernel keeps at 1C0 and 1D0: all of Sony's own do, and no job does
@@ -113,10 +117,19 @@ def old_job(o, end):
     used = len(d[o:end].rstrip(b'\0')) + 3 & ~3; size = length(o, end) or used + 15 & ~15; b = W(o + 28); far = b >> 7 & 0xFFFF
     if b >> 23 != 0x64 or not 0 < far < 0x8000 or 28 + 4 * far >= size: return None      # br: its distance counts in words from itself, 8000 and more go back
     return dict(kind='job', file=o, va=va(o), size=size, header=[size, min(used, size)] + [0] * 7, info=[0] * 8)
+# A job of a game's own scheduler, linked for one place, without a header (seen with 4000). Its start code says where it ends: behind the signature stand ila $6, the end of its empty memory; a branch hint; and ila $5, the end of
+# what is loaded, then stqd $81,-2($1) with what belongs to it. It begins at a multiple of 128, so the place is that end minus the length, and the length lies between the last byte that is not zero and the next thing: it counts
+# only when exactly one place fits. It has to be asked before the policy modules: such an image can be long enough to have a `lqa` from 1C0 and one from 1D0 among its data
+START = [0x24FF80D1, 0x40800004, 0x24FFC0D0]
+def placed_job(o, end):
+    if o % 128 or o + 48 > end or W(o + 16) & 0xFE00007F != 0x42000006 or W(o + 20) >> 25 != 9 or W(o + 24) & 0xFE00007F != 0x42000005 or [W(o + 28 + 4 * k) for k in range(3)] != START: return None
+    empty, stop = (W(o + a) >> 7 & 0x3FFFF for a in (16, 24)); used = len(d[o:end].rstrip(b'\0')); places = [p for p in range(0, 0x40000, 128) if used <= stop - p <= end - o]
+    if len(places) != 1 or not stop <= empty <= 0x40000: return None
+    return dict(kind='module', file=o, va=va(o), size=stop - places[0], entry=places[0], loads=[dict(at=places[0], file=0, bytes=stop - places[0], memory=empty - places[0], code=True)])
 modules = []; second = []
 for k, o in enumerate(signed):
     if modules and o < modules[-1]['file'] + modules[-1]['size']: second.append((o, modules[-1])); continue      # nothing points to it: a part of the module
-    if m := module(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
+    if m := module(o, until(o, signed[k + 1:k + 2])) or placed_job(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
     e = until(o, signed[k + 1:k + 2]); reads = {(W(a) >> 7 & 0xFFFF) * 4 for a in range(o + 16, e - 3, 4) if W(a) >> 23 == 0x61}      # lqa: what it loads from fixed places
     if o % 128 == 0 and ({0x1C0, 0x1D0} <= reads or W(o + 16) >> 23 == 0x61 and [W(o + 20), W(o + 24), W(o + 28)] == [0x1C080082, 0x40800005, 0x24000082]): modules.append(dict(kind='policy', file=o, va=va(o), size=until(o, [x for x in signed[k + 1:] if va(x) in address or module(x, until(x, [])) or old_job(x, until(x, []))]) - o)); continue
     if m := old_job(o, e): modules.append(m); continue

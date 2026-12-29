@@ -33,6 +33,7 @@ static std::string content;
 // (taken out, put in): what the game does when the player changes the disc. Here it is a folder that is always there, so neither is ever called
 LIB(cellDiscGameRegisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameUnregisterDiscChangeCallback) { return OK; }
+LIB(cellGameUnregisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameGetBootDiscInfo) {
     if (!A(0)) return 0xFFFFFFFF8002BD03ull;                          // CELL_DISCGAME_ERROR_PARAM, as the game's own text names it
     std::map<std::string, std::string> t; std::map<std::string, u32> n; load_sfo(paths.disc + "/PS3_GAME/PARAM.SFO", t, n); memset(m + A(0), 0, 32); put_text(m, A(0), t["TITLE_ID"], 10); st32(m + A(0) + 12, n["PARENTAL_LEVEL"]); return OK;
@@ -48,8 +49,8 @@ static void write_sfo(const std::string& dir) {
     u32 at = 20 + (u32)all.size() * 16, head[5] = { 0x46535000, 0x101, at, at + (u32)keys.size(), (u32)all.size() }; std::wstring w; if (host_path(dir + "/PARAM.SFO", true, w)) return; FILE* f = _wfopen(w.c_str(), L"wb"); if (!f) { log("%s/PARAM.SFO cannot be written", dir.c_str()); return; }
     fwrite(head, 4, 5, f); fwrite(index.data(), 4, index.size(), f); fwrite(keys.data(), 1, keys.size(), f); fwrite(data.data(), 1, data.size(), f); fclose(f);
 }
-LIB(cellGameDataCheck) {  // (kind, folder, sizes*): 0 = there, 2 = not there
-    std::string dir = string_at(A(1)); put_size(m, A(2)); std::wstring w; content = A(0) == 1 ? "/dev_bdvd/PS3_GAME" : "/dev_hdd0/game/" + dir; bool have = !host_path(content + "/PARAM.SFO", false, w) && GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES;
+LIB(cellGameDataCheck) {  // (kind, folder, sizes*): 0 = there, 2 = not there. Kind 1, the disc, has no folder: a game may give 0 there
+    std::string dir = A(1) ? string_at(A(1)) : ""; put_size(m, A(2)); std::wstring w; content = A(0) == 1 ? "/dev_bdvd/PS3_GAME" : "/dev_hdd0/game/" + dir; bool have = !host_path(content + "/PARAM.SFO", false, w) && GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES;
     creating = false; nothing_there = !have; wanted = content; log("cellGameDataCheck %u \"%s\": %s", A(0), dir.c_str(), have ? "there" : "not there"); return have ? OK : 2;
 }
 LIB(cellGameCreateGameData) {  // ({ title[128], number[10], -, version[6] }, content folder*, data folder*)
