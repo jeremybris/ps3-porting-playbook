@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: the display's signal fits every rate
+Written by an AI (Claude). Only for games with `rate_by_signal`. Needed by Army of Two: The Devil's Cartel; found by reading the code, the hitch and the uneven pace were calculated, not seen.
+- **DISPLAY on a screen that Windows calls 59 Hz** (59.94) counted as 59: a game that waits 1/59 s is slower than the signal and misses one about every three seconds. It is 60 now (`signal_display`, `rate.h`).
+- **Rates from 31 to 58** were shown in steps of 1/60 s, one long and one short in turn. The signal follows them now (`signal_period`). On a screen with a fixed 60 Hz 45 stays uneven.
+- Test `tests/small/signal_test.py`, with six planted mistakes, the old behaviour among them.
+
 ## 28 December 2026: Alt+Enter is no Enter for the game, and F2 is remembered
 Written by an AI (Claude). Needed by Army of Two: The 40th Day, which has the port's settings in its own options menu. Found by reading the code.
 - **Alt+Enter also pressed cross in a menu**: it switched to the whole screen and confirmed the chosen entry too. The window's messages were filtered, the raw keys of the input layer were not. Nor does an Enter count that is held longer than Alt. Test `input`, both Alt keys with both Enter keys; it fails without the change.
