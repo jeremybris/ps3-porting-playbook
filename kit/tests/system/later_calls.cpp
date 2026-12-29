@@ -42,10 +42,11 @@ static void clan_calls(Ppu& c) {      // requests can be made, and nobody is sig
     CHECK(L(sceNpClansGetClanList, one, 0, 0, 0) == offline); CHECK(!L(sceNpClansDestroyRequest, one)); CHECK(L(sceNpClansGetClanList, one, 0, 0, 0) != offline); CHECK(L(sceNpClansDestroyRequest, one) != 0); CHECK(!L(sceNpClansTerm)); CHECK(L(sceNpClansTerm) != 0); CHECK(L(sceNpManagerGetAvatarUrl, a) == offline); if (on) CHECK(!L(sceNpTerm));
 }
 static Test t5("clancalls", clan_calls);
-static u32 list_found, list_user; static u64 on_list(Ppu& c, u8* m) { list_found = (u32)ld32(m + A(1)); list_user = (u32)ld32(m + A(0) + 16); st32(m + A(0), 1); return 0; }
+static u32 list_found, list_user, list_answer = 1; static u64 on_list(Ppu& c, u8* m) { list_found = (u32)ld32(m + A(1)); list_user = (u32)ld32(m + A(0) + 16); st32(m + A(0), list_answer); return 0; }
 static void quiet_list(Ppu& c) {      // the game only wants to know which saved games there are: no function for the state, no window, and the game's own value comes from the stack
     static u32 back = native_descriptor(on_list); u32 list = mem(16), b = mem(64), entries = mem(48 * 4); memset(g + list, 0, 16); st32(g + list + 8, str("NOBODY-HAS-THIS-")); memset(g + b, 0, 64); st32(g + b, 4); st32(g + b + 32, 48 * 4); st32(g + b + 36, entries); const u32 at = (u32)c.r[1]; list_found = 9;
-    c.r[1] = at - 0x100; st64(g + at - 0x100 + 0x70, 0x11); st64(g + at - 0x100 + 0x78, 0x2233); CHECK(!L(cellSaveDataUserListAutoLoad, 0, 1, 0, list, b, back, 0, 0)); CHECK(!list_found && list_user == 0x2233); CHECK(!L(cellSaveDataListAutoLoad, 0, 0, list, b, back, 0, 0, 0)); CHECK(list_user == 0x11); c.r[1] = at;
+    c.r[1] = at - 0x100; st64(g + at - 0x100 + 0x70, 0x11); st64(g + at - 0x100 + 0x78, 0x2233); CHECK(!L(cellSaveDataUserListAutoLoad, 0, 1, 0, list, b, back, 0, 0)); CHECK(!list_found && list_user == 0x2233); CHECK(!L(cellSaveDataListAutoLoad, 0, 0, list, b, back, 0, 0, 0)); CHECK(list_user == 0x11);
+    list_answer = 2; CHECK(!L(cellSaveDataListAutoLoad, 0, 0, list, b, back, 0, 0, 0)); list_answer = 3; CHECK(L(cellSaveDataListAutoLoad, 0, 0, list, b, back, 0, 0, 0) == 0xFFFFFFFF8002B404ull); list_answer = 1; c.r[1] = at;      // 2: the last answer, and nothing is to be shown
 }
 static Test t6("quietlist", quiet_list);
 static void not_there(Ppu& c) {      // what this console does not have: a microphone, an encoder for the voice, a menu that takes pictures, the number of the disc
