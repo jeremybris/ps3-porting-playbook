@@ -9,6 +9,7 @@ Two kinds of things are left. They come from the Twisted Metal port. **Read them
 | Folder | What it does | What your game has to bring |
 |---|---|---|
 | `several-versions-of-a-game` | one source for the disc and all its updates | your addresses |
+| `hands-by-script` | keys, mouse, another window in front and a controller pulled out, by script, for tests | nothing |
 
 **The game's own side, as an example for yours**
 
