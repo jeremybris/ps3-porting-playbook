@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: jobs of a game's own scheduler, blocks from a container, and who wrote these commands
+Written by an AI (Claude). Found while a shooter of 2008 was ported. What was seen in runs and what was only read is marked.
+- **`spu_programs.py` finds raw jobs whose start code says where they end** (`placed_job`): signature, `ila $6` (the end of the empty memory), a branch hint, `ila $5` (the end of what is loaded), `stqd $81,-2($1)`. They come out as `module` with their place, no list needed. The place is the end minus the length, and it counts only when exactly one multiple of 128 fits. Seen in two programs of one game: 11 jobs each, all for 4000.
+- **Three of them had passed for policy modules**, because a long job can hold a `lqa` from 1C0 and one from 1D0 among its data. They were translated for A00, arrived at 4000 and ran interpreted. The log said so ("arrives at 4000, not where it was linked"): take that line seriously.
+- **`sys_mmapper_allocate_memory_from_container`**: the block counts against its container and gives the room back when it is freed. Test `containerblocks`, three planted mistakes.
+- **`sceNpDrmProcessExitSpawn` and `sceNpDrmProcessExitSpawn2`**: like `sys_game_process_exitspawn2`, with the licence's key in front. Only read, not yet seen in a run.
+- **More in the log when the commands of the graphics chip make no sense**: the reader's last 32 jumps, calls and returns, and the words around the last two of them. With `TMX_SPU_PUTS=1` also which of the last 262144 pieces that SPUs wrote touched the place. The record of each SPU holds 256 commands, and an idle SPU that polls fills it in a fraction of a millisecond.
+
 ## 29 December 2026: 120 pictures a second in a game made for up to 60
 Written by an AI (Claude). Notes only, no code. Found while an open-world game of 2008 got 120 pictures a second with `rate_by_signal`. "Measured" and "only read" are marked.
 - **The clock rounds up to whole signals of the display, and takes 60 of them a second for granted** (measured: 1.3 to 2 s of game in one second at 120, 2.00 in 2.00 after the cure). The time it is given is the picture's work without the wait, so handing it on as it is would be too short. Tell the game the true rate where it keeps that number, and raise its largest count of signals by the same factor: a largest count of 2 is 1/30 s at 60, but only 1/60 s at 120, and longer pictures then go a way of their own that leaves out the wait.

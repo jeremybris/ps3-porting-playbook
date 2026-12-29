@@ -123,6 +123,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **4.18 Less load made fights slow.** Raw SPUs watched a count of jobs without a pause. We let them sleep until the game raises it. But it does so in two places, and only one of them woke the SPU. In a fight the queue behind the other filled up, the game slept 30 ms at a time for it, and 34 pictures in a row came at 7 a second.
 **Rule:** search the whole program for **every** store that writes the word. A profile shows mostly the common one (our conclusion). Test in a fight too.
 
+**4.19 The buffer was named as "in use" too late.** A renderer with two sets of buffers lets the chip write the name of a set to a label when it **begins** a picture, and 0 when it is done. Before it fills a set again it waits until the label does not name it. On the console the chip begins at once. Here the first picture of a level took 0.4 s (pipelines). The game was two pictures further on by then, the label did not name the old set yet, and the new commands went over those that had not been read. It stopped in 7 of 8 starts that got that far, at different places, each time behind a jump into such a buffer. The game also counts its pictures at a second label. Waiting for that number first, and only then for the name, closed the gap (no stop in 2 starts so far).
+**Rule:** a label that says "busy" proves nothing before the reader has got there. Look for a count beside it that only goes up. And keep the time of each reserve, fill and hand-over in memory, to be shown at the stop: that settled in one run what reading the code had left open.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.
