@@ -166,7 +166,7 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 
 | Name | How often | What it is for |
 |---|---|---|
-| `set` | any | a variable and its value, `TMX_RING ram`: what this game is told at every start of the packed program (measured choices for speed, for example). What stands in the environment already wins, so tests can ask for something else |
+| `set` | any | a variable and its value, `TMX_RING ram`: what this game is told at every start of the packed program and of the `PROGRAM.exe` of `make_exe.py` (measured choices for speed, for example). What stands in the environment already wins, so tests can ask for something else |
 
 ## The functions
 

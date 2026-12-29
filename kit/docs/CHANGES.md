@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: PROGRAM.exe gives the game its [start], and keeps earlier logs
+Written by an AI (Claude). Asked for by the owner of this copy: a port was started by a batch file only because the program of `make_exe.py` did not know the settings that were measured for the game.
+- **`[start]` of `game.txt` goes with `PROGRAM.exe`** (`make_exe.py`, `launcher/starter/start.cpp`), as with the packed program. What stands in the environment already wins. After a change of `[start]` make the program again. A port without `[start]` starts as before. `tmx.exe` alone still does not know it.
+- **The log of the start before is kept** in `build/run/earlier`, named after the time it was written last, the newest 20: a player often tells of a fault after another start. Whoever names a log with `TMX_LOG` changes nothing there.
+- `starter_test.py`: six more checks, six planted mistakes caught.
+
 ## 29 December 2026: packed level files that are damaged
 Written by an AI (Claude). Found by reading the code again, seen with made-up files only.
 - **A file of `[pictures] packed` that breaks off within its first megabyte** passed for one that "is not packed with zlib", and its programs before the break were lost; with a later break up to 1 MB before it was. `inflate_pieces` now hands over what came out before the break, and the log says "is damaged". When less than 64 KB came out, it still says "is not packed": that may be a place that only looks like a beginning.
