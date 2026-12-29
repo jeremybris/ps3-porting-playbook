@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: setjmp behind a stub that names the whole address; a game on the hard disk
+Written by an AI (Claude). Found in an action game of 2008 with three TOCs.
+- **A longjmp "which this thread has not set", in a program with several TOCs.** The linker writes two kinds of stub for calls into code with another TOC. The kit knew the one that ends with `b setjmp`. The other names the whole address: `std r2, 0x28(r1); addis r2; addi r2; lis r11; addi r11; mtctr r11; bctr`. Who called setjmp over it kept no place to come back to. Here that was the error handling of Lua, and the first level ended while it was loaded. `analyze.cpp` now knows both; the first lines of `translate_game.py` say how many `stubs to setjmp` there are, and `NOT UNDERSTOOD` names a jump to setjmp of any other kind.
+- A search for the callers of a function by hand has to know these stubs too: this program has more than two thousand, and "nobody calls it" was wrong once because of them.
+- `cellHddGameCheck` (`services.cpp`): the same five values as `cellGameDataCheckCreate2`, for a whole game on the hard disk. The game reads only the fields +4 and +427 and ignores the answer; the error numbers are those of the game data and not checked. The game that imports it has not reached it yet.
+- Tests: `tests/ppu/setjmp_test.py` (needs no game; six planted mistakes noticed), `gamedatacheck` (one planted mistake noticed). The translated main programs of twelve other games are byte for byte the same as before.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.
