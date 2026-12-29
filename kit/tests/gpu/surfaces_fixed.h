@@ -90,6 +90,14 @@ static void whole_lines_right() {
         shadow(); bind_one(kinds[0], LOCAL, m, 256, 64, 64); CHECK(copy(LOCAL, m, 256, LOCAL, m + 0x8000, 256, 256, 64), "copy"); write_back(LOCAL, m, 0xC000); bad = 0; for (u32 i = 0; i < 0x1000; i++) bad += word_at(m + 0x8000 + i * 4) != word; CHECK(!bad, "strips are lost: a copy of a shadow map's bytes has %u of 4096 wrong words", bad); }
     strips_are_lost = false;
 }
+// Memory where a game makes one small picture over the other (scratch_memory): what an old one of another shape left there is not carried to memory for the new one. Only what the new one covers is lost, and only when both lie inside
+static void scratch() {
+    const u32 at = kFar + 0x3E60000, one = 0x11223344, two = 0x55667788; for (u32 on = 0; on < 3; on++) {      // 0: no such memory, 1: both inside, 2: the old one reaches out of it
+        words(LOCAL, at, 0x2000, noise); changed_by_cpu(LOCAL, at, 0x8000); scratch_memory[0] = on ? at : 0; scratch_memory[1] = on == 1 ? at + 0x8000 : on ? at + 0x4000 : 0;
+        fill_part(bind_one(kinds[0], LOCAL, at, 512, 128, 64), 128, 64, one); u64 t = statistics.stores; fill_part(bind_one(kinds[0], LOCAL, at, 256, 32, 32), 32, 32, two); t = statistics.stores - t; CHECK((t != 0) == (on != 1), "scratch %u: %llu times carried to memory", on, t);
+        write_back(LOCAL, at, 0x8000); u32 bad = 0, lost = 0; for (u32 y = 0; y < 32; y++) for (u32 x = 0; x < 32; x++) bad += word_at(at + (y * 64 + x) * 4) != two; for (u32 i = 0x800; i < 0x2000; i++) lost += word_at(at + i * 4) != one; CHECK(!bad && !lost, "scratch %u: %u of 1024 words of the new picture, %u of 6144 behind it are wrong", on, bad, lost); }
+    scratch_memory[0] = scratch_memory[1] = 0;
+}
 static const StandIn* stands; static u64 stands_hash; static u32 stands_blocks;
 static void stand_ins() {                                             // another picture in the place of a texture (gpu.h): seen where it was asked for and nowhere else, larger ones too, at once after stand_in_news, and the texture itself when it is taken away
     const u32 a = kFar + 0x3A80000, b = a + 0x10000; words(LOCAL, a, 64 * 64, noise); words(LOCAL, b, 64 * 64, [](u32 i) { return noise(i + 9); }); TextureInfo s = plain_texture(0x85, LOCAL, a, 256, 64, 64), o = plain_texture(0x85, LOCAL, b, 256, 64, 64); memory_may_have_changed(); static u32 at; at = a; stands = nullptr;
@@ -160,7 +168,7 @@ static void blocks_in_a_picture() {                                   // a compr
     write_back(LOCAL, to, 0x4000); right(2, "in memory"); fill(to, 9); right(9, "written by the CPU"); Bound d = bind_one(kinds[0], LOCAL, to, 256, 64, 64); drawn(d); right(9, "drawn on again"); { fill(from, 4); Bound s = bind_one(kinds[0], LOCAL, from, 256, 64, 64); drawn(s); Blit b{ LOCAL, LOCAL, from, 256, 64, 64, 3, to, 256, 0xA, 0, 0, 1, 1, 0, 0, 64, 64, 0, 0, 64, 64, false, false, 0, 0, 3 }; CHECK(blit(b), "blit"); right(4, "before it grows"); bind_one(kinds[0], LOCAL, to, 256, 64, 96); right(4, "grown, not drawn on yet"); TextureInfo old = t; t.width = 32; t.height = 8; right(4, "a first look at a grown picture"); t = old; }
     t.offset = to + 0xFC; look(t);      // over the end of a row: the long way
 }
-static void fixed_test(const Settings& s) { state.memory = &memory; blocks_in_a_picture(); stand_ins(); if (s.scale == 1) every_depth(); means(); no_means(); smooth_blit(); blit_borders(); without_alpha(); shadows(); helpers(s); whole_lines_right(); picture(); if (s.scale == 1) rooms(); textures_change(); read_while_bound(); shapes(); growing(); layouts(); passes(); if (!s.check) many_frames(); }
+static void fixed_test(const Settings& s) { state.memory = &memory; blocks_in_a_picture(); stand_ins(); if (s.scale == 1) every_depth(); means(); no_means(); smooth_blit(); blit_borders(); without_alpha(); shadows(); helpers(s); whole_lines_right(); scratch(); picture(); if (s.scale == 1) rooms(); textures_change(); read_while_bound(); shapes(); growing(); layouts(); passes(); if (!s.check) many_frames(); }
 // Memory that tells which pages were written, in places where nobody has ever had a picture or a texture: our own old writing there is no news for a picture that is made later, and what the CPU writes later is
 static void unwatched_test() {
     state.memory = &memory; memory.tells = true; u32 from = 0x8000000; words(LOCAL, from, 256 * 64, noise); Bound s = bind_one(kinds[0], LOCAL, from, 1024, 256, 64); drawn(s); u32 place = 0x9000000;
