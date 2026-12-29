@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: the mouse knows the game's own dead zone
+Written by an AI (Claude). Found in an action game of 2008.
+- **How it showed:** the camera did not turn at all while the mouse moved slowly, and jumped once it moved faster. The mouse pushes the right stick, and the kit reckoned with the dead zone of its first game, 28.9 % of the way, and with a camera that is fastest at the stop. Measured here: the camera begins at 35.5 % and is fastest from about 70 %.
+- **`input::own_look(begins, fastest)`** (`before_settings`): a game says its own two numbers, and the mouse uses just the way between them. A game that does not call it feels the same mouse as before. How to measure them stands in INTERFACE.md, `before_settings`.
+- Not changed: the option "Stick response: direct" for controllers still reckons with 28.9 %.
+- Tests: `input mouse`, four planted mistakes. One of them is an earlier form of this change, which turned the camera a little faster to the right than to the left.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.
