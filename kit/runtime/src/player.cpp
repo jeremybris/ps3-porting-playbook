@@ -79,9 +79,11 @@ static bool under(LPARAM b, bool press) {                             // ui held
 // The pointer: there while the mouse leads (input_leader.h), and it stays until a controller, or in play a key that drives, is used. In play it is not on the picture as long as the mouse looks or steers; in menus, in the pause menu and over a
 // question it is, and with no_pointer_in_fullscreen (game.h) only in a window. Another program in front: Windows decides
 bool pointer_shown(bool in_front, bool whole_screen, bool mouse_leads, bool question, bool in_play) { return !in_front || (!whole_screen && mouse_leads && (question || !in_play)); }
+static std::atomic<int> pointer_said{ -1 }; void pointer_allowed(bool x) { pointer_said = x; }      // the setting [picture] pointer. -1: nobody has changed it since the start, the environment counts (settings.ini is read into it after everything static has begun). The window's timer sees a change
+static bool pointer_may() { if (const int x = pointer_said; x >= 0) return x != 0; const char* e = getenv("TMX_POINTER"); return !e || *e != '0'; }
 static bool pointer_wanted() {
     HWND h = gpu::window(); if (!front && h && GetForegroundWindow() == h) front = true;      // Windows tells only the change: a window that was in front before anybody listened would count as behind for ever
-    return pointer_shown(front, no_pointer_in_fullscreen && h && GetWindowLongW(h, GWL_STYLE) & WS_POPUP, input::mouse_leads(), asking, input::uses_mouse() || input::match_runs());
+    return pointer_shown(front, no_pointer_in_fullscreen && h && GetWindowLongW(h, GWL_STYLE) & WS_POPUP, input::mouse_leads(), asking, input::uses_mouse() || input::match_runs() || !pointer_may());
 }
 static bool pointer_there() { CURSORINFO c{ sizeof c }; return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor; }
 static void show_pointer(HWND h) {

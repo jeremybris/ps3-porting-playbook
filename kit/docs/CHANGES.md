@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 29 December 2026: a game without a mouse pointer
+Written by an AI (Claude). Nothing changes for a game that does not ask for it.
+- **`pointer` below `[picture]` in settings.ini** (`TMX_POINTER`, `player.cpp`): 0 keeps the mouse pointer away in the menus too, for a game whose menus the mouse cannot work. Over a question of the port, which can be clicked, it still comes when the mouse moves, and in front of another program Windows decides. The default is 1, as before. A game turns it round with `game.standard` ("0" for `picture`, `pointer`), and may have a row for it in its own `launcher/src/options.cpp`; it works at once (`pointer_allowed`). Test `playerpointer`, four planted mistakes. `no_pointer_in_fullscreen` stays as it is and wins over the whole screen: that one the game decides, this one the player.
+
 ## 29 December 2026: a fine grid in a blurred background at more than 720 lines
 Written by an AI (Claude). Needed by Army of Two (BLUS30057).
 - **`gpu::helpers_as_console`** (`gpu.h`, off: 0, 0): the game says how large the small pictures are at most in which it makes its blur and glow; such pictures of half floats (format 0xB) then keep the console's size when everything else is drawn larger. Said before main begins, in `game.cpp`.

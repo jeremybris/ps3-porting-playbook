@@ -51,6 +51,7 @@ static const Setting kSettings[] = {
     { "picture", "colour_temperature", "TMX_COLOUR_TEMPERATURE", "0", "colder to warmer, -100 to 100", 1, -100, 100 },
     { "picture", "colour_gamma", "TMX_COLOUR_GAMMA", "0", "middle tones, -100 to 100", 1, -100, 100 },
     { "picture", "colour_black", "TMX_COLOUR_BLACK", "0", "black level, -100 to 100", 1, -100, 100 },
+    { "picture", "pointer", "TMX_POINTER", "1", "1: the mouse pointer is shown in menus while the mouse is used. 0: it stays away, except over a question that can be clicked", 0, 0, 0 },
     { "picture", "overlay", "TMX_OVERLAY", "off", "numbers in a corner, F2 changes them: off, counter, basic, advanced", 3, 0, 0 },
     { "sound", "on", "TMX_SOUND", "1", "0: silent", 0, 0, 0 },
     { "sound", "loops", "TMX_SOUND_LOOPS", "1", "1: the busiest parts of the sound engine run as code of this port, faster. 0: as translated from the game; big fights then have short gaps in the sound. If the game should ever stop inside the sound, try 0", 0, 0, 0 },
