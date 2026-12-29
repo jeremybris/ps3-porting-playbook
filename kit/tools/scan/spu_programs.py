@@ -113,10 +113,19 @@ def old_job(o, end):
     used = len(d[o:end].rstrip(b'\0')) + 3 & ~3; size = length(o, end) or used + 15 & ~15; b = W(o + 28); far = b >> 7 & 0xFFFF
     if b >> 23 != 0x64 or not 0 < far < 0x8000 or 28 + 4 * far >= size: return None      # br: its distance counts in words from itself, 8000 and more go back
     return dict(kind='job', file=o, va=va(o), size=size, header=[size, min(used, size)] + [0] * 7, info=[0] * 8)
+# A job of a game's own scheduler, linked for one place, without a header (seen with 4000). Its start code says where it ends: behind the signature stand ila $6, the end of its empty memory; a branch hint; and ila $5, the end of
+# what is loaded, then stqd $81,-2($1) with what belongs to it. It begins at a multiple of 128, so the place is that end minus the length, and the length lies between the last byte that is not zero and the next thing: it counts
+# only when exactly one place fits. It has to be asked before the policy modules: such an image can be long enough to have a `lqa` from 1C0 and one from 1D0 among its data
+START = [0x24FF80D1, 0x40800004, 0x24FFC0D0]
+def placed_job(o, end):
+    if o % 128 or o + 48 > end or W(o + 16) & 0xFE00007F != 0x42000006 or W(o + 20) >> 25 != 9 or W(o + 24) & 0xFE00007F != 0x42000005 or [W(o + 28 + 4 * k) for k in range(3)] != START: return None
+    empty, stop = (W(o + a) >> 7 & 0x3FFFF for a in (16, 24)); used = len(d[o:end].rstrip(b'\0')); places = [p for p in range(0, 0x40000, 128) if used <= stop - p <= end - o]
+    if len(places) != 1 or not stop <= empty <= 0x40000: return None
+    return dict(kind='module', file=o, va=va(o), size=stop - places[0], entry=places[0], loads=[dict(at=places[0], file=0, bytes=stop - places[0], memory=empty - places[0], code=True)])
 modules = []; second = []
 for k, o in enumerate(signed):
     if modules and o < modules[-1]['file'] + modules[-1]['size']: second.append((o, modules[-1])); continue      # nothing points to it: a part of the module
-    if m := module(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
+    if m := module(o, until(o, signed[k + 1:k + 2])) or placed_job(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
     e = until(o, signed[k + 1:k + 2]); reads = {(W(a) >> 7 & 0xFFFF) * 4 for a in range(o + 16, e - 3, 4) if W(a) >> 23 == 0x61}      # lqa: what it loads from fixed places
     if o % 128 == 0 and ({0x1C0, 0x1D0} <= reads or W(o + 16) >> 23 == 0x61 and [W(o + 20), W(o + 24), W(o + 28)] == [0x1C080082, 0x40800005, 0x24000082]): modules.append(dict(kind='policy', file=o, va=va(o), size=until(o, [x for x in signed[k + 1:] if va(x) in address or module(x, until(x, [])) or old_job(x, until(x, []))]) - o)); continue
     if m := old_job(o, e): modules.append(m); continue
