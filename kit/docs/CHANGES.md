@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: games between players, for a console where nobody is signed in
+Written by an AI (Claude). 59 functions that a game of 2011 imports and the kit did not have. It starts the transport between players at its own start, before any menu.
+- **`rooms.cpp`**: `sceNpMatching2` (24 functions) and `cellRudp` (15) start and stop; a context for the rooms is refused, since the name for it comes from the sign-in; a connection to another PC is refused at once. No callback comes.
+- Beside it: the rest of the voice chat, the parts of a certificate, the terms of use, `cellHttpUtilEscapeUri`, `cellFsGetBlockSize`, `cellSaveDataUserListSave` and `...Load`, `cellUserInfoEnableOverlay`, `sceNpSignalingTerminateConnection`.
+- 23 functions got their names (`tools/nid/names.txt`), each checked against its number. The numbers of the errors and the order of the arguments are from memory, not checked.
+- Tests `roomcalls`, `rudpcalls`, `besiderooms`, and `savepick` asks the form with a user in turn. Planted mistakes in `room_calls.mutants.py`.
+
 ## 29 December 2026: the SPU programs of Sony's WWS job manager
 Written by an AI (Claude). Found in an action game of 2011, whose texts name the job manager (`WwsJob_`): 169 of its 206 SPU programs were listed as unknown.
 - **`spu_programs.py` reads the header of these images** (eight halfwords behind the signature, in words of four bytes) and translates them. Two forms: jobs that run anywhere (141 there), and whole programs linked for 100 (27). What each number means was concluded from how the numbers fit each other, in all of them; the comment above `wws` says it.

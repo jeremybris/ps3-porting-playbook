@@ -229,6 +229,8 @@ LIB(cellSaveDataListLoad2) { return start(c, { "load", false, false, "", A(1), 1
 LIB(cellSaveDataListSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7), false, false, true }); }
 LIB(cellSaveDataFixedSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }
 // The quiet forms with a list: the game picks the folder itself, and nobody is asked. (version, errors, list*, buffer*, fixed, stat, file, container; on the stack: the game's own), and with a user as the second value
+LIB(cellSaveDataUserListLoad) { return start(c, { "load", false, false, "", A(2), 1, A(3), A(4), A(5), A(6), on_stack(c, 0), false, false, true }); }      // the two above for a named user: (version, user, list*, buffer*, list function, stat, file, container; the game's own)
+LIB(cellSaveDataUserListSave) { return start(c, { "save", true, false, "", A(2), 1, A(3), A(4), A(5), A(6), on_stack(c, 0), false, false, true }); }
 LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataListAutoSave) { return start(c, { "save", true, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataUserListAutoLoad) { return start(c, { "load", false, true, "", A(3), A(2), A(4), A(5), A(6), A(7), on_stack(c, 1) }); }      // (version, user, errors, list*, buffer*, fixed, stat, file; container, the game's own)
@@ -272,6 +274,7 @@ LIB(cellSaveDataFixedDelete) {     // (list*, buffer*, the function that names o
 // ---- cellUserInfo: one user, number 1
 static const u64 USER_BUSY = 0xFFFFFFFF8002C301ull, USER_PARAM = 0xFFFFFFFF8002C303ull; static const u32 NO_USER = 0x8002C304;
 LIB(cellUserInfoGetList) { if (!A(0) && (A(1) || !A(2))) return USER_PARAM; if (A(0)) st32(m + A(0), 1); if (A(1)) { memset(m + A(1), 0, 64); st32(m + A(1), 1); } if (A(2)) st32(m + A(2), 1); return OK; }
+LIB(cellUserInfoEnableOverlay) { return OK; }                         // whether the window lies over the game's picture: ours always does
 LIB(cellUserInfoGetStat) { if (A(0) > 1) return (u64)(s64)(s32)NO_USER; if (A(1)) { st32(m + A(1), 1); put_text(A(1) + 4, "Player", 64); } return OK; }      // (number, 0 = who is signed in; { number, name[64] }*)
 LIB(cellUserInfoSelectUser_SetList) {  // ({ title*, cursor, count, users*, 0 }, callback, container, the game's own): the callback gets result and { number, name[64] }
     static std::atomic<u32> open; static u32 chosen; u32 s = A(0), f = A(1), user = A(3); if (!s || !f) return USER_PARAM; u32 n = std::min((u32)ld32(m + s + 8), 16u), list = (u32)ld32(m + s + 12); bool known = false; for (u32 i = 0; list && i < n; i++) known |= ld32(m + list + 4 * i) == 1;
