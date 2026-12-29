@@ -103,6 +103,12 @@ static void t_dialogs(Ppu& c) {
     notice("Gold trophy: \xC3\x9C" "ber driver", 0xF0C040); notice("The game is saved."); Cover v2 = look(1280, 720, "notices"); CHECK(v2.pixels && !v2.pixels[0] && v2.x > 640 && v2.y < 40); CHECK(system() == 0); u64 t = micros(); while (look().pixels && micros() - t < 9000000) Sleep(50); CHECK(micros() - t > 5000000 && micros() - t < 7500000);
     L(cellSysutilUnregisterCallback, 0); end();
 }
+static void t_pointer(Ppu& c) {                                       // [picture] pointer: what the window answers when Windows asks for the mouse pointer. The setting is read long after everything static has begun, and may change while the game runs
+    begin(c); _putenv_s("TMX_POINTER", ""); auto shown = [] { SetCursor(LoadCursorW(nullptr, (LPCWSTR)IDC_WAIT)); send(WM_SETCURSOR, 0, HTCLIENT); return GetCursor() != nullptr; }; CHECK(!shown()); send(WM_ACTIVATE, WA_CLICKACTIVE); CHECK(tmx::input::mouse_leads()); CHECK(shown());      // nobody has used the mouse; now somebody has
+    _putenv_s("TMX_POINTER", "0"); CHECK(!shown()); u32 q = dialog_open({ "Really?", Buttons::OK, false, false, false, false, {}, false, {}, 0, {} }); look(); CHECK(shown()); dialog_close(q); look(); CHECK(!shown());      // over a question that can be clicked it is there
+    send(WM_ACTIVATE, WA_INACTIVE); CHECK(shown()); send(WM_ACTIVATE, WA_ACTIVE); CHECK(!shown());      // another program is in front
+    pointer_allowed(true); CHECK(shown()); pointer_allowed(false); _putenv_s("TMX_POINTER", "1"); CHECK(!shown()); pointer_allowed(true); _putenv_s("TMX_POINTER", ""); CHECK(shown()); end();
+}
 static void t_keyboard(Ppu& c) {
     begin(c); u32 par = mem(20), in = mem(12), out = mem(12), res = mem(64); auto wide = [](const char16_t* s) { u32 a = mem(1100), i = 0; do st16(g + a + 2 * i, s[i]); while (s[i++]); return a; }; memset(g + par, 0, 20); st32(g + in, wide(u"Name of the game?")); st32(g + in + 4, wide(u"Ab")); st32(g + in + 8, 8); events.clear(); CHECK(!L(cellSysutilRegisterCallback, 0, native_descriptor(on_event), 0));
     auto finish = [&](const char16_t* want, u32 result) { for (int i = 0; i < 20 && !saw(0x503); i++) L(cellSysutilCheckCallback); CHECK(saw(0x503)); memset(g + res, 0, 64); st32(g + out, 9); st32(g + out + 4, 20); st32(g + out + 8, res); CHECK(!L(cellOskDialogUnloadAsync, out)); L(cellSysutilCheckCallback); CHECK(rd(out) == result && text16_at(res, 30) == want); events.clear(); };
@@ -118,4 +124,4 @@ static void t_close(Ppu& c) {                                         // the las
     begin(c); events.clear(); CHECK(!L(cellSysutilRegisterCallback, 0, native_descriptor(on_event), 0)); CHECK(!window_hooks.may_close()); CHECK(look(1280, 720, "closing").pixels); L(cellSysutilCheckCallback); CHECK(saw(0x101)); Dialog d; d.text = "Delete?"; d.buttons = Buttons::YES_NO; CHECK(dialog_ask(d) == Answer::CANCEL);
     u64 t = micros(); while (!window_hooks.may_close() && micros() - t < 6000000) Sleep(10); CHECK(micros() - t > 1200000 && micros() - t < 4000000); dialogs_give_up = false; L(cellSysutilUnregisterCallback, 0); end();
 }
-static Test tests[] = { { "playersettings", t_settings }, { "playerkeys", t_keys }, { "playerlost", t_lost }, { "playerdialogs", t_dialogs }, { "playerkeyboard", t_keyboard }, { "playerold", t_old_settings }, { "playerclose", t_close } };
+static Test tests[] = { { "playersettings", t_settings }, { "playerkeys", t_keys }, { "playerlost", t_lost }, { "playerdialogs", t_dialogs }, { "playerpointer", t_pointer }, { "playerkeyboard", t_keyboard }, { "playerold", t_old_settings }, { "playerclose", t_close } };
