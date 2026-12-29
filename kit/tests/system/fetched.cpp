@@ -16,4 +16,6 @@ static void fetched(Ppu& c) {
     }
     printf("  4 rounds, %u wrong\n", (u32)wrong); L(cellGcmSetUserHandler, 0);
 }
-static Test t1("fetched", fetched);
+namespace tmx::rt { extern std::atomic<bool> count_anew; }
+static void fetched_on(Ppu& c) { const bool before = count_anew.exchange(false); fetched(c); CHECK(count_anew); count_anew = before; }      // without the shelf and the mirror, where the count of what lies ahead goes on behind a label
+static Test t1("fetched", fetched), t2("fetchedon", fetched_on);

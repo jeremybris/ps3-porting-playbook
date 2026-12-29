@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 28 December 2026: the graphics commands ahead are counted once, not once for each label
+Written by an AI (Claude). Counts for every game at once; nothing to switch on.
+- **The reader of the graphics commands** (`run_queue`, `gcm.cpp`) counts how many commands lie ahead, to find gates that somebody opens. Since the commands behind a label are fetched ahead (the entry about commands that are written over) it threw the count away at every label and counted all the rest again: 470000 commands a picture in a game with 25 labels in each, 17 % of the thread that draws. Now the count goes on behind a label, and is made anew after a real wait; at a label that is there already only the next 1024 commands are looked through for a gate. 89000 commands a picture there; with 120 pictures a second asked for, a run with nearly this version gave 119.4, runs before it 55 to 96, but the PC was busy with other work to a different degree each time.
+- A gate that lay far ahead was taken for an opened one at the first label before it; that cost one more look at all memory in every picture. No longer.
+- **A game that writes over commands it has already released** gets the exact count behind every label, as before, from the first time it is seen to do so: words that were fetched ahead are others in memory by now, or the count does not end where the commands do. The log says it once.
+- Not covered: a gate more than 1024 commands behind such a label, written over commands that were already released, as many as before, and opened before the reader comes. No game is known to do that. `TMX_SHELF=1` counts exactly.
+- Two older gaps closed on the way: a wait whose label and value come in one command (0x60, three words) now ends what is taken along, and a gate among words taken along counts also when they are counted anew at each label.
+- **With the shelf or the mirror (`TMX_SHELF`, `TMX_MIRROR`; the mirror is on by default on Linux) it stays as it was**: they need the count exact behind every label.
+- `TMX_STATS` tells the gates opened and the commands counted. Test `counted`, with planted mistakes.
+
 ## 28 December 2026: interrupts of raw SPUs, a rate by the display's signal, exact counts, and HDR for a scene of one 8-bit picture
 Written by an AI (Claude). Asked for by the owner of this copy. Found while a first-person game of 2012 was ported. Off unless a game asks for it, but for the system calls (they ended the program before) and the HDR rows of the menu, which count at once.
 - **Interrupts of raw SPUs, class 2** (`spu_threads.cpp`, `thread_serves` in `threads.cpp`): system calls 84, 88, 150 to 154 and 163, the interrupt mailbox, the state of the mailboxes, the mailbox to the PPU and both signals. A sound engine that drives a raw SPU by hand needs them. Test `rawint`, with planted mistakes.
