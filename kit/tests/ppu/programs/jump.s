@@ -33,3 +33,36 @@ guest_longjmp:
     mtcrf 255,0
     mr 3,4
     blr
+# int guest_far(buffer, value): marks its place over the stub that the linker puts between two TOCs, jumps back to it with the value and returns that
+    .globl guest_far
+    .type guest_far,@function
+guest_far:
+    mflr 0
+    std 0,16(1)
+    std 30,-16(1)
+    std 31,-8(1)
+    stdu 1,-144(1)
+    mr 31,3
+    mr 30,4
+    bl far_setjmp
+    ld 2,40(1)
+    cmpwi 3,0
+    bne 1f
+    mr 3,31
+    mr 4,30
+    li 30,0
+    bl guest_longjmp
+    nop
+1:  add 3,3,30
+    addi 1,1,144
+    ld 31,-8(1)
+    ld 30,-16(1)
+    ld 0,16(1)
+    mtlr 0
+    blr
+    .type far_setjmp,@function
+far_setjmp:
+    std 2,40(1)
+    addis 2,2,1
+    addi 2,2,-116
+    b guest_setjmp
