@@ -132,6 +132,13 @@ static void t_savesplace(Ppu& c) {
     for (const char* p : { "/dev_hdd0/home/00000002/a", "/dev_hdd0/home/000000011/a", "/dev_hdd0/game/X/a" }) CHECK(at(p) == (h.dir.generic_string() + p)); CHECK(!at("/dev_hdd1/home/00000001/a").starts_with(to.generic_string()));      // where that drive lies was settled at its first use, perhaps by another test
 }
 static Test t_savesplace_("savesplace", t_savesplace);
+// The older form without a user: the game's own word is the sixth value, not the seventh
+static void t_savelistdelete(Ppu& c) {
+    Home h; const std::string one = game_file().title_id + "-A"; const u32 li = native_descriptor(list_back), back = native_descriptor(gone_back), list = mem(16); memset(g + list, 0, 16); st32(g + list + 8, str("*")); G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, one.c_str()) == 0);
+    auto ask = [&](Answer a) { P = { 1, nullptr, { one.c_str() }, 0, 99, 0 }; gone_calls = 0; gone_result = 0; const u32 b = set_buffer(8, 2, 48 * 8); return player_says({ a }, [&] { return L(cellSaveDataListDelete, list, b, li, back, ~0u, 4242, 7); }); };
+    CHECK(ask(Answer::NO) == 1 && P.seen == 1 && !gone_calls && fs::exists(h.save(one.c_str()))); CHECK(ask(Answer::YES) == 0 && gone_calls == 1 && gone_user == 4242 && gone_name == one && !fs::exists(h.save(one.c_str())));
+}
+static Test t_savelistdelete_("savelistdelete", t_savelistdelete);
 static void t_savedelete(Ppu& c) {
     Home h; const std::string id = game_file().title_id, one = id + "-A", two = id + "-B"; static u32 li = native_descriptor(list_back), back = native_descriptor(gone_back); u32 list = mem(16); memset(g + list, 0, 16);
     auto make = [&](const std::string& n, int hours) { G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, n.c_str()) == 0); fs::last_write_time(h.save(n.c_str()), fs::file_time_type::clock::now() - std::chrono::hours(hours)); }; make(one, 9); make(two, 6); make("OTHER-GAME", 3);

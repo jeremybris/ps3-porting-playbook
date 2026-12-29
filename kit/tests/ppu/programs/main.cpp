@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 using namespace tmx;
-#define TESTS(X) X(t_crc) X(t_sort) X(t_integers) X(t_floats) X(t_vectors) X(t_calls) X(t_structs) X(t_jumps)
+#define TESTS(X) X(t_crc) X(t_sort) X(t_integers) X(t_floats) X(t_vectors) X(t_calls) X(t_structs) X(t_jumps) X(t_farjumps)
 #define X(n) extern "C" u64 n(u64);
 TESTS(X)
 #undef X

@@ -8,7 +8,7 @@ LIB(cellMicEnd) { return mic_on.exchange(false) ? (u64)OK : MIC_NOT_INIT; }
 LIB(cellMicIsAttached) { return 0; }                                  // the game takes everything but 0 for "yes", an error too
 LIB(cellMicIsOpen) { return 0; }
 LIB(cellMicOpen) { return mic_on ? MIC_NO_DEVICE : MIC_NOT_INIT; }
-LIB(cellMicOpenEx) { return mic_on ? MIC_NO_DEVICE : MIC_NOT_INIT; }
+LIB(cellMicOpenEx) { return mic_on ? MIC_NO_DEVICE : MIC_NOT_INIT; }      // the same, with the device's own rate and number of channels
 LIB(cellMicSetNotifyEventQueue) { return mic_on ? (u64)OK : MIC_NOT_INIT; }
 LIB(cellMicRemoveNotifyEventQueue) { return mic_on ? (u64)OK : MIC_NOT_INIT; }
 static u64 closed_mic() { return mic_on ? MIC_NOT_OPEN : MIC_NOT_INIT; }      // nothing can be open

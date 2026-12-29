@@ -296,6 +296,10 @@ static void transfer_raw(SpuThread& t, bool put, u32 lsa, u32 ea, u32 n) {
     if (put) { static std::atomic<bool> said; if (maps_code(*raws[k].t, o, n) && !said.exchange(true)) log("%s writes %X bytes to %X, where or beside which raw SPU %u has code: new code is only noticed at its next start", t.name, n, ea, k); copy(g + ea, t.ls + lsa, n); _ReadWriteBarrier(); changed(ea, n); }
     else { if (n >= 64 && maps_code(t, lsa, n)) code_arrives(t, lsa, ea, n); copy(t.ls + lsa, g + ea, n); }
 }
+// TMX_SPU_PUTS=1: the last 262144 pieces that any SPU has written to main memory, for spu_moved_near. The record of each SPU (sent) holds its last 256 commands, and an idle SPU that polls has pushed everything else out of it in a fraction of a millisecond
+static const bool puts_kept = [] { const char* e = getenv("TMX_SPU_PUTS"); return e && *e != '0'; }(); static constexpr u32 kPuts = 1u << 18;
+static struct Put { u32 ea, size, when, pc, link, id, first; } puts_of[kPuts]; static std::atomic<u32> puts_count{ 0 };
+static void keep_put(const SpuThread& t, u32 lsa, u32 ea, u32 n) { puts_of[puts_count++ & (kPuts - 1)] = { ea, n, (u32)(__rdtsc() >> 12), t.c.at, spu::w0(t.c, 0), t.id, (u32)ld32(t.ls + (lsa & ~3u)) }; }
 static void transfer(SpuThread& t, bool put, u32 lsa, u32 eah, u32 ea, u32 n) {
     if (!n) return; lsa &= LS - 1; bool whole = !((lsa | ea | n) & 15) && n <= 0x4000, part = n < 16 && !(n & (n - 1)) && !(ea & (n - 1)) && ((lsa ^ ea) & 15) == 0;
     if ((!whole && !part) || lsa + n > LS || eah) keep_beside_log(t), stop("%s: transfer of %X bytes between %X and %X_%08X, which the console refuses (at %X)", t.name, n, lsa, eah, ea, t.c.at);
@@ -307,7 +311,7 @@ static void transfer(SpuThread& t, bool put, u32 lsa, u32 eah, u32 ea, u32 n) {
         if (put && maps_code(o_, o, n)) { static std::atomic<bool> told; if (!told.exchange(true)) log("%s writes %X bytes over code of %s, at %X", t.name, n, o_.name, o); }
         if (put) copy(there, t.ls + lsa, n); else copy(t.ls + lsa, there, n); return;
     }
-    if (put) { copy_out(ea, t.ls + lsa, n); _ReadWriteBarrier(); WATCH(t, "writes", ea, n); changed(ea, n); } else {
+    if (put) { if (puts_kept) [[unlikely]] keep_put(t, lsa, ea, n); copy_out(ea, t.ls + lsa, n); _ReadWriteBarrier(); WATCH(t, "writes", ea, n); changed(ea, n); } else {
 #ifdef TMX_LOOK_ALWAYS                                                // for the test "spuarrivals": without the maps the same must come out
         code_arrives(t, lsa, ea, n);
 #else
@@ -767,6 +771,8 @@ void spu_write_channel(Spu& c, u8*, u32 k, u32 x) {
 // The game's own code on an SPU has given up (an assertion of its authors). Why is in its memory, and that is gone with the program: 256 KB of local store, then the 128 registers as the PC keeps them
 bool rt::spu_keep(const void* store, const void* registers, const char* path) { FILE* o = fopen(path, "wb"); if (!o) return false; bool all = fwrite(store, 1, LS, o) == LS && fwrite(registers, 16, 128, o) == 128; return !fclose(o) && all; }
 void rt::spu_moved_near(u32 from, u32 to) {                                // the log, before a stop: which of the last transfers of every SPU touched this memory, and how long ago
+    if (puts_kept) { const u32 n = puts_count, at = (u32)(__rdtsc() >> 12); u32 told = 0; for (u32 k = 0; k < kPuts && k < n && told < 40; k++) { const Put& x = puts_of[(n - 1 - k) & (kPuts - 1)]; if (x.ea >= to || x.ea + x.size <= from) continue; told++;
+        log("  %08X put %X bytes to %08X, first word %08X, at %05X, link %05X, %d steps ago", x.id, x.size, x.ea, x.first, x.pc, x.link, (int)(at - x.when)); } return; }
     const u32 now = (u32)(__rdtsc() >> 12); for (u32 i = 0; i < made_count && i < 64; i++) if (const SpuThread* t = made[i]) { const u32 n = t->sent_count; for (u32 k = n > 256 ? n - 256 : 0; k < n; k++) { const auto& x = t->sent[k & 255]; const bool list = (x.op & 0xF4) == 0x24 || (x.op & 0xF4) == 0x44;
         if (!list && (x.ea >= to || x.ea + x.size <= from)) continue; log("  %08X %s: %u of %u: op %02X at %05X, link %05X, local %05X, memory %08X, %X bytes, tag %u, %u steps ago%s", t->id, t->name, k, n, x.op, x.pc, x.link, x.lsa, x.ea, x.size, x.tag, now - x.when, list ? " (a list)" : ""); } }
 }

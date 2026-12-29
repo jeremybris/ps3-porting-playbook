@@ -47,6 +47,7 @@ struct Program {
     std::set<u32> hooks;                              // functions that ask the code table first whether somebody else is to be called (the game's hooks.txt)
     size_t descriptors = 0;
     u32 set_jump = 0, long_jump = 0;                  // the C library's setjmp and longjmp, 0 if there are none
+    std::set<u32> set_jumps; std::vector<u32> set_jump_lost;      // setjmp and the linker's stubs that lead to it from code with another TOC: who calls one of these calls setjmp; jumps to it of any other kind, which are not understood
     std::vector<Function> functions;                  // stubs excluded, ascending
     bool careful_waits = false; std::set<u32> only_read, waited_in;               // find_waits: functions that do nothing but read memory; those of them that a waiting loop calls
 };
