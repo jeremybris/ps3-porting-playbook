@@ -17,7 +17,7 @@ Written by an AI (Claude). Only for games with `rate_by_signal`. Needed by Army 
 ## 28 December 2026: settings that are changed while the game runs
 Written by an AI (Claude). Found while a port got a page of settings inside its game's own menus. The first is off unless a game fills it in; the second changes something for every port.
 - **`unheld`** (`GameFunctions`): with a rate above the console's, the kit holds every picture back to it, loading screens too. A game that loads a piece per picture can then load more slowly than at 30. Where this function says true, the picture is not held. Test `unheld`.
-- **The size of the window is in the display's own pixels.** It was multiplied by the scaling of Windows, while the choices are filtered by pixels: on a display scaled to 175 % all three sizes offered ended up as the whole desktop, and the setting did nothing. On a scaled display a window of the same setting is smaller than before. No automatic test; seen in a run: 1280 x 720 asked for, 1896 x 1136 before, 1280 x 720 now.
+- **The size of the window is in the display's own pixels.** It was multiplied by the scaling of Windows, while the choices are filtered by pixels: on a display scaled to 175 % all three sizes offered ended up as the whole desktop, and the setting did nothing. On a scaled display a window of the same setting is smaller than before. Test `window` of `tests/gpu`, which tells the two apart only on a display that is not at 100 %; seen in a run: 1280 x 720 asked for, 1896 x 1136 before, 1280 x 720 now.
 
 ## 29 December 2026: a game without a mouse pointer
 Written by an AI (Claude). Nothing changes for a game that does not ask for it.
