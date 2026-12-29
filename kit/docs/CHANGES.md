@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 29 December 2026: a settings page in Flash menus whose pages are tables
+Written by an AI (Claude), from a shooter of 2008. Nothing of the kit itself is changed.
+- `features/page-in-a-flash-menu` has a second, shorter way: where the films build their pages from data, two lines of bytecode put into that function are a whole page. `tables/page_movie.h` puts them in and mends lengths and jumps; `tables/test.py` tests it on a film that is made up, 11 of 11 planted mistakes noticed.
+
 ## 29 December 2026: PROGRAM.exe gives the game its [start], and keeps earlier logs
 Written by an AI (Claude). Asked for by the owner of this copy: a port was started by a batch file only because the program of `make_exe.py` did not know the settings that were measured for the game.
 - **`[start]` of `game.txt` goes with `PROGRAM.exe`** (`make_exe.py`, `launcher/starter/start.cpp`), as with the packed program. What stands in the environment already wins. After a change of `[start]` make the program again. A port without `[start]` starts as before. `tmx.exe` alone still does not know it.
