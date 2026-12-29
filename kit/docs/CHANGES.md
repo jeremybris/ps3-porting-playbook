@@ -1,8 +1,14 @@
 # What changed in the kit
 
+## 28 December 2026: settings that are changed while the game runs
+Written by an AI (Claude). Found while a port got a page of settings inside its game's own menus. The first is off unless a game fills it in; the second changes something for every port.
+- **`unheld`** (`GameFunctions`): with a rate above the console's, the kit holds every picture back to it, loading screens too. A game that loads a piece per picture can then load more slowly than at 30. Where this function says true, the picture is not held. Test `unheld`.
+- **The size of the window is in the display's own pixels.** It was multiplied by the scaling of Windows, while the choices are filtered by pixels: on a display scaled to 175 % all three sizes offered ended up as the whole desktop, and the setting did nothing. On a scaled display a window of the same setting is smaller than before. No automatic test; seen in a run: 1280 x 720 asked for, 1896 x 1136 before, 1280 x 720 now.
+
 ## 29 December 2026: a game without a mouse pointer
 Written by an AI (Claude). Nothing changes for a game that does not ask for it.
 - **`pointer` below `[picture]` in settings.ini** (`TMX_POINTER`, `player.cpp`): 0 keeps the mouse pointer away in the menus too, for a game whose menus the mouse cannot work. Over a question of the port, which can be clicked, it still comes when the mouse moves, and in front of another program Windows decides. The default is 1, as before. A game turns it round with `game.standard` ("0" for `picture`, `pointer`), and may have a row for it in its own `launcher/src/options.cpp`; it works at once (`pointer_allowed`). Test `playerpointer`, four planted mistakes. `no_pointer_in_fullscreen` stays as it is and wins over the whole screen: that one the game decides, this one the player.
+
 
 ## 29 December 2026: a fine grid in a blurred background at more than 720 lines
 Written by an AI (Claude). Needed by Army of Two (BLUS30057).
@@ -11,6 +17,7 @@ Written by an AI (Claude). Needed by Army of Two (BLUS30057).
 - Only half floats, because the same game draws the words of its menus into small pictures of 8 bits, which have to stay sharp. Look at the sizes and formats of a recorded frame before setting it (registers 200, 204 and 208 at each draw).
 - Checked on recorded frames with `replay --helpers 322x182`: at 720 lines the picture is the same in every pixel; at 1440 what is finer than a soft blur went from 0.713 to 0.125, the 720 picture enlarged has 0.121. In a mission the glow came nearer to the one at 720 lines (mean difference 2.8 to 2.2 of 255).
 - Test `surfaces fixed` of `tests/gpu` at 100, 150, 200 and 300 %; at 200 % it fails without the rule (not tried at 150 and 300). Four planted mistakes were added to `surfaces.mutants.py` but **not run**, except that the last one is the same as "without the rule": they run on the real graphics card, which needs its owner's leave. One card only (Intel Arc B390).
+
 
 ## 28 December 2026: a line of the port in a menu that is data
 Written by an AI (Claude). Made for a game whose menus are small compiled programs with pictures, all in one archive of 2.4 GB.

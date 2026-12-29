@@ -36,6 +36,7 @@ struct GameFunctions {
     void (*network_started)(u8* m) = nullptr;                         // np.cpp, sceNp2Init has just answered: a place where a game asks for the first time who is signed in
     u32 (*language)() = nullptr;                                      // services.cpp: the console's number of the language, 1 = English
     bool (*code_hook)(Ppu& c, u8* m, u32 at) = nullptr;               // rate.cpp, a place of patches.txt with `first` or `instead`; false: nothing is planned there, which ends the program
+    bool (*unheld)() = nullptr;                                       // rate.cpp, for every picture above own_rate, on the drawing thread: true: do not hold this one back, whatever the setting says. For a loading screen, where the game loads a piece per picture
     void (*rate_changed)(u32 fps) = nullptr;                          // rate.cpp: from now on so many a second, 0 = as many as possible. The first call comes at the start, before the memory and the program are there
     // a wait for a job that nobody takes (sync.cpp). waits: this call of event_queue_receive without a time limit is such a wait; it is asked every 2 ms then. left_behind: a job lay there, the wait is over with an empty event
     bool (*waits_for_job)(const Ppu& c) = nullptr; bool (*job_left_behind)(Ppu& c, u8* m) = nullptr;
