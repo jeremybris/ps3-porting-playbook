@@ -37,7 +37,7 @@ static void mixer(Ppu& c) {
     go(c, 1, [&](Ppu& c, int) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); u32 tag = mem(8); u64 before = 0; for (int i = 0; i < 300; i++) { CHECK(receive(c, q, 100000)); u64 at = ld64(g + f.index); CHECK(!L(cellAudioGetPortBlockTag, port, at, tag)); if (i > 2) CHECK(ld64(g + tag) >= before); before = ld64(g + tag); fill(f.at + (u32)at * 8192, 8, (float)++made); } });
     sleep_micros(12000); auto x = stop_hearing(); u32 next = 1, missed = 0, zero = 0; for (auto& b : x) { if (b[0] == 0) { zero++; continue; } missed += (u32)b[0] - next; CHECK(b[0] >= next); next = (u32)b[0] + 1; for (int k = 0; k < 8; k++) CHECK(b[k] == b[0] + k * 1000 && b[8 + k] == b[k]); } CHECK(next >= 298); CHECK(missed <= 12); CHECK(zero < 24);   // on a busy PC a few come too late, and two events waiting together lead to the same block; none is heard twice
     // nobody takes the events: the clock goes on, the queue keeps two; after the removal no event comes
-    u64 n = sound_report().blocks, sent = sound_report().sent; sleep_micros(200000); n = sound_report().blocks - n; CHECK(n >= 22 && n <= 40); CHECK(sound_report().sent - sent <= 2); CHECK(receive(c, q, 1000) && receive(c, q, 1000)); CHECK(!L(cellAudioRemoveNotifyEventQueue, KEY)); while (receive(c, q, 1000)) {} CHECK(!receive(c, q, 30000)); CHECK(L(cellAudioRemoveNotifyEventQueue, KEY) == E + 9); CHECK(!L(cellAudioQuit));
+    u64 n = sound_report().blocks, sent = sound_report().sent; sleep_micros(200000); n = sound_report().blocks - n; CHECK(n >= 22 && n <= 40); CHECK(sound_report().sent - sent <= 2); CHECK(receive(c, q, 1000) && receive(c, q, 1000)); CHECK(!L(cellAudioRemoveNotifyEventQueue, KEY)); while (receive(c, q, 1000)) {} CHECK(!receive(c, q, 30000)); CHECK(L(cellAudioRemoveNotifyEventQueue, KEY) == E + 9); CHECK(!L(cellAudioQuit)); CHECK(!S(129, q, 1));
 }
 // the game's own engine: no events, it looks at the read index from a timer of its own and fills the blocks that were just played, seven blocks ahead
 static void driver(Ppu& c) {
@@ -50,7 +50,7 @@ static void driver(Ppu& c) {
     { u32 late = open_port(c, 2, 8, 0x1000, 1); Config l = config(c, late); CHECK(ld32(g + l.at) == 0x80000000); CHECK(!L(cellAudioPortStop, port)); CHECK(!L(cellAudioPortStop, loud)); CHECK(!L(cellAudioPortStart, late)); SoundReport a = sound_report(); sleep_micros(60000); CHECK(sound_report().due == a.due);
       u64 end = micros() + 300000; while (micros() < end) { memset(g + l.at, 0, l.size); sleep_micros(1500); } SoundReport b = sound_report(); CHECK(b.due - a.due >= 50); CHECK(b.missed == a.missed); sleep_micros(250000); SoundReport e = sound_report(); CHECK(e.missed - b.missed >= 30); CHECK(e.gaps == b.gaps + 1); CHECK(e.longest >= 30);
       memset(g + l.at, 0, l.size); sleep_micros(120000); CHECK(sound_report().gaps == b.gaps + 2); }
-    CHECK(!L(cellAudioQuit)); CHECK(!S(129, event_queue_by_key(0x8000CAFE02460300ull), 1));
+    CHECK(!L(cellAudioQuit));
 }
 
 // ---- the store between the clocks, simulated: 100 s of a tone with a device that runs too fast or too slow and threads that come late.
