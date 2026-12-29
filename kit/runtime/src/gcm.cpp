@@ -30,7 +30,7 @@ namespace tmx::host { bool written_runs(void* at, size_t size, const std::functi
 
 namespace tmx::rt {
 static const u32 kLocal = 0xC0000000, kLocalSize = 0x0F900000; static const u64 GCM_FAILURE = 0xFFFFFFFF802100FFull;
-static u32 area, config, control, labels, device, reports, first_context; static SRWLOCK map_lock = SRWLOCK_INIT; static u16 ea_of_io[0x200], io_of_ea[0x1000];  // in megabytes, 0xFFFF = nothing
+static u32 area, config, control, labels, device, reports, notices, first_context; static SRWLOCK map_lock = SRWLOCK_INIT; static u16 ea_of_io[0x200], io_of_ea[0x1000];  // in megabytes, 0xFFFF = nothing
 // The game asks up to 25000 times with usleep(40) between (688398), then takes the chip for hung and stops itself. Our usleep is exact, so that is one second, and one long picture (new pipelines, a busy disk, a PC that
 // was asleep) would end the game. After a tenth of a second every question therefore takes a millisecond: a chip that really hangs is still noticed, after about half a minute.
 struct FlipStatus {
@@ -205,7 +205,7 @@ static void method(Thread& t, u32 at, u32 x) {
     case 0x0100: if (auto* p = photo::hooks.load(); p && x == photo::kFlat) { p->flat(chip); } break;
     case 0x0050: before_label(); _ReadWriteBarrier(); st32(g + control + 8, x); break;
     case 0x0068: { u32 a = semaphore_place(chip(0x60), chip(0x64)); t.on = a; Passed& p = passed[passed_count++ & 63]; p = { a, x, (u32)(__rdtsc() >> 12), 0, 0 }; Waiting w{ ON_LABEL }; for (u32 i = 0; rd(a) != x; i++, p.looks++) { if (i == 1) t.doing = "label"; w.a_little(a, [&] { return rd(a) == x; }); } p.went = (u32)(__rdtsc() >> 12); t.doing = nullptr; if (behind_at != ~0u && !counts_anew()) { if (p.looks) anew = released(behind_at, behind_back); else { const bool was = gate_ahead; anew = released(behind_at, behind_back, kNear); if (anew == kNear) anew = ~0u, gate_ahead = was; } } if (drawing) { gpu::Ticks k{ spent[3] }; gpu::chip_waited(chip); } break; }      // counted before the look: a gate that was opened until now is covered by it. Where the label was there already only the next 1024 commands are looked through for a gate: a game had 25 such labels in a picture, and all of it was counted at each. A gate further on is missed if the game has written it over commands that were released, as many as before, and opens it before the reader comes
-    case 0x0104: before_label(); if ((chip(0x180) & ~7u) == 0x66604208) { u32 a = io_address(0x0F100000 + ((chip(0x180) & 7) ^ 7) * 0x40); if (!a) { log("a notification, but its place is not mapped"); break; } st64(g + a, micros() * 1000); _ReadWriteBarrier(); st64(g + a + 8, 0); } break;   // { time, 0 = done }
+    case 0x0104: before_label(); if ((chip(0x180) & ~7u) == 0x66604208) { u32 a = io_address(0x0F100000 + ((chip(0x180) & 7) ^ 7) * 0x40); if (!a) { log("a notification, but its place is not mapped"); break; } st64(g + a, micros() * 1000); _ReadWriteBarrier(); st64(g + a + 8, 0); } else if (chip(0x180) == 0x66604200) { st64(g + notices, micros() * 1000); _ReadWriteBarrier(); st64(g + notices + 8, 0); } break;   // { time, 0 = done }
     case 0x006C: before_label(); st32(g + semaphore_place(chip(0x60), chip(0x64)), x); break;
     case 0x1D70: before_label(gpu::counting_label && chip(0x1D6C) == gpu::counting_label); st32(g + semaphore_place(0, chip(0x1D6C)), (x & 0xFF00FF00) | (x & 0xFF) << 16 | (x >> 16 & 0xFF)); break;
     case 0x1D74: before_label(); st32(g + semaphore_place(0, chip(0x1D6C)), x); break;
@@ -329,7 +329,7 @@ static void keep_present(u32 at, u32 size) {
 }
 LIB(_cellGcmInitBody) {
     u32 size = A(1), io_size = A(2), io = A(3); if (area) return OK; memset(ea_of_io, 0xFF, sizeof ea_of_io); memset(io_of_ea, 0xFF, sizeof io_of_ea); if (!commit(kLocal, kLocalSize)) stop("Windows has no memory left for graphics"); keep_present(kLocal, kLocalSize);
-    area = library_memory.take(0x20000, 0x1000); config = area; control = area + 0x1040; labels = area + 0x2000; device = area + 0x3000; reports = area + 0x8000; first_context = area + 0x100; vblank_event = CreateEventW(nullptr, TRUE, FALSE, nullptr); if (u64 r = map_io(io, 0, io_size)) return r;
+    area = library_memory.take(0x20000, 0x1000); config = area; control = area + 0x1040; labels = area + 0x2000; device = area + 0x3000; reports = area + 0x8000; notices = area + 0x10000; first_context = area + 0x100; vblank_event = CreateEventW(nullptr, TRUE, FALSE, nullptr); if (u64 r = map_io(io, 0, io_size)) return r;
     st32(m + config, kLocal); st32(m + config + 4, io); st32(m + config + 8, kLocalSize); st32(m + config + 12, io_size); st32(m + config + 16, 650000000); st32(m + config + 20, 500000000); for (u32 i = 0; i < 0x1000; i += 4) st32(m + labels + i, 0x1337C0D3); st32(m + labels + 0x10, 0);      // label 1 is the library's own: 0 = no flip is under way, and none is before the first
     for (u32 i = 0; i < 2048 * 16; i += 16) { st64(m + reports + i, ~0ull); st32(m + reports + i + 8, 0); st32(m + reports + i + 12, ~0u); }
     buffer = io; buffer_size = size; segment = 0x8000; static u32 f = native_descriptor(next_segment); st32(m + first_context, io + 0x1000); st32(m + first_context + 4, io + segment - 4); st32(m + first_context + 8, io + 0x1000); st32(m + first_context + 12, f); st32(m + A(0), first_context); st32(m + control, 0x1000); st32(m + control + 4, 0x1000); st32(m + control + 8, 0);
@@ -339,6 +339,19 @@ LIB(_cellGcmInitBody) {
 }
 LIB(cellGcmGetConfiguration) { memcpy(m + A(0), m + config, 24); return OK; }
 LIB(cellGcmGetControlRegister) { return control; }
+// Private calls of an older library that Sony's OpenGL (PSGL) starts with; what they return is read in the console's own library, the code is ours.
+// 1: the chip's version. 2: the number of the library's context. 12: the answers of the chip (reports). 13: the notices, 16 bytes each, that the chip writes when it is behind a "notify"
+// 3: the name that the console's system has for an object which the old library calls BEEF.... or BBBB....; 0: there is none
+LIB(_cellGcmFunc1) { return 0x5C; }
+LIB(_cellGcmFunc2) { return 0x55555555; }
+LIB(_cellGcmFunc12) { return reports; }
+LIB(_cellGcmFunc13) { return notices; }
+u32 object_name(u32 old) {
+    static const u32 names[][2] = { { 0xBBBB0000, 0x31337303 }, { 0xBBBB0001, 0x3137C0DE }, { 0xBBBB1000, 0x31337808 }, { 0xBBBB1001, 0x3137AF00 }, { 0xBBBB2000, 0x313371C3 }, { 0xBBBB2001, 0x31337A73 }, { 0xBEEF2000, 0x66604200 }, { 0xBEEF2002, 0xFEED0000 }, { 0xBEEF2004, 0x66626660 },
+        { 0xBEEF2005, 0xFEED0001 }, { 0xBEEF2006, 0x66606660 }, { 0xBEEF2007, 0x66616661 }, { 0xBEEF2008, 0x56616660 }, { 0xBEEF2009, 0x56616661 }, { 0xBEEF4097, 0x31337000 }, { 0xCCCC0001, 0xCAFEBABE } };
+    for (auto& n : names) if (n[0] == old) return n[1]; return 0;
+}
+LIB(_cellGcmFunc3) { return object_name(A(0)); }
 LIB(cellGcmGetLabelAddress) { return labels + (A(0) & 0xFF) * 16; }
 LIB(cellGcmGetReportDataLocation) { u32 k = A(0); if (A(1) == 1) { u32 a = io_address(0x0E000000 + k * 16); return a ? ld32(m + a + 8) : 0; } return ld32(m + reports + (k & 0x7FF) * 16 + 8); }
 LIB(cellGcmGetNotifyDataAddress) { u32 a = io_address(0x0F100000); return a ? a + A(0) * 0x40 : 0; }

@@ -586,7 +586,7 @@ static RawSpu& raw_at(Ppu& c, u32 ea, u32 size, const char* what) {
 struct Gate { RawSpu& r; explicit Gate(RawSpu& x) : r(x) { AcquireSRWLockExclusive(&r.gate); } ~Gate() { ReleaseSRWLockExclusive(&r.gate); } };
 static u32 raw_load(Ppu& c, u32 ea, u32 size) {
     RawSpu& r = raw_at(c, ea, size, "load"); Gate in(r); SpuThread& t = *r.t; u32 o = ea % RAW_STEP;
-    switch (o) { case 0x43014: return 0; case 0x4322C: return r.mask;
+    switch (o) { case 0x43014: return 0; case 0x4322C: return r.mask; case 0x43104: return 0x80000008;      // no copy waits, and there is room for 8
     case 0x44004: { u32 x; { Shared s(t); x = t.out; t.out_full = false; } poke(t); return x; }      // an empty one gives the last word again
     case 0x44014: { u32 events; { IntLocked l; events = r.event_full; } Shared s(t); return events << 16 | (4 - (u32)t.in.size()) << 8 | (u32)t.out_full; } }      // words for the interrupt, room for words to the SPU, words for the PPU
       // a command is always taken, and done when the store that gave it is over
@@ -601,6 +601,7 @@ static void raw_store(Ppu& c, u32 ea, u32 x, u32 size) {
     case 0x43010: r.size = x; return;
     case 0x43014: raw_copy(r, x); return;
     case 0x4321C: r.mask = x; return;
+    case 0x43204: if (x > 2) break; return;                                    // 1: tell when any of the tags is done, 2: when all are, 0: no question. All are done already
     case 0x4400C: { bool full; { Shared s(t); full = t.in.size() >= 4; if (full) t.in.back() = x; else t.in.push_back(x); } poke(t); if (full) log("%s: its mailbox is full, %X takes the place of the last word", t.name, x); return; }   // may come before the start, and stays there over a stop
     case 0x4401C: raw_run(r, x); return;
     case 0x5400C: case 0x5C00C: signal(t, o == 0x5C00C, x); return;
@@ -609,7 +610,7 @@ static void raw_store(Ppu& c, u32 ea, u32 x, u32 size) {
     stop("%s: store of %X to register %X, %s, which is not written yet (link %X)", t.name, x, o, raw_register(o), (u32)c.lr);
 }
 SYS(160, raw_spu_create) {                                            // (number*, attributes)
-    if (!A(0)) return EFAULT_; if (A(1)) stop("a raw SPU with attributes (at %X), which nobody has read yet", A(1)); AllLocked l; u32 k = 0, n = 0; for (auto& r : raws) n += r.made; while (k < RAW_COUNT && raws[k].made) k++;
+    if (!A(0)) return EFAULT_; if (A(1) && ld32(m + A(1))) stop("a raw SPU with attributes (at %X: %X), which nobody has read yet", A(1), (u32)ld32(m + A(1)));      /* PSGL hands over one word, 0: nothing special */ AllLocked l; u32 k = 0, n = 0; for (auto& r : raws) n += r.made; while (k < RAW_COUNT && raws[k].made) k++;
     if (n >= raw_spus || k == RAW_COUNT) { log("no raw SPU: %u are made, the game asked for %u when it began", n, raw_spus); return EAGAIN_; }
     RawSpu& r = raws[k]; u32 at = RAW_AT + k * RAW_STEP; if (!commit(at, LS)) stop("Windows has no memory left for the local store of a raw SPU"); if (!r.t) r.t = another(g + at); find_images(); SpuThread& t = *r.t; r.number = k; r.lsa = r.eah = r.eal = r.size = r.mask = 0; r.has_npc = false;
     memset(&t.c, 0, sizeof t.c); t.c.ls = t.ls; t.c.thread = &t; memset(t.code_map, 0, sizeof t.code_map); fresh(t); t.in.clear(); t.out_full = t.sig_full[0] = t.sig_full[1] = t.sig_waits[0] = t.sig_waits[1] = t.sig_handed[0] = t.sig_handed[1] = false; t.sig_or = 0; t.group = nullptr; t.raw = &r; { IntLocked i; r.int_mask = r.int_latched = 0; r.event_full = false; } t.id = at; t.status = 0; snprintf(t.name, sizeof t.name, "raw SPU %u", k);
