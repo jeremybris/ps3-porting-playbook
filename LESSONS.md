@@ -136,6 +136,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 Two tries misled us. The first cure looked at the stream when the reader came in, where the piece that it gives back still counted, and never acted. The next comparison looked like a success, but the run without the cure had no hitch either: the PC was busy, the game began later, and every run ended half a second before the film did.
 **Rule:** when a thread waits and nobody works, look for a rest that the game takes on purpose, and what it is meant to spare. A cure says in the log when it acts, and it counts only if the run without it shows the fault at that place.
 
+**4.23 Good news that came before the facts.** Two of about forty short runs stood still for good, and only while the PC was busy with something else. A speed test had shown them as "too few pictures", and we almost put that down to the busy PC. Our reader of the graphics commands told the game "the flip is done" and stored its new place a moment later. When Windows took it off the processor just between, the game looked at the old place, released two pictures more, and the end of the queue was where the reader stood.
+**Rule:** publish the state first, then the news about it. A run that measured nothing is a finding: read its log before you repeat it. When you suspect a gap between two lines, plant a pause there: a fault of one run in twenty then comes at once, and the cure can be proved.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.

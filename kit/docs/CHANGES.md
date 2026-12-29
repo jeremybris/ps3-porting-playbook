@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: the reader's place is told before "the flip is done"
+Written by an AI (Claude). Found in an action game of 2008 that writes its pictures into two buffers in turn (`reader_leaves`).
+- **What happened:** two of about forty short runs stood still for good, both while the PC was busy with other builds: the main thread waited for a flip, the reader for commands, `put` and `get` at the same place.
+- **Why:** behind a flip the reader said "the flip is done" first and stored its new place a moment later. When Windows took its thread off the processor between the two, the game believed the flip, looked at the old place, took the reader for gone and released two pictures more. The end of the queue was then the very place where the reader stood.
+- **Rule:** publish the state first and the news about it afterwards. With a pause of 60 ms planted between the two, the old order stood still at the third picture.
+- **A second way to the same end,** found by reading, never seen in a run: a game that counts its pictures by a label behind the flip can believe picture N before the reader has read the jump behind it. `reader_leaves` took "far from that place" for "gone"; now the reader itself says when it goes through. Test `readerthrough`.
+- Test `flipplace` (`tests/system/flip_place.cpp`): 400 flips; the moment one is told, the place must be the new one. Games that don't look at the reader's place notice nothing.
+
 ## 29 December 2026: the window offset
 Written by an AI (Claude). Found in an action game of 2008 that draws a picture of 704 lines into the middle of 720.
 - **How it showed:** a white band along the lower edge after the pause menu was closed. The game copies its scene with a rectangle from line 0 to 704, a surface clip that begins at line 8 and the window offset (register 0x2B8, across | down << 16) at 8 down. The kit only logged the offset: the picture stood 8 lines too high and lost its first 8, and lines 704 to 711 were never drawn. What the menu had left there went into the glow. The sign of it without any glow: the picture ends 8 lines too early, and between it and the black bar below stand 8 lines of something old, often black too.
