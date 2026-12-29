@@ -16,7 +16,7 @@ At the top of the repository, `PLAYBOOK.md` says how a port is made from the dis
 | `exe/game`, `exe/system`, `exe/sdat` | the player's decrypted programs, libraries and data files, at the places that `game.txt` names | yes, never given away |
 | `game/disc`, `game/update` | the player's copy. `TMX_DISC` and `TMX_UPDATE` name other places. A large file that lies there in pieces (`NAME.66600`, `NAME.66601` ...) is one file `NAME` for the game that runs; the setup and the search for shaders do not know that yet | to start it, never given away |
 | `updates or DLC` | made by `make_exe.py` and at the start: packages (.pkg) and folders that the player puts there are added to the game (`TMX_CONTENT`, `runtime/src/brought.cpp`). An update that changes the program has to be in `[update]`, or it is refused | no, never given away |
-| `Saved Games\PROGRAM` of the Windows user | not in this folder: saved games and trophies, if PROGRAM.exe starts the game (`TMX_SAVES`) | made at the start |
+| `Saved Games\PROGRAM` of the Windows user | not in this folder: saved games and trophies, if PROGRAM.exe starts the game (`TMX_SAVES`) and RecompLauncher does not | made at the start |
 | `src/*.cpp`, `src/*.h` | sources of the game. A file here hides one of the same name in the kit | no |
 | `hooks.txt`, `patches.txt`, `states.inc`, `sizes.json`, `natives.txt`, `repairs.txt`, `images.txt` | the lists, see below. `game.txt` gives them their names | no |
 | `launcher/icon`, `launcher/src/art.cpp` | the icon, and the look of the setup in place of the kit's | the icon for `launcher/build.py` |
@@ -63,6 +63,8 @@ A list that is named has to be there, else every script stops.
 | `careful_waits` | 0..1 | `yes`: a loop that waits through a small function (is it done yet?, a short delay) is protected from the compiler, which else takes it out. For every new game. The first game was translated without it and keeps its code; `ppu.exe` says how many such loops there are |
 | `lost_by_leaving` | 0..1 | one sentence for the question when a player leaves in the middle of something (`in_match`) |
 | `copy_size` | 0..1 | what is saved when the disc's copy is used where it lies, like `13 GB` |
+| `storage` | 0..1 | the free space that the game needs, in the same words as the README, for recomplauncher.json. Without it that is worked out from `copy_size` |
+| `repo` | 0..1 | `OWNER/NAME` on GitHub, where the releases are: recomplauncher.json then says whose file it is |
 
 #### [program NAME], at least once
 

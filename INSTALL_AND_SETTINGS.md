@@ -31,7 +31,7 @@ That's all. No command line, no Python, no compiler to install, no folders to ch
 | The window says what is wrong in a sentence | "Another edition", "is encrypted", "is an archive, unpack it first", "one part is missing" each need another step from the player |
 | The game's code is made on the player's PC | The download holds no code or data of the game |
 | The compiler comes with the download | The port must install on a PC without developer tools |
-| Everything stays in one place | The installation and settings lie in one folder, plus shortcuts. Saved games and trophies go to Windows' own "Saved Games", in a folder with the game's name, so they outlive the installation; photos go to the Pictures folder. No administrator, no registry entries |
+| Everything stays in one place | The installation and settings lie in one folder, plus shortcuts. Saved games and trophies go to Windows' own "Saved Games", in a folder with the game's name, so they outlive the installation (started by RecompLauncher, they stay in its folder, which it backs up); photos go to the Pictures folder. No administrator, no registry entries |
 | A new version finds the old one | The button then says UPDATE. Saves and settings stay |
 | Repair is built in | A damaged file is named and made again instead of a crash nobody understands |
 | No launcher in front of the game | After the installation a double click opens the game |
