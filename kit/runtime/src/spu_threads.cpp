@@ -447,14 +447,16 @@ static void user_event(SpuThread& t, u32 x) {
 static void fresh(SpuThread& t) {                                     // what a program finds when it begins, but for its registers, mailboxes and signals
     t.mfc = {}; t.stall_news = 0; for (auto& q : t.behind) q.clear(); t.reserved = false; t.same = 0; works(t); t.mask = t.latched = 0; t.dec_value = 0xFFFFFFFF; t.dec_from = timebase(); t.dec_armed = false; t.moved = t.commands = 0;
 }
+// Mailboxes and signals are emptied when a thread is made and when its group has ended, not when the group starts: a game may send a signal before that. SPURS lets a thread of high priority start the group; on the console it comes
+// at once, here the game's own thread can be faster, and the signal was lost: a job manager of the game's own then waited for it for ever
+static void empty_boxes(SpuThread& t) { Shared s(t); t.in.clear(); t.out_full = t.sig_full[0] = t.sig_full[1] = t.sig_waits[0] = t.sig_waits[1] = t.sig_handed[0] = t.sig_handed[1] = false; t.sig[0] = t.sig[1] = 0; }
 static void start_image(SpuThread& t) {
     Spu& c = t.c; memset(&c, 0, sizeof c); memset(t.code_map, 0, sizeof t.code_map); c.ls = t.ls; c.thread = &t; memset(t.ls, 0, LS); fresh(t);
-    { Shared s(t); t.in.clear(); t.out_full = t.sig_full[0] = t.sig_full[1] = t.sig_waits[0] = t.sig_waits[1] = t.sig_handed[0] = t.sig_handed[1] = false; t.sig[0] = t.sig[1] = 0; }
     for (auto& s : t.image) if (s.kind == 1) { code_arrives(t, s.at, s.from, s.size); memcpy(t.ls + s.at, g + s.from, s.size); } else if (s.kind == 2) for (u32 i = 0; i + 4 <= s.size; i += 4) st32(t.ls + s.at + i, s.from);
     for (int i = 0; i < 4; i++) c.r[3 + i] = _mm_set_epi64x((s64)t.args[i], 0); c.r[1] = _mm_set_epi32(LS - 16, 0, 0, 0);
 }
 static void end_thread(SpuThread& t) {                                // by the thread itself, as the last thing it does
-    t.doing = nullptr; if (t.raw) { { IntLocked i; t.raw->runs = false; if (!t.dying) t.raw->int_latched |= INT_STOPPED; } WakeAllConditionVariable(&interrupt_news); return; } AllLocked l; Group& o = *t.group; if (--o.running) return; o.state = Group::READY; o.ended = true; if (!o.cause) { o.cause = 2; o.status = 0; } log("%s: all threads of the group have ended (cause %u, status %X)", t.name, o.cause, o.status);
+    t.doing = nullptr; if (t.raw) { { IntLocked i; t.raw->runs = false; if (!t.dying) t.raw->int_latched |= INT_STOPPED; } WakeAllConditionVariable(&interrupt_news); return; } AllLocked l; Group& o = *t.group; if (--o.running) return; for (auto* i : o.t) if (i) empty_boxes(*i); o.state = Group::READY; o.ended = true; if (!o.cause) { o.cause = 2; o.status = 0; } log("%s: all threads of the group have ended (cause %u, status %X)", t.name, o.cause, o.status);
     WakeAllConditionVariable(&group_ended);
 }
 static void tell_to_die(Group& o, SpuThread* but) { for (u32 i = 0; i < 8; i++) if (o.t[i] && o.t[i] != but) { o.t[i]->dying = true; poke(*o.t[i]); } }
@@ -497,7 +499,7 @@ SYS(172, spu_thread_initialize) {  // (thread*, group, number, image, { name, na
     AllLocked l; Group* o = group_of(A(1)); if (!o) return ESRCH_; u32 k = A(2); if (k >= 8) return EINVAL_; if (o->t[k] || o->state != Group::EMPTY) return EBUSY_; u32 image = A(3), a = A(4), x = A(5); if (ld32(m + image)) stop("an SPU image of kind %X", (u32)ld32(m + image));
     SpuThread* t; if (!spare.empty()) { t = spare.back(); spare.pop_back(); } else t = another((u8*)VirtualAlloc(nullptr, LS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     find_images();
-    InitializeSRWLock(&t->lock); t->sleeps_on = ~0u; t->dying = false; t->doing = nullptr; t->host = nullptr; t->group = o; t->index = k; t->id = o->id | k; t->status = 0; t->sig_or = 0; memset(t->ports, 0, sizeof t->ports); u32 name = (u32)ld32(m + a); snprintf(t->name, sizeof t->name, "SPU%u %.24s", k, name ? text(m, name) : o->name);
+    InitializeSRWLock(&t->lock); t->sleeps_on = ~0u; t->dying = false; t->doing = nullptr; t->host = nullptr; t->group = o; t->index = k; t->id = o->id | k; t->status = 0; t->sig_or = 0; empty_boxes(*t); memset(t->ports, 0, sizeof t->ports); u32 name = (u32)ld32(m + a); snprintf(t->name, sizeof t->name, "SPU%u %.24s", k, name ? text(m, name) : o->name);
     t->entry = (u32)ld32(m + image + 4); t->image.clear(); u32 s = (u32)ld32(m + image + 8), n = (u32)ld32(m + image + 12);
     for (u32 i = 0; i < n; i++, s += 24) { Segment y{ (u32)ld32(m + s), (u32)ld32(m + s + 4), (u32)ld32(m + s + 8), (u32)ld32(m + s + 16) }; if (y.kind == 1 || y.kind == 2) { if ((u64)y.at + y.size > LS) return EINVAL_; t->image.push_back(y); } }
     for (int i = 0; i < 4; i++) t->args[i] = ld64(m + x + 8 * i); o->t[k] = t; u32 there = 0; for (auto* i : o->t) there += i != nullptr; if (there == o->count) o->state = Group::READY; st32(m + A(0), t->id); return OK;

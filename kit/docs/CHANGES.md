@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: signals that come before the start, and a bell that always rings with the same number
+Written by an AI (Claude). An engine with a job manager of its own stopped five seconds after its first jobs, for two reasons.
+- **A signal that is sent to an SPU thread before its group starts is kept.** SPURS lets a thread of high priority start the group; on the console it comes at once, here the game's own thread can be faster. The runtime emptied signals and mailboxes at the start; now it does so when a thread is made and when its group has ended. Whether the console does it at the same moments was not measured. Test `spuearly`.
+- **Not cured in the kit: a store that writes the same value again.** On the console every store ends another processor's reservation. The runtime compares the 128 bytes, so an SPU that waits for "reservation lost" misses a store that changes nothing. Sign: an SPU `waits for events` while the game's queue holds one job more than were done. The game rang with AAAAAAAA each time; a line in `patches.txt` that writes the number of the job in its place (`ori r3,r8,0`) cured it, since the SPU never reads the value.
+- `TMX_PLACES=ADDRESS,ADDRESS` (hexadecimal): a stop also shows the memory at these places. `TMX_WATCH` shows the place that is watched, not the one that was reached: give each line of 128 bytes its own entry.
+- `savepick` checks the value of the game's own that `cellSaveDataUserListSave` passes on.
+
 ## 29 December 2026: games between players, for a console where nobody is signed in
 Written by an AI (Claude). 59 functions that a game of 2011 imports and the kit did not have. It starts the transport between players at its own start, before any menu.
 - **`rooms.cpp`**: `sceNpMatching2` (24 functions) and `cellRudp` (15) start and stop; a context for the rooms is refused, since the name for it comes from the sign-in; a connection to another PC is refused at once. No callback comes.

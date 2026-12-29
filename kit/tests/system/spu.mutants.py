@@ -1,4 +1,7 @@
 [
+    ('spu_threads', 'for (auto* i : o.t) if (i) empty_boxes(*i); o.state', 'o.state', 'spuearly'),
+    ('spu_threads', 'c.thread = &t; memset(t.ls, 0, LS); fresh(t);', 'c.thread = &t; memset(t.ls, 0, LS); fresh(t); empty_boxes(t);', 'spuearly'),
+    ('spu_threads', 't->sig_or = 0; empty_boxes(*t);', 't->sig_or = 0;', 'spuearly'),
     ('spu_threads', 'held &= v == old && still;', 'held &= v == old;', 'spulost'), ('spu_threads', 'held &= v == old && still;', 'held &= still;', 'spulost'),
     ('spu_threads', '(in_turn ? t.quick > 300 && !was : at_once)', '(in_turn ? t.quick > 300 && !was : true)', 'spupolls'),
     ('spu_threads', 'in_turn ? &other : nullptr); if (in_turn)', 'nullptr); if (in_turn)', 'sputwo'),
