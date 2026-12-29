@@ -12,5 +12,6 @@
  ('np', ': NP_OFFLINE; }\nLIB(sceNpClansUpdate', ': (u64)OK; }\nLIB(sceNpClansUpdate', 'clancalls'),
  ('saves', '0x70 + 8 * k', '0x68 + 8 * k', 'quietlist'),
  ('saves', 'if (r == LAST && q.automatic) return CANCELLED | 1ull << 32;', '', 'quietlist'),
+ ('saves', 'if (r == LAST_QUIET) r = LAST;', '', 'quietlist'), ('saves', 'if (r == LAST_QUIET) r = LAST;', 'if (r >= LAST_QUIET) r = LAST;', 'quietlist'),
  ('net', 'LIB(cellHttpRequestAddHeader) { return web_trans(A(0), A(1) ? OK : HTTP_NO_STRING); }', 'LIB(cellHttpRequestAddHeader) { return web_trans(A(0), OK); }', 'webcalls'),
  ('net', 'LIB(cellHttpClientSetRedirectCallback) { return web_client(A(0)); }', 'LIB(cellHttpClientSetRedirectCallback) { return OK; }', 'webcalls')]
