@@ -92,7 +92,7 @@ Do this before promising anything. It only reads files. Survey several candidate
 **Done when:** one page with the answers, the three greatest risks, and a yes or no.
 **Test:** a second reader confirms the counts from the raw files.
 
-**Commands:** `python -I kit/tools/scan/scan_eboot.py EBOOT.elf`, `spu_programs.py EBOOT.elf FOLDER` (read what it lists under UNKNOWN), `raw_spu.py EBOOT.elf`. For comparison, our first game: 3,275,160 instruction words, at least 30,250 functions, 450 imports in 33 libraries, 42 SPU programs with 337,453 instructions.
+**Commands:** `python -I kit/tools/scan/scan_eboot.py EBOOT.elf`, `spu_programs.py EBOOT.elf FOLDER` (read what it lists under UNKNOWN), `raw_spu.py EBOOT.elf`. Who uses a text or a variable: `users.py EBOOT.elf "TEXT"` or an address. For comparison, our first game: 3,275,160 instruction words, at least 30,250 functions, 450 imports in 33 libraries, 42 SPU programs with 337,453 instructions.
 
 ## 1. Set up the workplace
 
