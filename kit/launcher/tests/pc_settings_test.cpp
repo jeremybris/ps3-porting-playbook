@@ -1,6 +1,7 @@
 // pc_settings_test.exe EMPTY_FOLDER     the settings as the menus in the game use them: lists, changes, saving, defaults for this PC, several threads
 #include "pc_settings.h"
 #include "options.h"
+#include "where.h"
 #include <array>
 #include <atomic>
 #include <barrier>
@@ -14,6 +15,8 @@ using namespace tmx; static int checks, failed;
 static std::string in_file(const std::wstring& f, const char* part, const char* name) { std::string t, v; ui::Ini i; if (!ui::read_file(f, t)) return "no file"; i.parse(t); return i.find(part, name, v) ? v : "nothing"; }
 int wmain(int n, wchar_t** a) {
     if (n < 2) return printf("pc_settings_test.exe EMPTY_FOLDER\n"), 2; std::filesystem::path d = a[1]; std::filesystem::create_directories(d); std::wstring f = (d / "settings.ini").wstring(); DeleteFileW(f.c_str());
+    // where the saves go: RecompLauncher keeps only what lies in its own folder, and an installation that it has started stays with them. An empty name: "Saved Games" itself, so nothing is made here
+    CHECK(ui::saves_for(L"", true, "").empty()); CHECK(ui::saves_for(L"", false, "yes").empty()); CHECK(!ui::saves_for(L"", false, "").empty());
     // before start: defaults, nothing on the drive
     CHECK(pc::value("vsync") == "1"); CHECK(!pc::save()); CHECK(!pc::restart_needed()); pc::Row r;
     // what the game itself wants: a value of its own, no such row, a value that the row does not take, no answer

@@ -2,6 +2,15 @@
 
 - **recomplauncher.json leaves out a setting with one choice, and the sound devices** (`make_manifest.py`): the list of sound devices is that of the PC that packs. With one device RecompLauncher refused the whole package; with more, their names went into it. Test `launcher/tests/manifest_test.py`.
 
+## 28 December 2026: RecompLauncher's rules, read again from the beginning
+Written by an AI (Claude). Asked for by the owner of this copy. Found by comparing a finished port with the launcher's `docs/ADD-SUPPORT.md` and `DEVELOPERS.md`. Without the launcher nothing changes, but for one exit code.
+- **Saved games were never backed up by the launcher.** It keeps only what lies in the folder it gives (`{data}`), and since they had moved to Windows' "Saved Games" its list pointed to an empty place. Started by RecompLauncher, a game now saves in `{data}/user/dev_hdd0/home/00000001`, and an installation that the launcher has set up or started once stays with that, also when it is started by hand later (`saves_for`, `launcher/src/where.h`; `launcher_keeps_saves` in setup.ini). Everywhere else saves go to "Saved Games" as before. Nothing is copied over: their guide forbids it. A port that is out already should say so in its release notes. Test `pc_settings_test`.
+- **The exit code for a graphics card that is not free yet is 6, not 5**: a Windows game that crashes can come in as 5 there, and a real crash would have been explained with the wrong words.
+- **`keeps_copy` stays out, on purpose.** The kit does keep an unpacked disc image, but with that key the launcher offers "Free Up Space", and its `spare_copy` (`src-tauri/src/lib.rs`, read, not tried) puts every file the player picked into the Recycle Bin: their RPCS3 too, or its whole folder, or a game folder that is played where it lies. `check_easy_setup.py` says so if such a file has it.
+- recomplauncher.json: `repo` and `storage` from `game.txt` (both optional), a button for the folder `updates or DLC`, and the flag and its file in one argument.
+- `check_easy_setup.py` finds what the schema lets through: places outside the launcher's folder, the exit codes 3, 5 and 9, a `keeps_copy` that cannot work, and one that would throw away a tool of the player. Six more planted mistakes.
+- Not done: the shaders stay in `{data}/build/run/shaders`, while the guide wants caches in `{data}/cache`. They are in no backup, because `saves` names each place.
+
 ## 1 January 2027: the program of a port on this PC picks the version with the update by itself
 Written by an AI (Claude). For a port whose game runs with and without its update (`game_update.txt`).
 - **`tools/make_exe.py`, `launcher/starter`:** with a second program in `build/runtime_update` the start program looks for the update, in `game/update` and in `updates or DLC` (also some folders deep), by the files and lengths of `must_have`. There: the version with the update. Not there, only half or another one: the version of the disc. `TMX_GAME_VERSION` decides instead. Make the start program anew after a change of `must_have`.

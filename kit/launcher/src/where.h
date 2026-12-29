@@ -15,6 +15,8 @@ inline std::filesystem::path saves_of(const std::wstring& program) {
     if (p.empty()) { if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_DONT_VERIFY, nullptr, &w))) p = w; CoTaskMemFree(w); }      // it is on a drive that is not there now: the game says so, instead of beginning a second folder
     if (p.empty()) if (const wchar_t* h = _wgetenv(L"USERPROFILE"); h && *h) p = std::filesystem::path(h) / L"Saved Games"; if (p.empty()) return p; p /= program; std::error_code e; std::filesystem::create_directories(p, e); return p;      // empty: Windows does not say it, then they stay in user/
 }
+// Where the saves of this installation go; empty: into its own data folder (user/dev_hdd0/home/00000001). RecompLauncher backs up, moves and synchronises only what lies in the folder it gave (its docs/DEVELOPERS.md, "Not allowed": writing outside it). kept: "yes" once it has set up or started this installation, so that a start by hand later goes on with the same saves and does not begin a second place
+inline std::filesystem::path saves_for(const std::wstring& program, bool in_launcher, const std::string& kept) { return in_launcher || kept == "yes" ? std::filesystem::path() : saves_of(program); }
 inline const wchar_t* const kContent = L"updates or DLC";              // the folder beside the program for the player's packages (runtime/src/brought.cpp)
 // Where an installation in this folder keeps everything that was made: recompdata, the name that RecompLauncher uses too (player standard 9.5); "data" where an earlier version has made one
 inline std::filesystem::path data_in(const std::filesystem::path& home) { std::error_code e; return std::filesystem::exists(home / "data/user/setup.ini", e) ? home / "data" : home / "recompdata"; }
