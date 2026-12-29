@@ -112,4 +112,8 @@
  ('surfaces.cpp', ' && strstr(t, "vkCmdEndRenderPass"); }', '; }', 'present'),
  ('surfaces.cpp', '{ kLayer, "enable_message_limit", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1, &no }, ', '', 'present'),
  ('surfaces.cpp', 'most < b.width) b.width = most;', 'most < b.width) {}', 'surfaces random 4 1500 1'),
+ ('surfaces.cpp', 'w <= helpers_as_console[0] && h', 'w < helpers_as_console[0] && h', 'surfaces'),
+ ('surfaces.cpp', ' && h <= helpers_as_console[1]', '', 'surfaces'),
+ ('surfaces.cpp', ' && (st(0x208) & 31) == 11; }', '; }', 'surfaces'),
+ ('surfaces.cpp', 'if (helper(st, w, h, colours)) return', 'if (false) return', 'surfaces'),
 ]

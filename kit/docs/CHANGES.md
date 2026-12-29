@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: a fine grid in a blurred background at more than 720 lines
+Written by an AI (Claude). Needed by Army of Two (BLUS30057).
+- **`gpu::helpers_as_console`** (`gpu.h`, off: 0, 0): the game says how large the small pictures are at most in which it makes its blur and glow; such pictures of half floats (format 0xB) then keep the console's size when everything else is drawn larger. Said before main begins, in `game.cpp`.
+- What was seen: behind a menu the game blurs its scene in a picture of 322x182, with five samples 1.9 pixels of that picture apart, across and then down. The filter of the texture unit just closes the gaps. In a picture of twice the size the same samples are 3.7 pixels apart, and a fine grid shows. At 1080p it is faint, at 1440p and above clear.
+- Only half floats, because the same game draws the words of its menus into small pictures of 8 bits, which have to stay sharp. Look at the sizes and formats of a recorded frame before setting it (registers 200, 204 and 208 at each draw).
+- Checked on recorded frames with `replay --helpers 322x182`: at 720 lines the picture is the same in every pixel; at 1440 what is finer than a soft blur went from 0.713 to 0.125, the 720 picture enlarged has 0.121. In a mission the glow came nearer to the one at 720 lines (mean difference 2.8 to 2.2 of 255).
+- Test `surfaces fixed` of `tests/gpu` at 100, 150, 200 and 300 %; at 200 % it fails without the rule (not tried at 150 and 300). Four planted mistakes were added to `surfaces.mutants.py` but **not run**, except that the last one is the same as "without the rule": they run on the real graphics card, which needs its owner's leave. One card only (Intel Arc B390).
+
 ## 28 December 2026: a line of the port in a menu that is data
 Written by an AI (Claude). Made for a game whose menus are small compiled programs with pictures, all in one archive of 2.4 GB.
 - **`game.pieces`** (`game.h`, `files.cpp`; test `gamepieces`): places of a file that the game reads otherwise, in memory only. A piece may lie behind the end of the file, so something that has grown finds room there and only its entry in the archive's table changes. The player's copy stays as it is, and nothing of the game has to lie in the port: read the original while the game runs, compare it with a checksum, change it, and leave the game's own page alone if it is another edition.
