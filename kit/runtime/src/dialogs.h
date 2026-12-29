@@ -37,6 +37,7 @@ u32 dialog_in_front(Dialog& d);                                       // the one
 void dialog_answer(u32 id, Answer a, const std::u16string& typed = {});
 struct Notice { std::string text; u32 colour; u64 until; std::shared_ptr<const trophies::Card> card = {}; }; std::vector<Notice> notices_now();                 // those still to be seen, the oldest first
 void player_start(bool window);                                       // player.cpp; before the window opens
+void pointer_allowed(bool x);                                         // the setting [picture] pointer, while the game runs
 bool saves_running();                                                 // saves.cpp: a saved game is being read or written
 
 void at_check_callback(std::function<void(Ppu&)> f);                  // runs f on the thread of the next cellSysutilCheckCallback

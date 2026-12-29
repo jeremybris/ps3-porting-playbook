@@ -22,6 +22,7 @@
     ('player', '{ under(b, true); return true; }', '{ keys[VK_LBUTTON] = 1; under(b, true); return true; }', 'playerdialogs'),
     ('player', 'GET_Y_LPARAM(b) - place.y };', 'GET_Y_LPARAM(b) - place.y + 60 };', 'playerdialogs'),
     ('player', 'if (k != VK_ESCAPE || !dialog.can_cancel) return false;', 'if (k != VK_ESCAPE) return false;', 'playerdialogs'),
+    ('player', '(pointer_may() && !(', '(!(', 'playerpointer'), ('player', '(asking || (pointer_may()', '((pointer_may()', 'playerpointer'), ('player', 'if (const int x = pointer_said; x >= 0) return x != 0; const char* e', 'const char* e', 'playerpointer'), ('player', 'return !e || *e != \'0\'; }', 'return true; }', 'playerpointer'),
     ('player', 'if (typed.size() < dialog.limit) typed += x;', 'typed += x;', 'playerkeyboard'),
     ('player', 'a >= 32 && a != 127', 'a != 127', 'playerkeyboard'),
     ('player', 'row = (row + dy + 5) % 5;', 'row = (row + dy + 4) % 4;', 'playerkeyboard'),

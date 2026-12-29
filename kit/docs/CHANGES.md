@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 29 December 2026: a game without a mouse pointer
+Written by an AI (Claude). Nothing changes for a game that does not ask for it.
+- **`pointer` below `[picture]` in settings.ini** (`TMX_POINTER`, `player.cpp`): 0 keeps the mouse pointer away in the menus too, for a game whose menus the mouse cannot work. Over a question of the port, which can be clicked, it still comes when the mouse moves, and in front of another program Windows decides. The default is 1, as before. A game turns it round with `game.standard` ("0" for `picture`, `pointer`), and may have a row for it in its own `launcher/src/options.cpp`; it works at once (`pointer_allowed`). Test `playerpointer`, four planted mistakes.
+
 ## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
 Written by an AI (Claude). Found while a game of 2008 with photographs was ported. Nothing changes for a game that uses none of it.
 - **The console's photo album** (`cellPhotoExportInitialize`, `...FromFile`, `...Finalize`, `photo_export.cpp`): a picture that the game gives to it becomes a file in the folder `photos` beside the player's saved games, called as the game calls it, never over an older one. Test `photos`.
