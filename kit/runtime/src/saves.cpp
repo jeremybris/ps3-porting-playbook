@@ -262,6 +262,9 @@ static u64 one_goes(Ppu& c, Request q, u32 done) {
 LIB(cellSaveDataUserListDelete) {  // (user, list*, buffer*, list function, done function, container, the game's own): the player picks one, and it is deleted. The console shows its list again afterwards; here one deletion ends the call
     Request q{ "delete", false, false, "", A(1), 1, A(2), A(3) }; q.user = A(6); return one_goes(c, q, A(4));
 }
+LIB(cellSaveDataListDelete) {      // the same without a user: (list*, buffer*, list function, done function, container, the game's own)
+    Request q{ "delete", false, false, "", A(0), 1, A(1), A(2) }; q.user = A(5); return one_goes(c, q, A(3));
+}
 LIB(cellSaveDataFixedDelete) {     // (list*, buffer*, the function that names one, done function, container, the game's own)
     Request q{ "delete", false, false, "", A(0), 1, A(1), A(2) }; q.user = A(5); q.named = true; return one_goes(c, q, A(3));
 }

@@ -8,7 +8,8 @@ images with the signature of the SPU's compiler (four `ila $2`) in the open, job
 lie outside of all that: mostly numbers that happen to look like one, but a program without a signature would show up there.
 
 LIST: raw images without a header, for example the jobs of a game's own scheduler. Nothing in them says where they belong, so somebody has to read that in the code that loads them. A line:
-  ADDRESS BYTES SHA-1 module|policy PLACE ENTRY ; why        hexadecimal; ADDRESS: in the program; PLACE and ENTRY: in local store
+  ADDRESS BYTES SHA-1 module|policy|job PLACE ENTRY ; why        hexadecimal; ADDRESS: in the program; PLACE and ENTRY: in local store
+job: a SPURS job without a JOBCRT header, position independent (the jobs of a sound engine that has its own start code are like this). SPURS puts it wherever there is room, so PLACE and ENTRY are both 0.
 An image that is not the one that the line was written for, or one that overlaps another program, stops everything."""
 import hashlib, json, re, struct, sys
 from pathlib import Path
@@ -50,10 +51,10 @@ if '--images' in sys.argv:
         if not (line := line.split(';')[0].split()): continue
         try: at, size, sha, kind, place, entry = int(line[0], 16), int(line[1], 16), line[2].lower(), line[3], int(line[4], 16), int(line[5], 16); right = len(line) == 6
         except (ValueError, IndexError): right = False
-        if not right or kind not in ('module', 'policy') or kind == 'policy' and (place, entry) != (0xA00, 0xA00) or place % 16 or entry % 4 or not 0 <= place <= entry < place + size or place + size > 0x40000: sys.exit(f'images, line {n}: this makes no sense')
+        if not right or kind not in ('module', 'policy', 'job') or kind in ('policy', 'job') and place != entry or kind == 'policy' and place != 0xA00 or kind == 'job' and (place or at % 128 or size % 16) or place % 16 or entry % 4 or not 0 <= place <= entry < place + size or place + size > 0x40000: sys.exit(f'images, line {n}: this makes no sense')
         o = next((at - s[3] + s[2] for s in load if s[3] <= at and at + size <= s[3] + s[5]), None)
         if o is None or hashlib.sha1(d[o:o + size]).hexdigest() != sha: sys.exit(f'images, line {n}: at {at:X} does not stand the image that this line was written for')
-        progs.append(dict(kind=kind, file=o, va=at, size=size, **(dict(entry=entry, loads=[dict(at=place, file=0, bytes=size, memory=size, code=True)]) if kind == 'module' else {}))); listed.append((n, progs[-1]))
+        progs.append(dict(kind=kind, file=o, va=at, size=size, **(dict(entry=entry, loads=[dict(at=place, file=0, bytes=size, memory=size, code=True)]) if kind == 'module' else dict(header=[size, size] + [0] * 7, info=[0] * 8) if kind == 'job' else {}))); listed.append((n, progs[-1]))
 # ---- jobs
 inside = lambda o: any(p['file'] <= o < p['file'] + p['size'] for p in progs)
 for m in re.finditer(rb'JOBCRT Ver(\d+)', d):

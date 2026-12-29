@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 29 December 2026: SPU jobs without a header, three missing calls, and raw modules in the comparison
+Written by an AI (Claude). Needed by an open-world game of 2008 with an engine of its own.
+- **`images.txt` knows movable raw images** (`job`, with 0 0 for place and entry): SPURS jobs whose code has no JOBCRT header, so that the scan does not find them. Tests: `tests/scan/images_test.py`.
+- **`cellGcmSetQueueHandler`**: called when the chip has taken a prepared picture (command E940), not when it is shown. That the value is 1, like in the flip handler, is from memory. Test: `chipevents`.
+- **`cellSaveDataListDelete`**: as `cellSaveDataUserListDelete`, without a user. Test: `savelistdelete`. **`console_write`**: text and length, into the log. Test: `console`.
+- **`tests/spu/real.sh` compares raw modules of the list too.** They are kept as `.bin`, and the code may begin behind a header (`file` of the program): before, the test ended at the first one with "no image" and compared nothing behind it.
+- **A false alarm of the same test is gone:** a run that begins in the middle of one function and falls out of another one that it called was judged only by what the first one has to keep. Registers 80, 88, 126 and 127 "differed", which the inner function may leave as rubbish, and no caller read them.
+- **Lesson.** What happened: the first start stood still after 3 to 10 pictures, at another one in each run, with put and get at the same place. Why: the game hands over picture N and N+1 in two buffers in turn, and put was back where the reader slept. Rule: when frames handed over and frames done differ by 2 and put equals get, name the place where the game hands over in `reader_leaves` before looking for anything else.
+
 ## 29 December 2026: jobs of a game's own scheduler, blocks from a container, and who wrote these commands
 Written by an AI (Claude). Found while a shooter of 2008 was ported. What was seen in runs and what was only read is marked.
 - **`spu_programs.py` finds raw jobs whose start code says where they end** (`placed_job`): signature, `ila $6` (the end of the empty memory), a branch hint, `ila $5` (the end of what is loaded), `stqd $81,-2($1)`. They come out as `module` with their place, no list needed. The place is the end minus the length, and it counts only when exactly one multiple of 128 fits. Seen in two programs of one game: 11 jobs each, all for 4000.
