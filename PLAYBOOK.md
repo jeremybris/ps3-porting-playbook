@@ -262,10 +262,12 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 | Kind | Example |
 |---|---|
 | The frame's own clock | a fixed wait for two syncs, a lower limit on the time step |
+| A clock that counts whole signals of the display | "60 a second" is a number in it: twice as fast at 120 |
 | A fixed time step handed to menus, films, timers | 1/30, 0.0333 |
 | A fixed amount per frame | angles, heights, opacity, scrolling |
 | A fixed share of the way per frame | cameras, aiming, exposure. Shared smoothing helpers are the richest find |
 | "Keeps x of its speed" per frame | grip, spin, air |
+| A solver that skips a time shorter than its step and forgets it | hanging parts that stand still at 120 |
 | Counted frames | blinking, tasks after N frames, "is it my turn, every 16th frame?" |
 | Hits once per frame while touching | beams, fire. One weapon was about 5 times too strong at 144 FPS |
 | Repeat times rounded up to whole frames | fire rates |

@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: 120 pictures a second in a game made for up to 60
+Written by an AI (Claude). Notes only, no code. Found while an open-world game of 2008 got 120 pictures a second with `rate_by_signal`. "Measured" and "only read" are marked.
+- **The clock rounds up to whole signals of the display, and takes 60 of them a second for granted** (measured: 1.3 to 2 s of game in one second at 120, 2.00 in 2.00 after the cure). The time it is given is the picture's work without the wait, so handing it on as it is would be too short. Tell the game the true rate where it keeps that number, and raise its largest count of signals by the same factor: a largest count of 2 is 1/30 s at 60, but only 1/60 s at 120, and longer pictures then go a way of their own that leaves out the wait.
+- **A right clock was not the end** (only read, each place twice, then the cures by two more readers, who found 6 faults in 14). What was left, by kind: a solver that runs from 1/60 s on and throws a shorter time away, so that hanging parts stand still at 120; a least time or "at least one step" in each picture (ropes); fixed amounts and shares each picture (what characters claim, want and fear, the camera's stick, the slip of a plane, a load on a winch); damage and braking by touch, once for each contact and step; random pushes, whose spread goes with the root of the step, not with the step.
+- **Keep what is left when a cure gathers time.** 1/120 and then 2/120 s make one step of 1/60 s, and the rest was lost: a third too slow at an uneven rate, right at an even one, so a test at a steady 120 does not show it.
+- **What counts pictures also counts them while the game stands still and its step is 0.** A share worked out from a step of 0 is wrong there: take the real time.
+- **Count how often each cure runs, and say which never did.** Those are only read, whatever the speed of the game says.
+
 ## 29 December 2026: the display's signal fits every rate
 Written by an AI (Claude). Only for games with `rate_by_signal`. Needed by Army of Two: The Devil's Cartel; found by reading the code, the hitch and the uneven pace were calculated, not seen.
 - **DISPLAY on a screen that Windows calls 59 Hz** (59.94) counted as 59: a game that waits 1/59 s is slower than the signal and misses one about every three seconds. It is 60 now (`signal_display`, `rate.h`).
@@ -14,7 +22,6 @@ Written by an AI (Claude). Found while a port got a page of settings inside its 
 ## 29 December 2026: a game without a mouse pointer
 Written by an AI (Claude). Nothing changes for a game that does not ask for it.
 - **`pointer` below `[picture]` in settings.ini** (`TMX_POINTER`, `player.cpp`): 0 keeps the mouse pointer away in the menus too, for a game whose menus the mouse cannot work. Over a question of the port, which can be clicked, it still comes when the mouse moves, and in front of another program Windows decides. The default is 1, as before. A game turns it round with `game.standard` ("0" for `picture`, `pointer`), and may have a row for it in its own `launcher/src/options.cpp`; it works at once (`pointer_allowed`). Test `playerpointer`, four planted mistakes. `no_pointer_in_fullscreen` stays as it is and wins over the whole screen: that one the game decides, this one the player.
-
 
 ## 29 December 2026: a fine grid in a blurred background at more than 720 lines
 Written by an AI (Claude). Needed by Army of Two (BLUS30057).
