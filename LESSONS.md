@@ -123,6 +123,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **4.18 Less load made fights slow.** Raw SPUs watched a count of jobs without a pause. We let them sleep until the game raises it. But it does so in two places, and only one of them woke the SPU. In a fight the queue behind the other filled up, the game slept 30 ms at a time for it, and 34 pictures in a row came at 7 a second.
 **Rule:** search the whole program for **every** store that writes the word. A profile shows mostly the common one (our conclusion). Test in a fight too.
 
+**4.19 The installation that was over too soon.** At its first start ever a game makes its data folder, says "installing" to its menus and "installed" a moment later. Its first page has a timer that loads the next pages. On "installing" the game leaves that page at once, and the timer goes with it. The console was slower than the timer. Our folder was there first, so the notice "Installing Game Data" stayed for ever, with 30 pictures a second and without any error. The second start was fine, because the folder was there.
+**Rule:** always test a start with an empty user folder too, and one that follows it. When everything runs and the game still waits, look for its own scripts: here they were readable text in the packed menu files and gave the answer in minutes. We leave out the word "installing", because nothing is installed.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.

@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 29 December 2026: jobs with a "Ver12" head, plug-ins of FMOD Ex, voice chat
+Written by an AI (Claude). Needed by a racing game of 2009 (SDK of its time, SPURS jobs, FMOD Ex on the SPUs, Bink); it rides on open ground with this at an even 30.
+- **`JOBCRT Ver12`** (`tools/scan/spu_programs.py`): jobs of that SDK are built like those of Ver13 and 14 and are translated now. The info block is looked for where the head says it is: the words `%SPURS JOB INFO%` also stood in the data of a job, and the search took those.
+- **FMOD Ex plug-ins** (names `PS3_dsp_..`, `PS3_codec_..`, linked for an address below 0x200) are loaded anywhere by the mixer. They are translated so that they run at every place. Before, the interpreter ran them: 384 of 4,479 blocks of sound came too late in 40 s, afterwards none.
+- **A job that changes its own head** (`runtime/src/spu_threads.cpp`, test `spujobs`): at its first run a job may add the place where it stands to the two words behind `JOBCRT`. Run again without a new transfer it was "a job that nobody knows" and went to the interpreter for good. Those two words are left out of the comparison, for jobs with that head only.
+- **Calls:** `cellSysutilAvc2` (8), `cellAudioIn` (4), `cellMicOpenEx`, `sceNpBasicSendMessage`, `sceNpSignaling` (6), `cellGameUnregisterDiscChangeCallback`, `sys_prx_unregister_library`: nobody is signed in and nothing is plugged in (test `chatcalls`). The numbers of the `Avc2` errors are from memory.
+- **`cellGameDataCheck` with kind 1** (the disc) and no folder read address 0. Test `gamedatacheck`.
+- **`scan_eboot.py` needs `python -I`:** a file `dis.py` beside it takes the place of Python's own, and a new numpy (seen with 2.5) then does not start. The commands in the texts say so now.
+
 ## 29 December 2026: 120 pictures a second in a game made for up to 60
 Written by an AI (Claude). Notes only, no code. Found while an open-world game of 2008 got 120 pictures a second with `rate_by_signal`. "Measured" and "only read" are marked.
 - **The clock rounds up to whole signals of the display, and takes 60 of them a second for granted** (measured: 1.3 to 2 s of game in one second at 120, 2.00 in 2.00 after the cure). The time it is given is the picture's work without the wait, so handing it on as it is would be too short. Tell the game the true rate where it keeps that number, and raise its largest count of signals by the same factor: a largest count of 2 is 1/30 s at 60, but only 1/60 s at 120, and longer pictures then go a way of their own that leaves out the wait.

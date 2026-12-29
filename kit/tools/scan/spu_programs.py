@@ -43,6 +43,8 @@ for m in re.finditer(rb'\x7fELF\x01\x02\x01', d):
     # A name that ends in .pic, linked for the very beginning: a piece that other SPU code puts wherever it has room (the effects of Sony's sound library are built like this). The functions that its own table names are entries
     if name.endswith('.pic') and min((x['at'] for x in progs[-1]['loads']), default=0x40000) < 0x200:
         progs[-1].update(anywhere=True, entries=sorted({W(o + s[4] + 16 * i + 4) for s in sh if s[1] == 2 for i in range(s[5] // 16) if d[o + s[4] + 16 * i + 12] & 15 == 2}))
+    # The plug-ins of the sound engine FMOD Ex (effects and decoders) are such pieces too, under names of another form. Their functions are found by following the code from the entry. The place alone says nothing: whole programs are linked for 80 as well
+    elif re.match(r'PS3_(dsp|codec)_\w', name) and min((x['at'] for x in progs[-1]['loads']), default=0x40000) < 0x200: progs[-1].update(anywhere=True)
 # ---- images that the game's list describes
 listed = []
 if '--images' in sys.argv:
@@ -57,9 +59,10 @@ if '--images' in sys.argv:
 # ---- jobs
 inside = lambda o: any(p['file'] <= o < p['file'] + p['size'] for p in progs)
 for m in re.finditer(rb'JOBCRT Ver(\d+)', d):
-    o = m.start() - 0x30; i = d.find(b'%SPURS JOB INFO%', o); following = d.find(b'JOBCRT Ver', m.end())
+    o = m.start() - 0x30; i = d.find(b'%SPURS JOB INFO%', o); there = o + W(o + 0x3C) + 16 if o >= 0 and m.end() + 4 <= len(d) else -1; i = there if d[there:there + 16] == b'%SPURS JOB INFO%' else i      # the info block stands 16 bytes behind the length that the header tells; the same words can stand in the job's own data as well (seen with Ver12)
+    following = d.find(b'JOBCRT Ver', m.end())
     while following >= 0 and not d[following + 10:following + 11].isdigit(): following = d.find(b'JOBCRT Ver', following + 1)      # the bare words are a text of the header's owner
-    why = f'a job with the header {m[0].decode()}, only Ver13 and Ver14 are known' if m[1] not in (b'13', b'14') else 'a job whose header looks different' if o < 0 or W(o + 0x20) != 0xA5A5A5A5 else 'a job without an info block' if i < 0 or 0 <= following < i else ''
+    why = f'a job with the header {m[0].decode()}, only Ver12, Ver13 and Ver14 are known' if m[1] not in (b'12', b'13', b'14') else 'a job whose header looks different' if o < 0 or W(o + 0x20) != 0xA5A5A5A5 else 'a job without an info block' if i < 0 or 0 <= following < i else ''
     if why: odd(max(o, 0), 0x60, why); continue
     progs.append(dict(kind='job', file=o, va=va(o), size=i + 0x20 - o, header=[W(o + 0x3C + 4 * k) for k in range(9)], info=[W(i + 16 + 4 * k) for k in range(8)]))
 # ---- raw images with a signature. A policy module works with what the SPURS kernel keeps at 1C0 and 1D0: all of Sony's own do, and no job does
