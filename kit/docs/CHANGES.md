@@ -1,5 +1,76 @@
 # What changed in the kit
 
+## 29 December 2026: setjmp behind a stub that names the whole address; a game on the hard disk
+Written by an AI (Claude). Found in an action game of 2008 with three TOCs.
+- **A longjmp "which this thread has not set", in a program with several TOCs.** The linker writes two kinds of stub for calls into code with another TOC. The kit knew the one that ends with `b setjmp`. The other names the whole address: `std r2, 0x28(r1); addis r2; addi r2; lis r11; addi r11; mtctr r11; bctr`. Who called setjmp over it kept no place to come back to. Here that was the error handling of Lua, and the first level ended while it was loaded. `analyze.cpp` now knows both; the first lines of `translate_game.py` say how many `stubs to setjmp` there are, and `NOT UNDERSTOOD` names a jump to setjmp of any other kind.
+- A search for the callers of a function by hand has to know these stubs too: this program has more than two thousand, and "nobody calls it" was wrong once because of them.
+- `cellHddGameCheck` (`services.cpp`): the same five values as `cellGameDataCheckCreate2`, for a whole game on the hard disk. The game reads only the fields +4 and +427 and ignores the answer; the error numbers are those of the game data and not checked. The game that imports it has not reached it yet.
+- Tests: `tests/ppu/setjmp_test.py` (needs no game; six planted mistakes noticed), `gamedatacheck` (one planted mistake noticed). The translated main programs of twelve other games are byte for byte the same as before.
+
+## 29 December 2026: who uses an address, also over a second table
+Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
+- **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.
+- What it was good for: to change the frame rate, all readers of the count of the display's signals had to be known. Searches by hand missed one or another of the four; one stands behind the end of its function, 12 KB of code away from where the pool is loaded, and asks whether this is an odd second.
+- `tests/scan/users_test.py`: a made-up program, nine planted mistakes noticed. Seen with one game only.
+
+## 29 December 2026: a settings page in Flash menus whose pages are tables
+Written by an AI (Claude), from a shooter of 2008. Nothing of the kit itself is changed.
+- `features/page-in-a-flash-menu` has a second, shorter way: where the films build their pages from data, two lines of bytecode put into that function are a whole page. `tables/page_movie.h` puts them in and mends lengths and jumps; `tables/test.py` tests it on a film that is made up, 11 of 11 planted mistakes noticed.
+
+## 29 December 2026: pictures that are brought back from the card for nobody
+Written by an AI (Claude). Found in a racing game of 2009 at 1920x1080. Both are off unless the game asks for them (filled before main).
+- **How it shows:** `the thread waited N for the card` is large although the card itself is not busy: card and processor take turns. Here 4 to 9 ms of 16.7 in every picture. `TMX_STORES=PICTURE` names each picture that is brought back, for whom and why, and now also says what each wait cost.
+- **`gpu::scratch_memory`** (two offsets in LOCAL memory): there the game makes its small pictures (glow, halves and quarters, mean brightness), one over the other in other shapes. What an old one left was carried to memory each time the next one was made. Between the two offsets it is dropped, and only as far as the new one covers it. `TMX_SCRATCH=0` turns it off. Do not name memory in which a game reads an old picture through a new shape.
+- **`gpu::chip_alone`** (format, pitch, width, height): targets in MAIN memory that only the chip reads, each drawn out of the last one (tracks in the ground, 4 MB; the mean brightness, 2x2). They were brought back at the next label and sent again. Now they stay on the card while they are drawn anew; 0.15 s after the last draw they are brought back once, and what the processor writes there meanwhile counts (64 places are compared at each label, so a small write between them is missed). `TMX_CHIP_ALONE=0` turns it off. Before a game names one: search its memory for the address. Here it stood in the chip's commands only.
+- Measured, the same start of a race, one run right after the other, one PC: 16.8 to 18.5 ms a picture without both, 16.7 with both (60 a second); the wait for the card 5.9 to 9.1 ms before, 0.02 at most after. Single short runs.
+- Tests: `scratch` in `surfaces_fixed.h`, "a picture that only the chip reads" in `rsx_test.cpp`. With `TMX_SCRATCH=0` the first one fails; 30 planted mistakes in `rsx.cpp` were noticed, those in `surfaces.cpp` were not run (they need `TMX_MAY_HANG`).
+- **Found, not changed:** the test `window` ends with an access violation on this PC, without this change too. Fifteen planted mistakes for `surfaces.cpp` no longer match its text (17-19, 24, 39, 45-47, 60, 66, 70, 90, 91, 96, 106).
+
+## 29 December 2026: PROGRAM.exe gives the game its [start], and keeps earlier logs
+Written by an AI (Claude). Asked for by the owner of this copy: a port was started by a batch file only because the program of `make_exe.py` did not know the settings that were measured for the game.
+- **`[start]` of `game.txt` goes with `PROGRAM.exe`** (`make_exe.py`, `launcher/starter/start.cpp`), as with the packed program. What stands in the environment already wins. After a change of `[start]` make the program again. A port without `[start]` starts as before. `tmx.exe` alone still does not know it.
+- **The log of the start before is kept** in `build/run/earlier`, named after the time it was written last, the newest 20: a player often tells of a fault after another start. Whoever names a log with `TMX_LOG` changes nothing there.
+- `starter_test.py`: six more checks, six planted mistakes caught.
+
+## 29 December 2026: packed level files that are damaged
+Written by an AI (Claude). Found by reading the code again, seen with made-up files only.
+- **A file of `[pictures] packed` that breaks off within its first megabyte** passed for one that "is not packed with zlib", and its programs before the break were lost; with a later break up to 1 MB before it was. `inflate_pieces` now hands over what came out before the break, and the log says "is damaged". When less than 64 KB came out, it still says "is not packed": that may be a place that only looks like a beginning.
+- A broken stream in the head no longer ends the search: a whole one behind it counts.
+- `packed_test.py` has files for all this. The check in `game_file_test.py` for a game without the line could never fail; now it can.
+
+## 29 December 2026: small stutters from waiting for whole signals; shoulder buttons that change places; a log that keeps its lines for the game
+Written by an AI (Claude). Found in an open-world game of 2008 whose clock counts a picture as whole signals of the display. "Measured" is one stretch of 60 s, the same input played twice, on one PC.
+- **A picture that is a little late waits for a whole signal.** At 120 a picture that needs 17 ms came after 25, at 60 after 33; where the work lies near such an edge the pictures come by turns early and late, and that looks like small stutters although the rate is high. Cure, only in the port: tell the game a display of four times the rate (`signals_a_second = rate * 4`, `rate_by_signal`), and raise its least and its largest count of signals for a picture by the same factor. Measured with 120 set: 73 pictures a second before, 100 after; the difference between a picture and the next 8.6 ms before and 2.1 ms after (95 of 100 are below). The game's time stayed right (2.0 s in 2.0 s).
+- **Who does this has to answer two rates apart**: 0 ("unlimited") is no number to compare with 60, and "display" gives 122 on a display of 120.
+- **Short signals that were missed follow at once** (`signal_made_up`, `gcm.cpp`; only with `signals_a_second`): on a busy PC the thread that gives them wakes up late, and the game took the missing ones for time that did not pass. After 50 ms they are forgotten, as before.
+- **Late pictures in the log** (every port): a film of 30 a second in a menu of 60 used up all 400 lines before the game was played. A line now also asks that the picture took half as long again as the middle one of the 15 before (`stutter.h`), and every 30 s one line, "pace:", tells the rate, the middle one, the slowest 1 % and the longest. `TMX_PICTURES=FILE` writes a line for every picture. Test `tests/small/stutter_test.py`, nine planted mistakes.
+- **`swap_shoulders` below `[controls]`** (every port, off by default; "Shoulder buttons" on the page Controls): R1 does what R2 does and L1 what L2 does, and the other way round. It happens right behind the controller, so the player's own `[buttons]` see the buttons changed. Test `binding`, five planted mistakes. To know: a game's own signs, the page Buttons and the list of the photo mode still show the names without the change.
+- The system tests leave out `game.rate_changed`: `queue`, `unheld`, `secondv`, `flipsbehind`, `signalorder` and `signals_live` failed in a game that chooses its own number of signals.
+- **Found, not changed:** `haptic()` in `input_devices.cpp` compares the codes of `config.pad[L2]` with `PAD_CODES` without taking `PAD_CODE` off, so a held L2 is never seen there and its shots are not felt. Older than this; needs a controller to try.
+
+## 29 December 2026: a sound test that was always wrong by itself, and planted mistakes that proved nothing
+Written by an AI (Claude). Tests only, nothing in the runtime.
+- **`driver` deleted an event queue that only the test before it (`mixer`) had made.** In one run with all tests it was right, alone or in a group without `mixer` always wrong. Now `mixer` takes its own queue away. `addsound` left the sound library open, and `ports` was wrong when it came right behind it: it closes it now.
+- **`run.py --mutate` first tries each test alone without a mistake** (`PROVES NOTHING`). A planted mistake is tried with one test alone, so every mistake for `driver` had counted as noticed whatever the sound code did. The same holds for the tests in `needs_a_game.txt` when the game is an empty one: they are named now. This is rule 3.4 of LESSONS.md, which nothing had enforced. Two mistakes in `audio.cpp` whose text no longer matched are planted again.
+- **Open:** `pausesetting` is right alone and wrong behind a certain group of 20 other tests, every time (the game is still held); `soundout` was wrong when it came behind that. `rawint` and `playerpointer` were wrong in two of three runs of one grouping. The cause is not known. The sound tests themselves are right alone and together.
+
+## 29 December 2026: card programs in level files packed with zlib
+Written by an AI (Claude). Measured in short runs of four level openings on one PC with a built-in graphics chip (Intel Arc B390).
+- **`[pictures] packed`** in `game.txt`: endings of files (`.ff`) that are one stream of zlib behind a short head. The step before the first start unpacks them a piece at a time (`inflate_pieces`) and takes every program with Cg's head, old or new, that lies there. Whole files like these unpack to 160 MB and more; only the packed file and a window of 1 MB are in memory, and at most 8 files at once.
+- A game with 82 such files, 3.5 GB: 13 s of reading with three threads, 5246 programs, the same number that a second reader in Python counts. Making the general parts took 105 s on 16 threads. The store has 700 MB.
+- **What it brings:** the first visit of four levels had 77, 84, 144 and 28 pipelines made while a draw waited, 9.5, 12.1, 12.8 and 2.7 s in all. Now none. Each run ended after 45 s; the shaders' folder was fresh each time, the driver's own cache was not emptied.
+- What stays: one long first picture of a level (0.4 to 1.8 s) without any pipeline. Not explained yet.
+- Changing the list of endings makes the step due again. Test without a graphics card: `tests/small/packed_test.py`, 14 of 14 planted mistakes noticed.
+
+## 29 December 2026: SPU jobs without a header, three missing calls, and raw modules in the comparison
+Written by an AI (Claude). Needed by an open-world game of 2008 with an engine of its own.
+- **`images.txt` knows movable raw images** (`job`, with 0 0 for place and entry): SPURS jobs whose code has no JOBCRT header, so that the scan does not find them. Tests: `tests/scan/images_test.py`.
+- **`cellGcmSetQueueHandler`**: called when the chip has taken a prepared picture (command E940), not when it is shown. That the value is 1, like in the flip handler, is from memory. Test: `chipevents`.
+- **`cellSaveDataListDelete`**: as `cellSaveDataUserListDelete`, without a user. Test: `savelistdelete`. **`console_write`**: text and length, into the log. Test: `console`.
+- **`tests/spu/real.sh` compares raw modules of the list too.** They are kept as `.bin`, and the code may begin behind a header (`file` of the program): before, the test ended at the first one with "no image" and compared nothing behind it.
+- **A false alarm of the same test is gone:** a run that begins in the middle of one function and falls out of another one that it called was judged only by what the first one has to keep. Registers 80, 88, 126 and 127 "differed", which the inner function may leave as rubbish, and no caller read them.
+- **Lesson.** What happened: the first start stood still after 3 to 10 pictures, at another one in each run, with put and get at the same place. Why: the game hands over picture N and N+1 in two buffers in turn, and put was back where the reader slept. Rule: when frames handed over and frames done differ by 2 and put equals get, name the place where the game hands over in `reader_leaves` before looking for anything else.
+
 ## 29 December 2026: jobs of a game's own scheduler, blocks from a container, and who wrote these commands
 Written by an AI (Claude). Found while a shooter of 2008 was ported. What was seen in runs and what was only read is marked.
 - **`spu_programs.py` finds raw jobs whose start code says where they end** (`placed_job`): signature, `ila $6` (the end of the empty memory), a branch hint, `ila $5` (the end of what is loaded), `stqd $81,-2($1)`. They come out as `module` with their place, no list needed. The place is the end minus the length, and it counts only when exactly one multiple of 128 fits. Seen in two programs of one game: 11 jobs each, all for 4000.
