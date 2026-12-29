@@ -99,11 +99,20 @@ def mutant(k):
     if code: return k, 'does not link', False
     try: r = subprocess.run([str((d / EXE).resolve()), test], capture_output=True, text=True, timeout=30, cwd=d if False else '.'); return k, f'exit {r.returncode}', r.returncode != 0
     except subprocess.TimeoutExpired: return k, 'stands still', True
+def alone(test):                                                       # is it right by itself, without a mistake? Three tries: some measure time
+    for _ in range(3):
+        try:
+            if not subprocess.run([str((O / EXE).resolve()), test], capture_output=True, timeout=30).returncode: return True
+        except subprocess.TimeoutExpired: pass
+    return False
 if __name__ == '__main__':
     build()
     if '--mutate' in sys.argv:                                        # further names: only mistakes in these source files
         only = [a for a in sys.argv[1:] if a != '--mutate']
-        with ThreadPoolExecutor(int(os.environ.get('TMX_JOBS', '6'))) as ex: res = list(ex.map(mutant, [k for k in range(len(MUTANTS)) if not only or MUTANTS[k][0] in only]))
+        with ThreadPoolExecutor(int(os.environ.get('TMX_JOBS', '6'))) as ex:
+            ks = [k for k in range(len(MUTANTS)) if not only or MUTANTS[k][0] in only]; names = sorted({MUTANTS[k][3] for k in ks}); wrong = {t for t, ok in zip(names, ex.map(alone, names)) if not ok}      # a test that is wrong anyway "notices" every mistake
+            for t in sorted(wrong): print(f'PROVES NOTHING {t}: wrong by itself without a mistake too, {sum(MUTANTS[k][3] == t for k in ks)} mistakes not tried')
+            res = list(ex.map(mutant, [k for k in ks if MUTANTS[k][3] not in wrong]))
         for k, why, ok in res:
             if not ok: print('NOT NOTICED', k, MUTANTS[k][0], MUTANTS[k][1][:70], '|', why)
         print(sum(ok for *_, ok in res), 'of', len(res), 'mistakes noticed')

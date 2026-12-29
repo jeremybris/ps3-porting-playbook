@@ -1,5 +1,5 @@
 [
-    ('audio', 'n * 16000 / 3, wait', 'n * 5400, wait', 'ports'),
+    ('audio', 'n * 16000 * (100 + slow) / 300, wait', 'n * 16200 * (100 + slow) / 300, wait', 'ports'),
     ('audio', 'if (!(p.attributes & SECONDARY)) gap =', 'gap =', 'driver'),
     ('audio', 'clear(p.at + (u32)p.position * SOUND_BLOCK * 4 * p.channels, SOUND_BLOCK * p.channels);', '', 'mixer'),
     ('audio', 'UNTOUCHED = 0x80;', 'UNTOUCHED = 0;', 'driver'),

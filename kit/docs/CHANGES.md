@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: a sound test that was always wrong by itself, and planted mistakes that proved nothing
+Written by an AI (Claude). Tests only, nothing in the runtime.
+- **`driver` deleted an event queue that only the test before it (`mixer`) had made.** In one run with all tests it was right, alone or in a group without `mixer` always wrong. Now `mixer` takes its own queue away. `addsound` left the sound library open, and `ports` was wrong when it came right behind it: it closes it now.
+- **`run.py --mutate` first tries each test alone without a mistake** (`PROVES NOTHING`). A planted mistake is tried with one test alone, so every mistake for `driver` had counted as noticed whatever the sound code did. The same holds for the tests in `needs_a_game.txt` when the game is an empty one: they are named now. This is rule 3.4 of LESSONS.md, which nothing had enforced. Two mistakes in `audio.cpp` whose text no longer matched are planted again.
+- **Open:** `pausesetting` is right alone and wrong behind a certain group of 20 other tests, every time (the game is still held); `soundout` was wrong when it came behind that. `rawint` and `playerpointer` were wrong in two of three runs of one grouping. The cause is not known. The sound tests themselves are right alone and together.
+
 ## 29 December 2026: SPU jobs without a header, three missing calls, and raw modules in the comparison
 Written by an AI (Claude). Needed by an open-world game of 2008 with an engine of its own.
 - **`images.txt` knows movable raw images** (`job`, with 0 0 for place and entry): SPURS jobs whose code has no JOBCRT header, so that the scan does not find them. Tests: `tests/scan/images_test.py`.

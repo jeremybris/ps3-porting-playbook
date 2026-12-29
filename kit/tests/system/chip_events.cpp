@@ -17,6 +17,6 @@ static void events(Ppu& c) {
 static void added(Ppu& c) {
     L(cellAudioInit); u32 a = mem(64), q = mem(32), s = mem(256 * 8); st64(g + a, 8); st64(g + a + 8, 8); st64(g + a + 16, 0); CHECK(!L(cellAudioPortOpen, a, a + 32)); u32 port = rd(a + 32); CHECK(!L(cellAudioGetPortConfig, port, a)); const u32 index = rd(a), at = rd(a + 28); for (u32 i = 0; i < 512; i++) stf(g + s + 4 * i, i & 1 ? -0.25 : 0.5);
     const u32 to = at + (u32)((ld64(g + index) + 1) % 8) * 256 * 32; for (u32 i = 0; i < 8; i++) stf(g + to + 4 * i, 0.125); c.f[1] = 0.5; CHECK(!L(cellAudioAdd2chData, port, s, 256)); c.f[1] = 0.5; CHECK(!L(cellAudioAdd2chData, port, s, 256)); CHECK(ldf(g + to) == 0.625 && ldf(g + to + 4) == -0.125 && ldf(g + to + 8) == 0.125); CHECK(ldf(g + to + 32) == 0.5 && ldf(g + to + 36) == -0.25);
-    CHECK(L(cellAudioAdd2chData, port, s, 255) == 0xFFFFFFFF80310704ull); CHECK(!L(cellAudioPortClose, port)); CHECK(!L(cellAudioCreateNotifyEventQueue, q, q + 8)); CHECK(rd(q) && ld64(g + q + 8)); CHECK(event_queue_by_key(ld64(g + q + 8)) == rd(q));
+    CHECK(L(cellAudioAdd2chData, port, s, 255) == 0xFFFFFFFF80310704ull); CHECK(!L(cellAudioPortClose, port)); CHECK(!L(cellAudioCreateNotifyEventQueue, q, q + 8)); CHECK(rd(q) && ld64(g + q + 8)); CHECK(event_queue_by_key(ld64(g + q + 8)) == rd(q)); CHECK(!S(129, rd(q), 1)); CHECK(!L(cellAudioQuit));      // nothing stays for the test after this one
 }
 static Test t1("chipevents", events), t2("addsound", added);
