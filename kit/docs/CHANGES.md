@@ -6,6 +6,10 @@ Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 M
 - What it was good for: to change the frame rate, all readers of the count of the display's signals had to be known. Searches by hand missed one or another of the four; one stands behind the end of its function, 12 KB of code away from where the pool is loaded, and asks whether this is an odd second.
 - `tests/scan/users_test.py`: a made-up program, nine planted mistakes noticed. Seen with one game only.
 
+## 29 December 2026: a settings page in Flash menus whose pages are tables
+Written by an AI (Claude), from a shooter of 2008. Nothing of the kit itself is changed.
+- `features/page-in-a-flash-menu` has a second, shorter way: where the films build their pages from data, two lines of bytecode put into that function are a whole page. `tables/page_movie.h` puts them in and mends lengths and jumps; `tables/test.py` tests it on a film that is made up, 11 of 11 planted mistakes noticed.
+
 ## 29 December 2026: PROGRAM.exe gives the game its [start], and keeps earlier logs
 Written by an AI (Claude). Asked for by the owner of this copy: a port was started by a batch file only because the program of `make_exe.py` did not know the settings that were measured for the game.
 - **`[start]` of `game.txt` goes with `PROGRAM.exe`** (`make_exe.py`, `launcher/starter/start.cpp`), as with the packed program. What stands in the environment already wins. After a change of `[start]` make the program again. A port without `[start]` starts as before. `tmx.exe` alone still does not know it.
