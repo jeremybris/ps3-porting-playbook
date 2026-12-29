@@ -101,6 +101,17 @@ def placed(at=0x4000, n=0x300, tail=0x10, empty=0x140, go=(0x24FF80D1, 0x4080000
 j, at = run('jobs with their ends in the start code', [E, placed(), M, placed(low=True), placed(0x7000, 0x310, 0), placed(n=0x2F0, empty=0)], [('elf', 0), ('module', 1), ('policy', 2), ('module', 3), ('module', 4), ('module', 5)], pointers=[1, 2, 3], sizes={1: 0x300, 3: 0x300, 4: 0x310, 5: 0x2F0})
 say([(p['entry'], p['loads']) for p in j['programs'] if p['kind'] == 'module'] == [(a, [dict(at=a, file=0, bytes=n, memory=m, code=True)]) for a, n, m in ((0x4000, 0x300, 0x440), (0x4000, 0x300, 0x440), (0x7000, 0x310, 0x450), (0x4000, 0x2F0, 0x2F0))], '   entry, place and memory')
 run('   not with another start, with room for two places, with a place between two, or with more memory than there is', [placed(go=(0x24FF80D1, 0x40800004, 0x24FFC0D1)), placed(tail=0x90), placed(off=0x20), placed(empty=0x3D000), M], [('policy', 4)], odd=[0, 1, 2, 3], pointers=[0, 1, 2, 3, 4])
+# images of Sony's WWS job manager: eight halfwords behind the signature. One form runs anywhere, the other at 100
+def wws(text=0x180, size=0x200, again=None, empty=0, entry=0x20, more=None, mark=0x8000, memory=None):
+    again = size if again is None else again; memory = size + empty if memory is None else memory; more = text // 4 + 1 if more is None else more
+    b = sign(4) + struct.pack('>8H', text // 4, memory // 4, size // 4, again // 4, empty // 4, entry // 4, more, mark); return b + W(*[0x40200000] * ((size - 0x30) // 4 - 1), RETURN) + b'made up data ok\0'
+def fixed(at=0x100, size=0x210, again=0x380, empty=0x5000, entry=0x1A0, memory=None, mark=0): return wws(at, size, again, empty, entry, 0x800, mark, again + empty - at if memory is None else memory)
+j, at = run('images of the WWS job manager, no pointer to them', [E, wws(), M, wws(empty=0x5100, entry=0x30), fixed(), wws(0, more=0, mark=0)], [('elf', 0), ('module', 1), ('policy', 2), ('module', 3), ('module', 4), ('module', 5)], pointers=[2], sizes={1: 0x200, 3: 0x200, 4: 0x210, 5: 0x200})
+say([(p['entry'], p['anywhere'], p['loads']) for p in j['programs'] if p['kind'] == 'module'] == [(e, not a, [dict(at=a, file=0, bytes=n, memory=m, code=True)]) for e, a, n, m in ((0x20, 0, 0x200, 0x200), (0x30, 0, 0x200, 0x5300), (0x1A0, 0x100, 0x210, 0x5280), (0x20, 0, 0x200, 0x200))], '   entry, place, memory, and which of them run anywhere')
+wrong = [wws(more=0x62), wws(mark=0x4000), wws(again=0x280), wws(memory=0x204), wws(entry=0x1C), wws(entry=0x180), wws(text=0x280), wws(size=0x210), wws(0, more=1, mark=0), wws(size=0x8000)[:0x200]]
+run('   not when its numbers do not fit each other', [*wrong, M], [('policy', len(wrong))], odd=range(len(wrong)), pointers=[len(wrong)])
+wrong = [fixed(at=0x200), fixed(again=0x300), fixed(memory=0x5284), fixed(entry=0x11C), fixed(entry=0x310), fixed(empty=0x3FD00), fixed(mark=1)]
+run('   nor the other form', [*wrong, M], [('policy', len(wrong))], odd=range(len(wrong)), pointers=[len(wrong)])
 with tempfile.TemporaryDirectory() as T:
     (Path(T) / 'x').write_bytes(b'SCE\0' + bytes(200)); r = subprocess.run([sys.executable, '-I', '-B', str(TOOL), str(Path(T) / 'x'), str(Path(T) / 'o')], capture_output=True, text=True); say(r.returncode != 0 and 'encrypted' in r.stderr and not (Path(T) / 'o').exists(), 'an encrypted file is refused')
 print('all right' if not bad else f'{bad} bad'); sys.exit(bad != 0)
