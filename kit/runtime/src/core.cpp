@@ -101,6 +101,7 @@ LIB(sys_game_process_exitspawn) { return lib_sys_game_process_exitspawn2(c, m); 
 LIB(_sys_process_atexitspawn) { return OK; }
 LIB(_sys_process_at_Exitspawn) { return OK; }
 LIB(sys_prx_register_library) { return OK; }
+LIB(sys_prx_unregister_library) { return OK; }
 
 // ---- services
 static Service* services; static Native* syscalls[1024]; static const char* syscall_names[1024];

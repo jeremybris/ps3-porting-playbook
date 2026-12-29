@@ -129,6 +129,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **4.20 The jump back that nobody had marked.** A program ended with "longjmp to …, which this thread has not set" when the game wanted to go back to its menu after an error. We had taken `setjmp` for a function that is called. In a program with several TOCs the linker puts a stub in between, which ends with a plain jump to it, and 8 of the 9 places that set a mark went over that stub. In the story of the same game the fault was there too and had not shown, because nothing had gone wrong there yet.
 **Rule:** whatever the translator treats specially by its address (`setjmp`, `longjmp`, a hook) has to be found through the linker's stubs too. The translator now says how many stubs lead there, and names every jump to it that it does not understand.
 
+**4.21 The installation that was over too soon.** At its first start ever a game makes its data folder, says "installing" to its menus and "installed" a moment later. Its first page has a timer that loads the next pages. On "installing" the game leaves that page at once, and the timer goes with it. The console was slower than the timer. Our folder was there first, so the notice "Installing Game Data" stayed for ever, with 30 pictures a second and without any error. The second start was fine, because the folder was there.
+**Rule:** always test a start with an empty user folder too, and one that follows it. When everything runs and the game still waits, look for its own scripts: here they were readable text in the packed menu files and gave the answer in minutes. We leave out the word "installing", because nothing is installed.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.
@@ -239,6 +242,8 @@ For the second game we wrote a program that plays by itself: it finds the way, a
 **8.9 Work offline first.** Keep each level's map in a file and a small tool that walks a way over it without the game. A run takes minutes, the same question offline a second.
 
 **8.10 A level is played to its end when the next one has begun,** not when the last place was reached.
+
+**8.11 The game hung while loading, and had not hung.** At 60 pictures a second a race never got past one step of loading, and at 30 it had. We read the game's code for the message that ends the step. Then a run at 30 stopped there too, and one picture showed the level ready, with "START: begin event" on it. Our player had just been told to press nothing while loading. The keys were wrong as well: the port said "riding" too early, so Enter would have pressed the wrong button for people, too. **Rule:** when a game stands still, look at its picture before its code, and ask what changed in the player that presses the buttons. Compare the suspected setting (here the frame rate) both ways with the same player.
 
 ## 9. The setup on other people's PCs
 
