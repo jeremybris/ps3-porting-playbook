@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: packed level files that are damaged
+Written by an AI (Claude). Found by reading the code again, seen with made-up files only.
+- **A file of `[pictures] packed` that breaks off within its first megabyte** passed for one that "is not packed with zlib", and its programs before the break were lost; with a later break up to 1 MB before it was. `inflate_pieces` now hands over what came out before the break, and the log says "is damaged". When less than 64 KB came out, it still says "is not packed": that may be a place that only looks like a beginning.
+- A broken stream in the head no longer ends the search: a whole one behind it counts.
+- `packed_test.py` has files for all this. The check in `game_file_test.py` for a game without the line could never fail; now it can.
+
 ## 29 December 2026: small stutters from waiting for whole signals; shoulder buttons that change places; a log that keeps its lines for the game
 Written by an AI (Claude). Found in an open-world game of 2008 whose clock counts a picture as whole signals of the display. "Measured" is one stretch of 60 s, the same input played twice, on one PC.
 - **A picture that is a little late waits for a whole signal.** At 120 a picture that needs 17 ms came after 25, at 60 after 33; where the work lies near such an edge the pictures come by turns early and late, and that looks like small stutters although the rate is high. Cure, only in the port: tell the game a display of four times the rate (`signals_a_second = rate * 4`, `rate_by_signal`), and raise its least and its largest count of signals for a picture by the same factor. Measured with 120 set: 73 pictures a second before, 100 after; the difference between a picture and the next 8.6 ms before and 2.1 ms after (95 of 100 are below). The game's time stayed right (2.0 s in 2.0 s).

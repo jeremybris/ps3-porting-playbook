@@ -8,7 +8,7 @@ MISTAKES = [
     ('constexpr size_t kBack = 32 << 10;', 'constexpr size_t kBack = 32000;'), ('if (take && end - o < 258 && !slide())', 'if (take && end - o < 200 && !slide())'), ('if (take && (size_t)(end - o) < n && !slide()) return true;', ''),
     ('return !b.over && sum == (y1 << 16 | x1);', 'return !b.over;'), ('wanted = (*take)(', '(*take)('),
     ('at = last ? n : std::max(at, n - std::min<size_t>(n, 2)); break;', 'at = n; break;'), ('if (n - at < 32) { if (last) at = n; break; }', 'if (n - at < 32) { at = n; break; }'), ('else if (whole && !last) break; else at++;', 'else at++;'), ('else if (whole && !last) break; else at++;', 'else if (whole) break; else at++;'),
-    ('at < 4096; at++) if (d[at] == 0x78', 'at < 1; at++) if (d[at] == 0x78'), ('to.resize(had);', 'return false;'), ('why = file + ": is damaged"; return false;', 'return true;'),
+    ('at < 4096; at++) if (d[at] == 0x78', 'at < 1; at++) if (d[at] == 0x78'), ('to.resize(had);', ''), ('if (out > most) {', 'if (false) {'), ('if (!good && take) hand();', ''), ('memcpy(o, b.p, there); o += there; return false;', 'return false;'), ('if (b.past() || back >', 'if (b.over || back >'), ('if (x < 0 || b.past())', 'if (x < 0 || b.over)'), ('to.insert(to.end(), kept.begin(), kept.end());', ''), ('if (out > most) {', 'if (out) {'),
     ('std::any_of(packed.begin()', 'std::all_of(packed.begin()'), ('!_stricmp(n.c_str() + n.size() - e.size(), e.c_str())', '!strcmp(n.c_str() + n.size() - e.size(), e.c_str())')]
 def fnv(b):
     h = 14695981039346656037
@@ -38,6 +38,13 @@ def material(t):
     b, p = newer(x, 1, 160); found(p); long = older(x, 1, 16000)[0]; (d / 'three.ff').write_bytes(zlib.compress(b'x' * 99 + long[:200] + b + bytes(5)))
     # 4: damaged near its end; 5: not packed; 6: an ending that nobody named
     b, p = newer(x, 0, 320); found(p); z = bytearray(zlib.compress(b + x.randbytes(200000))); z[-1] ^= 1; (d / 'four.ff').write_bytes(z); (d / 'five.ff').write_bytes(b'nothing of the kind ' * 400); (d / 'six.fff').write_bytes(zlib.compress(newer(x, 0, 480)[0]))
+    # 7 and 8: broken in the first piece, and in the third one. What lies before the break is found. 9: in the head stands a stream of 200 KB with a program that breaks off; the real one behind it counts
+    for name, n in (('seven', 600000), ('eight', 2500000)): b, p = newer(x, 1, 480); found(p); (d / f'{name}.ff').write_bytes(zlib.compress(x.randbytes(n) + b + x.randbytes(200000))[:-100000])
+    b, p = newer(x, 1, 800); found(p); (d / 'nine.ff').write_bytes(zlib.compress(newer(x, 1, 320)[0] + bytes(200000))[:-20] + zlib.compress(b + x.randbytes(5000)))
+    # 10: two broken streams one behind the other. The longer one, the first, is the file's; what lies in the short one does not count
+    b, p = newer(x, 0, 640); found(p); (d / 'ten.ff').write_bytes(zlib.compress(b + bytes(200000))[:-20] + zlib.compress(newer(x, 1, 320)[0] + x.randbytes(3000))[:-20])
+    # 11: broken inside a stored block, right behind a program that lies in this block
+    b, p = newer(x, 1, 560); found(p); (d / 'eleven.ff').write_bytes(zlib.compress(x.randbytes(140000) + b + x.randbytes(40000), 0)[:-35000])
     # a piece ends at each place of a head and just before it. Stored blocks of 65535 bytes: 16 of them fill the window, there the first piece ends
     def stored(p): return b'\x78\x01' + b''.join(struct.pack('<BHH', i + 65535 >= len(p), len(p[i:i + 65535]), len(p[i:i + 65535]) ^ 0xFFFF) + p[i:i + 65535] for i in range(0, len(p), 65535)) + struct.pack('>I', zlib.adler32(p))
     for k in range(84): b, p = (newer, older)[k % 2](x, k // 2 % 2, 160 + 16 * k); found(p); (d / f'edge{k}.ff').write_bytes(stored(bytes(16 * 65535 - k // 2) + b + bytes(65535)))
@@ -46,17 +53,18 @@ def material(t):
     plain = {'text': bytes(x.choices(b'abcdefgh \n', k=2500000)), 'far': repeats, 'zeros': bytes(3000001), 'noise': x.randbytes(1500000), 'none': b''}
     for name, p in plain.items():
         for level in (0, 1, 9) if name != 'none' else (6,): f = t / f'{name}{level}.z'; f.write_bytes(zlib.compress(p, level)); streams[f] = ('right', len(p), fnv(p))
-    f = t / 'short.z'; f.write_bytes(zlib.compress(plain['text'])[:-300]); streams[f] = ('wrong', None, None); return d, want, streams
+    f = t / 'short.z'; f.write_bytes(zlib.compress(plain['text'])[:-300]); streams[f] = ('wrong', None, plain['text'])
+    (t / 'cuts.bin').write_bytes(zlib.compress(bytes(x.choices(b'abcdefgh \n', k=300)) * 3 + bytes(x.choices(b'abcdefgh \n', k=2500)))); return d, want, streams
 def test(exe, m):
     d, want, streams = m; bad = []; right = lambda ok, what: ok or bad.append(what)
     def said(*a):
         try: return subprocess.run([str(exe), *map(str, a)], capture_output=True, text=True, errors='replace', timeout=20).stdout
         except subprocess.TimeoutExpired: return 'not done in time'
     o = said(d, '.ff', '.pack'); got = [(k == 'fragment', int(n), int(h, 16)) for k, n, h in re.findall(r'(?m)^(vertex|fragment) (\d+) (\w+)', o)]; trouble = re.findall(r'(?m)^trouble (.*)', o)
-    right(set(got) == want and len(got) == len(want), f'{len(got)} programs, {len(want)} are there, {len(set(got) ^ want)} differ'); right(len(trouble) == 2 and 'five.ff: is not packed' in trouble[0] and 'four.ff: is damaged' in trouble[1], f'troubles: {trouble}'); right('files 89' in o, 'the files: ' + o[-60:]); right(said(d).startswith('files 0'), 'no ending is named')
+    right(set(got) == want and len(got) == len(want), f'{len(got)} programs, {len(want)} are there, {len(set(got) ^ want)} differ'); right(sorted(re.sub(r'.*[/\\]', '', l) for l in trouble) == ['eight.ff: is damaged', 'eleven.ff: is damaged', 'five.ff: is not packed with zlib', 'four.ff: is damaged', 'seven.ff: is damaged', 'ten.ff: is damaged'], f'troubles: {trouble}'); right('files 94' in o, 'the files: ' + o[-60:]); right(said(d).startswith('files 0'), 'no ending is named')
     for f, (how, n, h) in streams.items():
-        o = said('--pieces', f).split(); right(len(o) == 4 and o[0] == how and (n is None or (int(o[1]), int(o[2], 16)) == (n, h)), f'{f.name}: {o}'); right(n is None or n < 2 << 20 or int(o[3]) > 1, f'{f.name}: not in pieces')
-    o = said('--enough', next(iter(streams))).split(); right(len(o) == 4 and o[0] == 'right' and o[3] == '1', f'told to stop: {o}'); return bad, 4 + len(streams)
+        o = said('--pieces', f).split(); right(len(o) == 4 and o[0] == how and ((int(o[1]), int(o[2], 16)) == (n, h) if n is not None else int(o[1]) > len(h) - 5000 and int(o[2], 16) == fnv(h[:int(o[1])])), f'{f.name}: {o}'); right(n is None or n < 2 << 20 or int(o[3]) > 1, f'{f.name}: not in pieces')
+    o = said('--enough', next(iter(streams))).split(); right(len(o) == 4 and o[0] == 'right' and o[3] == '1', f'told to stop: {o}'); o = said('--cuts', d.parent / 'cuts.bin').split(); right(len(o) == 4 and o[2:] == ['3400', '0'] and int(o[1]) > 500, f'cut off at every byte: {o}'); return bad, 5 + len(streams)
 if __name__ == '__main__':
     source = K / 'runtime/src/programs.cpp'; s = source.read_text('utf8')
     with tempfile.TemporaryDirectory() as t:
