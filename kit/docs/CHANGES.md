@@ -1,5 +1,16 @@
 # What changed in the kit
 
+## 28 December 2026: a line of the port in a menu that is data
+Written by an AI (Claude). Made for a game whose menus are small compiled programs with pictures, all in one archive of 2.4 GB.
+- **`game.pieces`** (`game.h`, `files.cpp`; test `gamepieces`): places of a file that the game reads otherwise, in memory only. A piece may lie behind the end of the file, so something that has grown finds room there and only its entry in the archive's table changes. The player's copy stays as it is, and nothing of the game has to lie in the port: read the original while the game runs, compare it with a checksum, change it, and leave the game's own page alone if it is another edition.
+- **`Panel::corner = 4`**: the panel in the middle of the picture, for a page of settings that opens from the game's own menu.
+- **How the row was made**: the compiled program is taken apart and put together again (Lua 5.1: a jump to new instructions at the end of a function instead of one that stood there), and the row calls a function that the game already gives to its menus, with an argument it never uses itself. That needs no new name in the game's table of functions.
+- **Every function of a changed Lua program ends with RETURN.** The game's Lua checks each program before it starts (`luaG_checkcode`); new instructions at the end that finish with a jump make it "bad code", and all one sees is a black page. Let a test without the game look at the last instruction of every function.
+- **Never change what an installer copies.** A game that copies its disc to the hard disk reads the archive through the same calls: the changed bytes would be written into the player's installed copy for good, without the room behind the end of the file. Give the pieces only to the installed file, not to the one on the disc.
+- **To look at it without a person**: `TMX_PIECES_LOG=1` writes every read of a changed place and every step behind the end of the file; `TMX_PANEL_SHOT=FOLDER` keeps a picture of the panel whenever it changed, because the panel lies over the window and is in no picture of the scene.
+- **`pc::set_choices` counts as a change**, so that an open page draws a row whose choices are new.
+- **Hints of the panel**: a button without a key has an empty name, and the panel draws an empty box for it. Leave such a hint out, and look whether the key that is named really does it: a mouse button that the page keeps for clicking does not.
+
 ## 28 December 2026: Alt+Enter is no Enter for the game, and F2 is remembered
 Written by an AI (Claude). Needed by Army of Two: The 40th Day, which has the port's settings in its own options menu. Found by reading the code.
 - **Alt+Enter also pressed cross in a menu**: it switched to the whole screen and confirmed the chosen entry too. The window's messages were filtered, the raw keys of the input layer were not. Nor does an Enter count that is held longer than Alt. Test `input`, both Alt keys with both Enter keys; it fails without the change.

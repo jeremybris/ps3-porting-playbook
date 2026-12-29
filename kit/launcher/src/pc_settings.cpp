@@ -39,7 +39,7 @@ static std::vector<Settings::Row> rows_now() {                        // m held
     }
     return r;
 }
-void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; }
+void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; count++; }      // counted, so that a page that is open draws them
 // ---- what suits this PC: the values of the first start and of "defaults". Everything else is as on the console
 Pc this_pc() {
     static const Pc pc = [] { Pc p; DEVMODEW d{}; d.dmSize = sizeof d; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d)) { p.width = (int)d.dmPelsWidth; p.height = (int)d.dmPelsHeight; }
