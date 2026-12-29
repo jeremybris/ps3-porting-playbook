@@ -309,11 +309,11 @@ static void run_queue(Thread& t) {
 static void second_v(Thread& t) { if (second_frequency == 3) return; last_second = micros(); if (u32 f = second_handler) guest_call(t.cpu, f, { 1 }); }
 u32 signal_step(u32 rate, u32 told) { return !rate_by_signal ? 16683 : told ? 1000000 / told : signal_period(rate, own_rate); }      // microseconds from one signal of the display to the next
 // A picture that waits for the signal is shown first, and only then is the game's function called: it may look whether the flip is done (Sony's OpenGL counts its signals from there, and loses one for each picture otherwise: 20 a second instead of 30)
-static void signal_display() {
+static void signal_comes() {
     const bool due = flip_due; vblanks++; SetEvent(vblank_event); if (due && (vblank_handler || second_handler)) for (const u64 since = micros(); flip_due && micros() - since < 3000;) SwitchToThread();
 }
 static void run_vblank(Thread& t) {
-    u64 next = micros(); for (;;) { next += signal_step(rate_now(), signals_a_second); u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; signal_display(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
+    u64 next = micros(); for (;;) { next += signal_step(rate_now(), signals_a_second); u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
 }
 
 // ---- writing commands: { begin, end, current, function for a full buffer }
