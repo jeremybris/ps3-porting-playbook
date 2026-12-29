@@ -117,7 +117,7 @@ void prepare_recipe(const Recipe& r, Place& w, VkPipelineCache cache) {
 }
 void prepare_general(General& g, Place& w, VkPipelineCache cache) { place_program(w.s, *g.program, w.text.text); general_registers(w.s, *g.program, g.clip); if (general(g, !g.program->fragment, w.s, cache)) pipe_stats.prepared++; }
 u32 clip_outputs(const Program& p) { for (size_t i = 0; i < p.text.size(); i += 16) { const u8* w = &p.text[i]; u32 d = (u32)w[12] << 24 | w[13] << 16 | w[14] << 8 | w[15]; if ((d >> 2 & 31) == 5 && d >> 13 & 0xE) return 1; } return 0; }          // writes a distance to the first user clip plane
-std::vector<std::string> program_files, folders;
+std::vector<std::string> program_files, folders; std::vector<std::string> packed_files() { std::vector<std::string> r; for (const char* e : kPacked) if (e) r.push_back(e); return r; }
 void number_programs(Place& s) {
     Write w; by_code[0].clear(); by_code[1].clear();
     for (const Program& p : programs) { place_program(s.s, p, s.text.text); if (p.fragment) s.s.reg[0x1D60 >> 2] = p.control(); u32 a, u; if (p.fragment) by_code[1].try_emplace(mixed(fragment_code(s.s, u, a), p.control() & 0x4E), &p); else by_code[0].try_emplace(vertex_code(s.s, a, u), &p); }
@@ -187,7 +187,7 @@ void save_now() { if (saving.exchange(true)) return; save_learned(); save_met();
 
 // Was the step done with this card, driver, list and translator? The translator's mark: what it makes of some of the programs
 std::vector<u32> stamp() {
-    u64 h = 0x54584D53; auto add = [&](u64 x) { h = mixed(h ^ x, h >> 7); }; for (auto& r : kStates) for (u32 x : r) add(x); auto w = std::make_unique<Place>(); w->s.memory = &w->text; TextureKind none[kTextures]{};
+    u64 h = 0x54584D53; auto add = [&](u64 x) { h = mixed(h ^ x, h >> 7); }; for (auto& r : kStates) for (u32 x : r) add(x); for (const char* e : kPacked) if (e) for (; *e; e++) add((u8)*e); auto w = std::make_unique<Place>(); w->s.memory = &w->text; TextureKind none[kTextures]{};
     const size_t own = programs.size() - of_met; std::vector<Program> some; if (std::vector<u32> m; !own && stored("programs_met", m)) { some = unpack_programs(m); some.resize(std::min<size_t>(some.size(), 1)); }          // what was met or opened grows while somebody plays, and that is no reason to do the step again: it does not count. If the files have nothing at all, the first one met is looked at; it stays the first
     const auto& look_at = own ? programs : some; for (size_t i = 0; i < (own ? own : some.size()); i += 23) { const Program& p = look_at[i]; place_program(w->s, p, w->text.text); general_registers(w->s, p, 0); w->s.reg[0x220 >> 2] = 1; for (int g = 0; g < 2; g++) add(std::hash<std::string>()(p.fragment ? g ? general_fragment(w->s).glsl : translate_fragment(w->s, none).glsl : g ? general_vertex(w->s).glsl : translate_vertex(w->s).glsl)); }
     const auto& q = device.properties; std::vector<u32> r{ 2 /* the layout of what shaders read (surfaces.cpp): the driver keeps its results by it */, q.vendorID, q.deviceID, q.driverVersion, q.apiVersion, 0, 0, 0, 0, (u32)h, (u32)(h >> 32), (u32)own, (u32)libraries | dynamic_raster << 1, (u32)depth24 }; memcpy(&r[5], q.pipelineCacheUUID, 16); return r;
@@ -276,7 +276,7 @@ void pipes_start() {
     saved_at = made_by_draws(); began = Clock::now(); filled = false; ending = false; if (halted) ending = true; pipe_stats.ready_after = 0; programs_added = false; begin(); step_done = mode != PLAIN && pipes_ready(); u32 cores = std::max(2u, std::thread::hardware_concurrency()), n = std::clamp(step_done ? cores / 2 : cores - cores / 4, 2u, 16u); keep_threads = n;       // while nothing is prepared most processors work at it, with low priority. They stay and sleep: a game that loads opens many programs at once
     double t = std::chrono::duration<double>(Clock::now() - began).count();
     log("shaders: %zu states in the list, %zu learned here, %zu programs; %s%s; %.0f ms", recipes.size(), learned.size(), programs.size(), step_done ? "prepared" : "not prepared", libraries ? dynamic_raster ? ", general parts" : ", general parts (fixed polygon mode)" : ", no general parts", t * 1000);
-    pool.emplace_back([] { low_priority(); if (mode != PLAIN && !read_programs() && !program_files.empty()) { Found f = find_programs(program_files, folders, 2, [](u64, u64) { return !ending; }); if (!ending) { programs = std::move(f.programs); if (!programs.empty()) store("programs", pack_programs(programs)); } } if (!ending) fill(); });       // the step was left out: do it now, behind the game
+    pool.emplace_back([] { low_priority(); if (mode != PLAIN && !read_programs() && !program_files.empty()) { Found f = find_programs(program_files, folders, 2, [](u64, u64) { return !ending; }, packed_files()); if (!ending) { programs = std::move(f.programs); if (!programs.empty()) store("programs", pack_programs(programs)); } } if (!ending) fill(); });       // the step was left out: do it now, behind the game
     for (u32 i = 0; i < n; i++) pool.emplace_back(work, i < keep_threads); if (getenv("TMX_PIPES_WAIT")) { std::unique_lock l(work_lock); work_there.wait(l, [] { return ending || (filled && jobs.empty() && !busy); }); }
 }
 void pipes_halt() { halted = true; SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); { std::lock_guard l(work_lock); ending = true; } work_there.notify_all(); }      // the threads here have a low priority: on a busy PC the last pipelines would take seconds
@@ -299,7 +299,7 @@ void pipes_flip() {
     trace(); if (++flips % 300 || made_by_draws() == saved_at || saving) return; std::lock_guard l(work_lock); if (!filled || !jobs.empty() || !wanted.empty()) return; saved_at = made_by_draws(); jobs.push_back([](Place&) { save_now(); }); work_there.notify_one();
 }
 bool pipes_prepare(u32 threads, const std::function<bool(u32, u32)>& step, std::string* trouble) {
-    began = Clock::now(); ending = filled = false; preparing = true; pipe_stats.ready_after = 0; begin(); step_done = false; Found f = find_programs(program_files, folders, threads, [&](u64, u64) { return step(0, 0); }); if (!step(0, 0)) { drop(); clears = VK_NULL_HANDLE; return false; }
+    began = Clock::now(); ending = filled = false; preparing = true; pipe_stats.ready_after = 0; begin(); step_done = false; Found f = find_programs(program_files, folders, threads, [&](u64, u64) { return step(0, 0); }, packed_files()); if (!step(0, 0)) { drop(); clears = VK_NULL_HANDLE; return false; }
     for (auto& t : f.trouble) log("shaders: %s", t.c_str());
     programs = std::move(f.programs); if (!programs.empty()) store("programs", pack_programs(programs)); bool on = true; fill(threads, [&] { return on = on && step(0, 0); }); if (!on) { drop(); clears = VK_NULL_HANDLE; return false; } if (programs.empty()) { if (trouble) *trouble = "No shaders were found in the game's files."; drop(); clears = VK_NULL_HANDLE; return false; }
     u32 all = (u32)jobs.size(), done = 0; bool go = step(0, all); for (u32 i = 0; i < threads; i++) pool.emplace_back(work, false); Clock::time_point saved = Clock::now(); auto pause = std::chrono::milliseconds(700);
