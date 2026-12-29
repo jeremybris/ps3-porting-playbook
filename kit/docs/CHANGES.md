@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: who uses an address, also over a second table
+Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
+- **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.
+- What it was good for: to change the frame rate, all readers of the count of the display's signals had to be known. Searches by hand missed one or another of the four; one stands behind the end of its function, 12 KB of code away from where the pool is loaded, and asks whether this is an odd second.
+- `tests/scan/users_test.py`: a made-up program, nine planted mistakes noticed. Seen with one game only.
+
 ## 29 December 2026: a settings page in Flash menus whose pages are tables
 Written by an AI (Claude), from a shooter of 2008. Nothing of the kit itself is changed.
 - `features/page-in-a-flash-menu` has a second, shorter way: where the films build their pages from data, two lines of bytecode put into that function are a whole page. `tables/page_movie.h` puts them in and mends lengths and jumps; `tables/test.py` tests it on a film that is made up, 11 of 11 planted mistakes noticed.
