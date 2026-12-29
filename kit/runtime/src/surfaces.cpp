@@ -25,6 +25,7 @@
 #include "hdr.h"
 #include "colour.h"
 #include <algorithm>
+#include <chrono>
 #include <bit>
 #include <atomic>
 #include <condition_variable>
@@ -542,7 +543,7 @@ static void store(const std::vector<Surface*>& list) {                // everyth
         u64 from = j.at + (j.bytes.x0 - j.r.x0 * s.bytes); own.clear(); if (line == s.pitch && line == j.stride) own.push_back({ from, j.to.at, (u64)line * rows }); else for (u32 y = 0; y < rows; y++) own.push_back({ from + (u64)y * j.stride, j.to.at + (u64)y * s.pitch, line });
         vkCmdCopyBuffer(cb(), near_buffer, j.to.buffer, (u32)own.size(), own.data()); u64 t = last_row(j) + line - tail(j); moves.push_back({ t, t, tail(j) }); statistics.direct += (u64)line * rows;
     }
-    vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, (u32)moves.size(), moves.data()); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit()); statistics.stores++; statistics.stored += size;
+    vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, (u32)moves.size(), moves.data()); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); { const auto since = std::chrono::steady_clock::now(); wait_done(submit()); static const bool priced = getenv("TMX_STORES") != nullptr; if (priced) log("STORE, picture %llu, waited %.2f ms for the last ones", (unsigned long long)frame, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count()); } statistics.stores++; statistics.stored += size;
     bool wrong = false; for (Job& j : jobs) if (j.to.buffer) { const u8* m = memory->at(j.s->space, first(j) + (j.bytes.y1 - j.bytes.y0 - 1) * j.s->pitch + j.bytes.x1 - j.bytes.x0 - tail(j), tail(j)); wrong |= !m || memcmp(m, readback.data + last_row(j) + j.bytes.x1 - j.bytes.x0 - tail(j), tail(j)); }
     if (wrong) { direct_failed("a picture did not arrive"); VkBufferCopy move{ 0, 0, size }; step(); vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, 1, &move); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit()); for (Job& j : jobs) j.to = {}; }
     for (Job& j : jobs) {
@@ -592,6 +593,11 @@ static bool whole_lines(const Surface& s, const Rect& r, Rect& out) {
 }
 // strips_are_lost (gpu.h): what is left of an old picture in the strip beside a new one with lines of another length, less than a quarter of each line, is of no use to anybody: it is not saved. What lies in front of and behind the new picture stays right
 static bool crumbs(const Surface& x, const Surface& s) { return strips_are_lost && !s.swizzled && !like(x, s) && (!x.swizzled || x.form.depth); }
+// scratch_memory (gpu.h): x is an old picture of another shape in the memory where the game makes one small picture over the other
+static bool scrap(const Surface& x, const Surface& s) {
+    static const bool off = [] { const char* e = getenv("TMX_SCRATCH"); return e && !atoi(e); }(); auto inside = [](const Surface& a) { return a.space == LOCAL && a.offset >= scratch_memory[0] && last(a) <= scratch_memory[1]; };
+    return !off && scratch_memory[1] && !s.swizzled && !s.temporary && inside(x) && inside(s) && !like(x, s);
+}
 static bool can_reshape(Surface& x, const Surface& s, const Region& need, std::vector<Reshape>& jobs) {      // all that is newer in x, as far as s needs it; false: over memory. s: on whole pixels, four bytes at least
     const size_t before = jobs.size(); if (x.swizzled || s.swizzled || x.temporary || x.pitch % 4 || s.pitch % 4 || x.offset % 4 || s.offset % 4) return false; const u32 unit = std::max({ 4u, s.bytes, x.bytes });
     for (const Rect& dirty : x.dirty) for (const Rect& n : need) { Rect d = dirty; if (!in_one_piece(x, d) && !whole_lines(x, dirty, d)) d = dirty;
@@ -615,6 +621,7 @@ static void fetch(Surface& s, const Rect& want, bool to_draw = false) {      // 
     for (const Rect& n : need) if (touches(s.dirty, n)) later_store(&s);                              // a pixel of which one half is newer here and the other one elsewhere
     for (Surface* x : surfaces) if (x != &s && near_to(*x, s)) {
         if (to_draw && x->swizzled && crumbs(*x, s) && !x->dirty.empty()) { Rect m[3]; for (const Rect& d : x->dirty) for (u32 k = lines(s, x->offset + d.x0, x->offset + d.x1, m); k-- > 0;) { cut(need, m[k]); add(s.valid, m[k]); add(s.hollow, m[k]); } continue; }      // what the bytes of a shadow map would be as ordinary pixels does not matter either; the map itself stays right until something is drawn there
+        if (to_draw && !x->dirty.empty() && scrap(*x, s)) { Rect m[3], i; for (const Rect& d : x->dirty) for (u32 k = lines(s, x->offset + (u64)d.y0 * x->pitch + d.x0, x->offset + (u64)(d.y1 - 1) * x->pitch + d.x1, m); k-- > 0;) { static Region now; now = need; for (const Rect& n : now) if (meet(m[k], n, i)) { i.x0 = i.x0 / s.bytes * s.bytes; i.x1 = std::min(align(i.x1, s.bytes), n.x1); cut(need, i); add(s.valid, i); add(s.hollow, i); } } continue; }      // what it left there does not matter to who draws; whoever reads a part that was not drawn on still gets the bytes (hollow)
         check(*x); if (x->dirty.empty()) continue; if (!like(*x, s)) { if (can_reshape(*x, s, need, shapes)) continue; for (const Rect& n : need) { u64 a = s.offset + (u64)n.y0 * s.pitch + n.x0, b = s.offset + (u64)(n.y1 - 1) * s.pitch + n.x1; if (a < last(*x) && x->offset < b) { later_store(x); break; } } continue; }
         Rect m[2], i, back[2]; for (const Rect& d : x->dirty) for (u32 k = onto(*x, d, s, m); k-- > 0;) for (const Rect& n : need) if (meet(m[k], n, i) && (!on_pixels(s, i) || onto(s, i, *x, back) != 1 || !on_pixels(*x, back[0]))) later_store(x);
     }
@@ -648,6 +655,7 @@ static void written(Surface& s, const Rect& r, bool only_stencil) {
         if (like(*x, s)) { Rect m[2]; const bool keeps = only_stencil && shows_stencil(*x, s); for (u32 k = onto(s, r, *x, m); k-- > 0;) if (keeps) x->old_stencil |= touches(x->valid, m[k]); else if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); changed = true; } } else { Rect w; bool one = whole_lines(s, r, w); if (!one) { if (crumbs(*x, s) && s.row == s.pitch && (u64)(r.x1 - r.x0) * 4 >= (u64)s.row * 3) one = true, w = { 0, r.y0, s.row, r.y1 }; else w = r; } u64 a = s.offset + (u64)w.y0 * s.pitch + w.x0, b = s.offset + (u64)(w.y1 - 1) * s.pitch + w.x1; if (a >= last(*x) || x->offset >= b) continue;
             if (shadows_leave_nothing && x->swizzled && x->form.depth && !s.form.depth && s.offset + (u64)r.y0 * s.pitch + r.x0 < last(*x) && x->offset < s.offset + (u64)(r.y1 - 1) * s.pitch + r.x1) { x->dirty.clear(); x->valid.clear(); changed = true; continue; }
             if (one) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } if (gone) { changed = true; if (!(w == r)) { if (s.dirty.empty()) { mark_old(s, w); remember(s); } add(s.valid, w); add(s.dirty, w); cut(s.hollow, w); } } continue; }      // every byte from a to b is new, or is right here. Of a folded picture (a shadow map) the rest stays valid too: its bytes lie in one row; a game may still read them
+            if (scrap(*x, s)) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } changed |= gone; continue; }
             if (!x->dirty.empty()) { statistics.forced_stores++; store_for = &s; store_why = "drawn over"; store_part = r; store(x); } x->valid.clear(); changed = true; }
     }
     if (changed) { if (s.dirty.empty()) { mark_old(s, r); remember(s); } add(s.valid, r); add(s.dirty, r); stamp++; if (s.dirty.size() > 24) store(&s); if (s.valid.size() > 48) s.valid = s.dirty; } s.settled = stamp; s.settled_at = r; s.settled_stencil = only_stencil;

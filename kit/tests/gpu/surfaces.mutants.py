@@ -21,7 +21,7 @@
  ('surfaces.cpp', 'edge(p.y1) - edge(p.y0), 1 };\n        to_layout(a', 'edge(p.y1) - edge(p.y0) - (p.y1 - p.y0 > 8), 1 };\n        to_layout(a', 'surfaces'),
  ('surfaces.cpp', '(s32)edge(p.y0) - (s32)edge(q.y0) }; VkCommandBuffer', '(s32)edge(q.y0) - (s32)edge(p.y0) }; VkCommandBuffer', 'surfaces'),
  ('surfaces.cpp', 'if (!s->dirty.empty()) before_memory(*s);', ';', 'surfaces'),
- ('surfaces.cpp', 'wait_done(submit()); statistics.stores++;', 'submit(); statistics.stores++;', 'surfaces'),
+ ('surfaces.cpp', 'since = std::chrono::steady_clock::now(); wait_done(submit());', 'since = std::chrono::steady_clock::now(); submit();', 'surfaces'),
  ('surfaces.cpp', 'j.s->dirty.clear(); after_memory', 'after_memory', 'surfaces'),
  ('surfaces.cpp', 'if (a < last(*x) && x->offset < b) { later_store(x); break; }', '', 'surfaces'),
  ('surfaces.cpp', 'if (x != &s && !x->temporary && near_to(*x, s) && like(*x, s)) {', 'if (false) {', 'surfaces'),
@@ -116,4 +116,6 @@
  ('surfaces.cpp', ' && h <= helpers_as_console[1]', '', 'surfaces'),
  ('surfaces.cpp', ' && (st(0x208) & 31) == 11; }', '; }', 'surfaces'),
  ('surfaces.cpp', 'if (helper(st, w, h, colours)) return', 'if (false) return', 'surfaces'),
+ ('surfaces.cpp', 'inside(x) && inside(s) && !like(x, s)', 'inside(s) && !like(x, s)', 'surfaces'),
+ ('surfaces.cpp', 'return !off && scratch_memory[1] &&', 'return false &&', 'surfaces'),
 ]
