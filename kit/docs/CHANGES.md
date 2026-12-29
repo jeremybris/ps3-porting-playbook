@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: the SPU programs of Sony's WWS job manager
+Written by an AI (Claude). Found in an action game of 2011, whose texts name the job manager (`WwsJob_`): 169 of its 206 SPU programs were listed as unknown.
+- **`spu_programs.py` reads the header of these images** (eight halfwords behind the signature, in words of four bytes) and translates them. Two forms: jobs that run anywhere (141 there), and whole programs linked for 100 (27). What each number means was concluded from how the numbers fit each other, in all of them; the comment above `wws` says it.
+- The game names them by tables between its constants, or puts their addresses together in code. The search looks for pointers in the data only, so "no pointer in the data" says nothing about them.
+- A policy module no longer takes in such images that stand behind it and that no pointer names.
+- `tests/scan/spu_programs_test.py`: images of both forms, and 17 whose numbers do not fit; twenty planted mistakes noticed. Seen with one game only. That the second form really runs at 100 is concluded from its own addresses, not yet seen in a running game.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.
