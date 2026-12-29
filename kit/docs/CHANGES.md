@@ -1,5 +1,9 @@
 # What changed in the kit
 
+## 28 December 2026: scripts of a port's own for Flash menus
+Written by an AI (Claude). Nothing changes for a game that does not use it.
+- **`tools/film_script.py`** turns scripts in Python's grammar into ActionScript bytecode, for a page of settings inside a game's Scaleform menus. `features/page-in-a-flash-menu` shows how it gets into the game's film in memory and what went wrong on the way. Test `film_script_test.py`, 12 of 12 planted mistakes noticed.
+
 ## 28 December 2026: RecompLauncher's rules, read again from the beginning
 Written by an AI (Claude). Asked for by the owner of this copy. Found by comparing a finished port with the launcher's `docs/ADD-SUPPORT.md` and `DEVELOPERS.md`. Without the launcher nothing changes, but for one exit code.
 - **Saved games were never backed up by the launcher.** It keeps only what lies in the folder it gives (`{data}`), and since they had moved to Windows' "Saved Games" its list pointed to an empty place. Started by RecompLauncher, a game now saves in `{data}/user/dev_hdd0/home/00000001`, and an installation that the launcher has set up or started once stays with that, also when it is started by hand later (`saves_for`, `launcher/src/where.h`; `launcher_keeps_saves` in setup.ini). Everywhere else saves go to "Saved Games" as before. Nothing is copied over: their guide forbids it. A port that is out already should say so in its release notes, above all one whose first version still saved in `user`: the launcher then shows those oldest saves again, although `MOVED.TXT` beside them says otherwise. Test `pc_settings_test`.

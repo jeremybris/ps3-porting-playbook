@@ -55,6 +55,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/scan/names_test.py             (the names of library functions)
     python tests/where_test.py                  (where the build program ninja is looked for)
     python tests/built_with_test.py             (libraries of an older kit are noticed before they are linked)
+    python tests/film_script_test.py           (scripts of a port's own for Flash menus, run in a small reader of their bytecode)
     python tests/game_file/game_file_test.py    (both readers, the template, and whether docs/INTERFACE.md names everything)
     python tests/small/small_test.py --mutate   (what depends on game.txt while a game runs: folders, update, the line of the log, imports, shaders of two programs)
     python tests/syntax.py --template           (every source of the kit read by the compiler with an empty game; without --template: with the game of this folder)
