@@ -22,7 +22,7 @@ const std::vector<Kind>& kinds() {
         { "data", '*', true, { { "file", '1', "path" }, { "sha1", '1', "sha1" }, { "bytes", '1', "number" }, { "from", '1', "from" } } },
         { "update", '0', false, { { "version", '1', "version" }, { "must_have", '*', "sized" }, { "package", '*', "package" } } },
         { "disc", '1', false, { { "longest_name", '1', "number" }, { "installs", '0', "number" }, { "sample", '*', "sized" } } },
-        { "pictures", '0', false, { { "states", '0', "list" }, { "places", '0', "list" } } },
+        { "pictures", '0', false, { { "states", '0', "list" }, { "places", '0', "list" }, { "packed", '0', "words" } } },
         { "spu", '0', false, { { "sizes", '0', "list" }, { "natives", '0', "list" }, { "repairs", '0', "list" }, { "images", '0', "list" }, { "not_in_picture", '0', "words" } } },
         { "threads", '0', false, { { "second_cache", '0', "words" }, { "sound", '0', "words" } } },
         { "folders", '0', false, { { "renamed", '*', "renamed" } } },

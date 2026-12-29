@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: card programs in level files packed with zlib
+Written by an AI (Claude). Measured in short runs of four level openings on one PC with a built-in graphics chip (Intel Arc B390).
+- **`[pictures] packed`** in `game.txt`: endings of files (`.ff`) that are one stream of zlib behind a short head. The step before the first start unpacks them a piece at a time (`inflate_pieces`) and takes every program with Cg's head, old or new, that lies there. Whole files like these unpack to 160 MB and more; only the packed file and a window of 1 MB are in memory, and at most 8 files at once.
+- A game with 82 such files, 3.5 GB: 13 s of reading with three threads, 5246 programs, the same number that a second reader in Python counts. Making the general parts took 105 s on 16 threads. The store has 700 MB.
+- **What it brings:** the first visit of four levels had 77, 84, 144 and 28 pipelines made while a draw waited, 9.5, 12.1, 12.8 and 2.7 s in all. Now none. Each run ended after 45 s; the shaders' folder was fresh each time, the driver's own cache was not emptied.
+- What stays: one long first picture of a level (0.4 to 1.8 s) without any pipeline. Not explained yet.
+- Changing the list of endings makes the step due again. Test without a graphics card: `tests/small/packed_test.py`, 14 of 14 planted mistakes noticed.
+
 ## 29 December 2026: SPU jobs without a header, three missing calls, and raw modules in the comparison
 Written by an AI (Claude). Needed by an open-world game of 2008 with an engine of its own.
 - **`images.txt` knows movable raw images** (`job`, with 0 0 for place and entry): SPURS jobs whose code has no JOBCRT header, so that the scan does not find them. Tests: `tests/scan/images_test.py`.

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <semaphore>
 #include <thread>
 #include <unordered_set>
 namespace tmx::rt::gpu {
@@ -23,14 +24,19 @@ struct Code {                                                         // a set o
     }
     int get(Bits& b) const { b.fill(); if (u16 q = quick[b.hold & 1023]) { b.hold >>= q & 15; b.count -= q & 15; return q >> 4; } u32 c = 0; for (u32 l = 1; l < 16; l++) { c = c << 1 | (u32)(b.hold >> (l - 1) & 1); if (c < (u32)first[l] + number[l] && c >= first[l]) { b.hold >>= l; b.count -= l; return symbol[index[l] + c - first[l]]; } } return -1; }
 };
+constexpr size_t kBack = 32 << 10;                                    // so far back a repeat may reach
+void adler(u32& x, u32& y, const u8* p, size_t n) { for (size_t i = 0; i < n;) { size_t stop = std::min(n, i + 5552); for (; i < stop; i++) { x += p[i]; y += x; } x %= 65521; y %= 65521; } }
 }
-bool inflate(const u8* from, size_t bytes, u8* to, size_t room) {
-    if (bytes < 6 || (from[0] & 15) != 8 || (from[0] << 8 | from[1]) % 31 || from[1] & 32) return false; Bits b{ from + 2, from + bytes }; u8 *o = to, *end = to + room; Code letters, distances;
+// take: null, or who gets what is unpacked piece by piece; then `to` is only a window, of at least 32 KB + 64 KB, and how much comes out need not be known
+static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std::function<bool(const u8*, size_t)>* take) {
+    if (bytes < 6 || (from[0] & 15) != 8 || (from[0] << 8 | from[1]) % 31 || from[1] & 32) return false; Bits b{ from + 2, from + bytes }; u8 *o = to, *end = to + room, *fresh = to; Code letters, distances; u32 x1 = 1, y1 = 0; bool wanted = true;
+    auto hand = [&] { adler(x1, y1, fresh, (size_t)(o - fresh)); if (take && o != fresh) wanted = (*take)(fresh, (size_t)(o - fresh)); fresh = o; };
+    auto slide = [&] { hand(); if (const size_t keep = std::min((size_t)(o - to), kBack); (size_t)(o - to) > keep) { memmove(to, o - keep, keep); o = fresh = to + keep; } return wanted; };
     static const u16 base[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }, far_base[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
     static const u8 more[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }, order[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
     for (bool last = false; !last;) {
         last = b.take(1); u32 kind = b.take(2); u8 length[320]{};
-        if (kind == 0) { b.take(b.count & 7); u32 n = b.take(16), not_n = b.take(16); if ((n ^ not_n) != 0xFFFF || (size_t)(end - o) < n) return false; while (n && b.count) { *o++ = (u8)b.take(8); n--; if (b.over) return false; if (b.count <= 56 && b.count % 8 == 0 && n) { b.p -= b.count / 8; b.hold = 0; b.count = 0; if (b.p > b.end || (size_t)(b.end - b.p) < n) return false; memcpy(o, b.p, n); o += n; b.p += n; n = 0; } } continue; }
+        if (kind == 0) { b.take(b.count & 7); u32 n = b.take(16), not_n = b.take(16); if ((n ^ not_n) != 0xFFFF) return false; if (take && (size_t)(end - o) < n && !slide()) return true; if ((size_t)(end - o) < n) return false; while (n && b.count) { *o++ = (u8)b.take(8); n--; if (b.over) return false; if (b.count <= 56 && b.count % 8 == 0 && n) { b.p -= b.count / 8; b.hold = 0; b.count = 0; if (b.p > b.end || (size_t)(b.end - b.p) < n) return false; memcpy(o, b.p, n); o += n; b.p += n; n = 0; } } continue; }
         if (kind == 1) { for (u32 i = 0; i < 288; i++) length[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; letters.make(length, 288); memset(length, 5, 30); distances.make(length, 30); }
         else if (kind == 2) {
             u32 n = b.take(5) + 257, d = b.take(5) + 1, c = b.take(4) + 4; if (n > 286) return false; for (u32 i = 0; i < c; i++) length[order[i]] = (u8)b.take(3); Code codes; if (!codes.make(length, 19)) return false; memset(length, 0, sizeof length);
@@ -38,12 +44,14 @@ bool inflate(const u8* from, size_t bytes, u8* to, size_t room) {
             u8 far_length[32]{}; memcpy(far_length, length + n, d); if (!letters.make(length, n) || !distances.make(far_length, d)) return false;
         } else return false;
         for (;;) {
-            int x = letters.get(b); if (x < 0 || b.over) return false; if (x < 256) { if (o == end) return false; *o++ = (u8)x; continue; } if (x == 256) break; if (x > 285) return false;
+            if (take && end - o < 258 && !slide()) return true; int x = letters.get(b); if (x < 0 || b.over) return false; if (x < 256) { if (o == end) return false; *o++ = (u8)x; continue; } if (x == 256) break; if (x > 285) return false;
             u32 n = base[x - 257] + b.take(more[x - 257]); int d = distances.get(b); if (d < 0 || d > 29) return false; u32 back = far_base[d] + b.take(d < 2 ? 0 : (u32)d / 2 - 1); if (back > (size_t)(o - to) || n > (size_t)(end - o)) return false; if (back >= n) { memcpy(o, o - back, n); o += n; } else for (; n; n--, o++) *o = *(o - back);
         }
     }
-    if (o != end || b.over) return false; b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); u32 x = 1, y = 0; for (size_t i = 0; i < room;) { size_t stop = std::min(room, i + 5552); for (; i < stop; i++) { x += to[i]; y += x; } x %= 65521; y %= 65521; } return sum == (y << 16 | x);
+    if ((!take && o != end) || b.over) return false; hand(); b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); return !b.over && sum == (y1 << 16 | x1);
 }
+bool inflate(const u8* from, size_t bytes, u8* to, size_t room) { return unpack(from, bytes, to, room, nullptr); }
+bool inflate_pieces(const u8* from, size_t bytes, const std::function<bool(const u8*, size_t)>& take) { std::vector<u8> window(kBack + (1 << 20)); return unpack(from, bytes, window.data(), window.size(), &take); }
 
 // ---- archives: a head, a table of files (hash, first block, size, place), a table of block sizes. File 0 is the list of names. A block of size 0 or of its full size is stored as it is
 static std::wstring wide(const std::string& s) { std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), (int)w.size()); return w; }
@@ -92,20 +100,39 @@ void programs_in(const u8* d, size_t bytes, std::vector<Program>& to) {
         if (program_at(q, (size_t)(end - q), whole, &x)) { to.push_back(x); p = q + whole; } else p = q + 1;
     }
 }
+// The same for something that comes in pieces: what may be the beginning of a program stays in `d` until the rest is there. last: nothing more comes
+static void programs_so_far(std::vector<u8>& d, bool last, std::vector<Program>& to) {
+    Program x; size_t whole, at = 0; const size_t n = d.size(); if (!n) return; const u8 *b = d.data(), *end = b + n; auto next = [&](const u8* p, u8 mark) { const u8* q = p < end ? (const u8*)memchr(p, mark, (size_t)(end - p)) : nullptr; return q ? q : end; };
+    for (const u8 *c = next(b, 'C'), *o = next(b, 0x1B);;) {            // both marks are kept: looking for each again from every candidate on takes minutes
+        const u8* p = b + at; while (c < p) c = next(p, 'C'); while (o < end && (o < p + 2 || o + 1 < end && !older_head(o - 2))) o = next(o + 1, 0x1B);
+        const u8* q = std::min(c, o < end ? o - 2 : end); if (q == end) { at = last ? n : std::max(at, n - std::min<size_t>(n, 2)); break; }          // the last two may be the zeros in front of 1B
+        at = (size_t)(q - b); if (n - at < 32) { if (last) at = n; break; } if (program_at(q, n - at, whole, &x)) { to.push_back(x); at += whole; } else if (whole && !last) break; else at++;
+    }
+    d.erase(d.begin(), d.begin() + (ptrdiff_t)at);
+}
+// A file that is one stream of zlib behind a short head of the game's own. Where the stream begins: the first place among 4 KB that unpacks
+static bool read_packed(const std::string& file, std::vector<Program>& to, const std::atomic<bool>& stop, std::string& why) {
+    std::vector<u8> d; { FILE* f = _wfopen(wide(file).c_str(), L"rb"); if (!f) { why = file + ": cannot be opened"; return false; } _fseeki64(f, 0, SEEK_END); d.resize((size_t)_ftelli64(f)); _fseeki64(f, 0, SEEK_SET); const bool all = fread(d.data(), 1, d.size(), f) == d.size(); fclose(f); if (!all) { why = file + ": cannot be read"; return false; } }
+    for (size_t at = 0; at + 6 < d.size() && at < 4096; at++) if (d[at] == 0x78 && !((d[at] << 8 | d[at + 1]) % 31) && !(d[at + 1] & 32)) {
+        std::vector<u8> rest; const size_t had = to.size(); size_t out = 0; const bool ok = inflate_pieces(&d[at], d.size() - at, [&](const u8* p, size_t k) { out += k; rest.insert(rest.end(), p, p + k); programs_so_far(rest, false, to); return !stop.load(); }); programs_so_far(rest, true, to);
+        if (ok) return true; if (out > 1 << 16) { why = file + ": is damaged"; return false; } to.resize(had);              // so much does not come out of a place that only looks like one
+    }
+    why = file + ": is not packed with zlib"; return false;
+}
 std::vector<std::string> archives_below(const std::vector<std::string>& folders) {
     std::vector<std::string> r; auto look = [&](auto& self, const std::string& folder) -> void { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(wide(folder + "/*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do { std::string n = narrow(d.cFileName); if (n == "." || n == "..") continue; std::string all = folder + "/" + n; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) self(self, all); else if (n.size() > 6 && !_stricmp(n.c_str() + n.size() - 6, ".psarc")) r.push_back(all); } while (FindNextFileW(h, &d)); FindClose(h); };
     for (auto& f : folders) if (!f.empty()) look(look, f); std::sort(r.begin(), r.end()); return r;
 }
-Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64, u64)>& step) {
-    Found r; struct Job { std::string name; u64 bytes; }; std::vector<Job> jobs; u64 total = 0;
-    auto look = [&](auto& self, const std::string& folder) -> void { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(wide(folder + "/*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do { std::string n = narrow(d.cFileName); if (n == "." || n == "..") continue; std::string all = folder + "/" + n; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) self(self, all); else if (n.size() > 6 && !_stricmp(n.c_str() + n.size() - 6, ".psarc")) { u64 b = (u64)d.nFileSizeHigh << 32 | d.nFileSizeLow; jobs.push_back({ all, b }); total += b; } } while (FindNextFileW(h, &d)); FindClose(h); };
+Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64, u64)>& step, const std::vector<std::string>& packed) {
+    Found r; struct Job { std::string name; u64 bytes; bool one; }; auto ends = [](const std::string& n, const std::string& e) { return n.size() > e.size() && !_stricmp(n.c_str() + n.size() - e.size(), e.c_str()); }; std::vector<Job> jobs; u64 total = 0;
+    auto look = [&](auto& self, const std::string& folder) -> void { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(wide(folder + "/*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do { std::string n = narrow(d.cFileName); if (n == "." || n == "..") continue; std::string all = folder + "/" + n; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) self(self, all); else if (const bool one = std::any_of(packed.begin(), packed.end(), [&](auto& e) { return ends(n, e); }); one || ends(n, ".psarc")) { u64 b = (u64)d.nFileSizeHigh << 32 | d.nFileSizeLow; jobs.push_back({ all, b, one }); total += b; } } while (FindNextFileW(h, &d)); FindClose(h); };
     for (auto& f : folders) look(look, f); std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.bytes != b.bytes ? a.bytes > b.bytes : a.name < b.name; }); r.archives = (u32)jobs.size();     // the longest first
-    std::vector<std::vector<Program>> found(jobs.size() + own.size()); std::atomic<size_t> next{ 0 }; std::atomic<u64> done{ 0 }; std::atomic<bool> stop{ false }; std::atomic<u32> files{ 0 }; SRWLOCK lock = SRWLOCK_INIT;
+    std::vector<std::vector<Program>> found(jobs.size() + own.size()); std::atomic<size_t> next{ 0 }; std::atomic<u64> done{ 0 }; std::atomic<bool> stop{ false }; std::atomic<u32> files{ 0 }; SRWLOCK lock = SRWLOCK_INIT; std::counting_semaphore<8> whole_files{ 8 };          // each of these is in memory as a whole while it is read
     for (size_t k = 0; k < own.size(); k++) if (FILE* f = _wfopen(wide(own[k]).c_str(), L"rb")) { std::vector<u8> d; _fseeki64(f, 0, SEEK_END); d.resize((size_t)_ftelli64(f)); _fseeki64(f, 0, SEEK_SET); if (fread(d.data(), 1, d.size(), f) == d.size()) { programs_in(d.data(), d.size(), found[jobs.size() + k]); files++; } fclose(f); } else r.trouble.push_back(own[k] + ": cannot be opened");
     auto work = [&] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); for (size_t i; !stop && (i = next++) < jobs.size();) {
         std::vector<u8> d; std::string why, now; constexpr size_t kMost = 32 + 1024 * 16; auto& to = found[i];                          // a program may lie across two blocks: the last bytes are looked at again with the next one
         auto finish = [&] { programs_in(d.data(), d.size(), to); d.clear(); };
-        bool ok = read_archive(jobs[i].name, [](const std::string& n) { return n.size() > 4 && !_stricmp(n.c_str() + n.size() - 4, ".ngp"); }, [&](const std::string& n, u64, const u8* p, size_t k) {
+        bool ok; if (jobs[i].one) { whole_files.acquire(); ok = read_packed(jobs[i].name, to, stop, why); whole_files.release(); files++; std::unordered_set<std::string> had; std::erase_if(to, [&](const Program& p) { std::string k((const char*)p.head, 32); k.append((const char*)p.text.data(), p.text.size()); return !had.insert(std::move(k)).second; }); } else ok = read_archive(jobs[i].name, [](const std::string& n) { return n.size() > 4 && !_stricmp(n.c_str() + n.size() - 4, ".ngp"); }, [&](const std::string& n, u64, const u8* p, size_t k) {
             if (n != now) { finish(); now = n; files++; } d.insert(d.end(), p, p + k); size_t whole, at = 0; Program x; while (d.size() - at >= 32) { const u8* q = (const u8*)memchr(&d[at], 'C', d.size() - at); if (!q) { at = d.size(); break; } at = (size_t)(q - d.data()); if (d.size() - at < 32) break; if (program_at(q, d.size() - at, whole, &x)) { to.push_back(x); at += whole; } else if (whole && d.size() - at < kMost) break; else at++; }
             d.erase(d.begin(), d.begin() + (ptrdiff_t)at); return !stop.load(); }, &why); finish(); if (!ok) { AcquireSRWLockExclusive(&lock); r.trouble.push_back(why); ReleaseSRWLockExclusive(&lock); } u64 x = done += jobs[i].bytes; if (step) { AcquireSRWLockExclusive(&lock); if (!step(x, total)) stop = true; ReleaseSRWLockExclusive(&lock); } } };
     std::vector<std::thread> pool; for (u32 i = 1; i < std::max(1u, threads); i++) pool.emplace_back(work); work(); for (auto& t : pool) t.join(); r.files = files;
