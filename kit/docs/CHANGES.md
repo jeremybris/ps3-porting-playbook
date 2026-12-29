@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: the reader's place is told before "the flip is done"
+Written by an AI (Claude). Found in an action game of 2008 that writes its pictures into two buffers in turn (`reader_leaves`).
+- **What happened:** two of about forty short runs stood still for good, both while the PC was busy with other builds: the main thread waited for a flip, the reader for commands, `put` and `get` at the same place.
+- **Why:** behind a flip the reader said "the flip is done" first and stored its new place a moment later. When Windows took its thread off the processor between the two, the game believed the flip, looked at the old place, took the reader for gone and released two pictures more. The end of the queue was then the very place where the reader stood.
+- **Rule:** publish the state first and the news about it afterwards. With a pause of 60 ms planted between the two, the old order stood still at the third picture.
+- **A second way to the same end,** found by reading, never seen in a run: a game that counts its pictures by a label behind the flip can believe picture N before the reader has read the jump behind it. `reader_leaves` took "far from that place" for "gone"; now the reader itself says when it goes through. Test `readerthrough`.
+- Test `flipplace` (`tests/system/flip_place.cpp`): 400 flips; the moment one is told, the place must be the new one. Games that don't look at the reader's place notice nothing.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.

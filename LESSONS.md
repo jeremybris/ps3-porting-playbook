@@ -132,6 +132,9 @@ We first repaired only the 64, paused the SPU threads at random, saw 600 pauses 
 **4.21 The installation that was over too soon.** At its first start ever a game makes its data folder, says "installing" to its menus and "installed" a moment later. Its first page has a timer that loads the next pages. On "installing" the game leaves that page at once, and the timer goes with it. The console was slower than the timer. Our folder was there first, so the notice "Installing Game Data" stayed for ever, with 30 pictures a second and without any error. The second start was fine, because the folder was there.
 **Rule:** always test a start with an empty user folder too, and one that follows it. When everything runs and the game still waits, look for its own scripts: here they were readable text in the packed menu files and gave the answer in minutes. We leave out the word "installing", because nothing is installed.
 
+**4.22 Good news that came before the facts.** Two of about forty short runs stood still for good, and only while the PC was busy with something else. A speed test had shown them as "too few pictures", and we almost put that down to the busy PC. Our reader of the graphics commands told the game "the flip is done" and stored its new place a moment later. When Windows took it off the processor just between, the game looked at the old place, released two pictures more, and the end of the queue was where the reader stood.
+**Rule:** publish the state first, then the news about it. A run that measured nothing is a finding: read its log before you repeat it. When you suspect a gap between two lines, plant a pause there: a fault of one run in twenty then comes at once, and the cure can be proved.
+
 ## 5. Pictures
 
 **5.1 One register was ignored and everything was too dark.** **Rule:** log every unknown register with its first value, also harmless ones. The chip starts with the library's values, not with zeros.
