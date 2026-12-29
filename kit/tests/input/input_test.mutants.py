@@ -1,4 +1,9 @@
 [  # file, original, mistake, the test that has to notice it
+    ('input_devices.cpp', 'std::swap(v[i], v[i + 23])', 'v[i + 23] = v[i]', 'binding'),
+    ('input_devices.cpp', 'if (swaps) for (int i : { 9, 10 })', 'if (swaps) for (int i : { 9 })', 'binding'),
+    ('input_devices.cpp', 'captured_code = swaps ? shoulder_other(down) : down', 'captured_code = down', 'binding'),
+    ('input.cpp', 'const int c = config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0];', 'const int c = config.pad[i][0];', 'binding'),
+    ('input.cpp', '? 0 : config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0]; }', '? 0 : config.pad[i][0]; }', 'binding'),
     ('input.cpp', 'if (pad) memset(pad->peak, 0, sizeof pad->peak);', 'if (pad) memcpy(pad->peak, pad->value, sizeof pad->peak);', 'letgo'),
     ('input_devices.cpp', 'if (v[i] > s.value[i]) s.peak[i] = std::max(s.peak[i], v[i]);', 's.peak[i] = std::max(s.peak[i], v[i]);', 'letgo'),
     ('input.cpp', 'if (s) memset(s->peak, 0, sizeof s->peak);', 'if (s) memcpy(s->peak, s->value, sizeof s->peak);', 'letgo'),

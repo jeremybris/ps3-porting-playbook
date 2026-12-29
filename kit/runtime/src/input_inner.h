@@ -30,7 +30,7 @@ extern KeyState keys;
 
 struct Config {                                                       // the options in the form they are used in
     int pictures = -1, keyboard_port = 0; bool keyboard_shares = true, background = false;
-    int rumble = 100, trigger_motors = 0, adaptive = 0, haptics = 0, haptics_strength = 100, light = -1, dead_zone = 0, trigger_zone = 12; bool direct_sticks = false, nintendo_labels = false, swap_sticks = false, motion = true, pressure = true; int ps3_driver = 2, poll = 4;
+    int rumble = 100, trigger_motors = 0, adaptive = 0, haptics = 0, haptics_strength = 100, light = -1, dead_zone = 0, trigger_zone = 12; bool direct_sticks = false, nintendo_labels = false, swap_sticks = false, swap_shoulders = false, motion = true, pressure = true; int ps3_driver = 2, poll = 4;
     int mouse_car = 1, mouse_menu = 1, steer_ramp = 100; float mouse_speed = 100; bool invert_y = false;
     std::vector<int> key[TARGETS], pad[TARGETS];
 };
@@ -53,5 +53,6 @@ bool devices_start(); void devices_stop(); void devices_wake();
 extern bool (*is_pretended)(uint32_t id);                                // is this controller made up by a test? (input_devices.cpp) For tests
 void lost_releases(double t); extern bool (*windows_says)(int code);     // a key whose release never came (input_devices.cpp); windows_says: is it down? For tests       // the thread that owns SDL and the raw keyboard and mouse
 Pictures pictures_of(Kind);
+inline int shoulder_other(int code) { return code == PAD_CODE + 9 ? PAD_L2 : code == PAD_L2 ? PAD_CODE + 9 : code == PAD_CODE + 10 ? PAD_R2 : code == PAD_R2 ? PAD_CODE + 10 : code; }      // with swap_shoulders L1 and L2, R1 and R2 change places right behind the device, so everything after it (the player's own [buttons] too) sees them changed
 int stick_byte(float x);                                              // -1..1 as the game understands it -> 0..255, the opposite of the game's own dead zone
 }
