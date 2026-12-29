@@ -56,7 +56,8 @@ static bool message(HWND h, UINT m, WPARAM a, LPARAM b, LRESULT& r) {
     if (m == WM_QUERYENDSESSION) { r = TRUE; return true; } if (m == WM_ENDSESSION && a) { r = 0; for (int i = 0; i < 40 && saves_running(); i++) Sleep(100); finish(0, "Windows is being shut down or the user logs off"); }
     if (m == kTakeOver) { r = 0; LRESULT x; if (theirs.message) { theirs.message(h, WM_CREATE, 0, 0, x); if (GetForegroundWindow() == h) theirs.message(h, WM_ACTIVATE, WA_ACTIVE, 0, x); } return true; }
     window = h; if (m == WM_CREATE) for (int big : { 0, 1 }) if (HANDLE i = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(big ? SM_CXICON : SM_CXSMICON), GetSystemMetrics(big ? SM_CYICON : SM_CYSMICON), LR_SHARED)) PostMessageW(h, WM_SETICON, big, (LPARAM)i);       // the port's own icon
-    if (!asking && ov::message(h, m, a, b, r)) return true; bool done = theirs.message && theirs.message(h, m, a, b, r); own_pointer(h, m, b); return done;
+    if (!asking && ov::message(h, m, a, b, r)) { static const char* const now[] = { "off", "basic", "advanced", "counter" }; pc::keep("overlay", now[ov::performance()]); return true; }      // F2: the setting follows, as with F11, so its row says what is seen and the next start has it too
+    bool done = theirs.message && theirs.message(h, m, a, b, r); own_pointer(h, m, b); return done;
 }
 static void picture_of(const gpu::Cover& t) {                         // on black where the game shows through
     static const char* folder = getenv("TMX_STAGE_SHOT"); static u64 last = ~0ull; static int n; if (!folder || t.number == last || n > 20) return; last = t.number; ui::Picture p; p.width = (int)t.width; p.height = (int)t.height; p.px.assign(t.pixels, t.pixels + (size_t)t.width * t.height); for (auto& x : p.px) x |= 0xFF000000;

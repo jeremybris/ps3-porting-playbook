@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 28 December 2026: Alt+Enter is no Enter for the game, and F2 is remembered
+Written by an AI (Claude). Needed by Army of Two: The 40th Day, which has the port's settings in its own options menu. Found by reading the code.
+- **Alt+Enter also pressed cross in a menu**: it switched to the whole screen and confirmed the chosen entry too. The window's messages were filtered, the raw keys of the input layer were not. Nor does an Enter count that is held longer than Alt. Test `input`, both Alt keys with both Enter keys; it fails without the change.
+- **F2 changed the performance display but not its setting** (`overlay`), so a menu showed the old value and the next start forgot it. Now it is kept, as F11 is (seen in the running game, `tests/menu_test.py` of that port).
+
 ## 28 December 2026: scripts of a port's own for Flash menus
 Written by an AI (Claude). Nothing changes for a game that does not use it.
 - **`tools/film_script.py`** turns scripts in Python's grammar into ActionScript bytecode, for a page of settings inside a game's Scaleform menus. `features/page-in-a-flash-menu` shows how it gets into the game's film in memory and what went wrong on the way. Test `film_script_test.py`, 12 of 12 planted mistakes noticed.
