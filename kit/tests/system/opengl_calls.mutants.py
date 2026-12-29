@@ -1,0 +1,1 @@
+[('gcm', 'else if (chip(0x180) == 0x66604200) {', 'else if (false) {', 'openglcalls'), ('gcm', '{ 0xBEEF2005, 0xFEED0001 }', '{ 0xBEEF2005, 0xFEED0000 }', 'openglcalls'), ('gcm', 'LIB(_cellGcmFunc12) { return reports; }', 'LIB(_cellGcmFunc12) { return 0; }', 'openglcalls')]

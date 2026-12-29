@@ -1,9 +1,10 @@
 [
     # making and giving back
+    ('spu_threads', 'if (A(1) && ld32(m + A(1))) stop(', 'if (A(1)) stop(', 'rawspu'), ('spu_threads', 'if (A(1) && ld32(m + A(1))) stop(', 'if (false) stop(', 'rawstops'),
     ('core', 'if (A(1) > raw_spus) raw_spus = A(1); return OK;', 'raw_spus = A(1); return OK;', 'rawspu'), ('core', 'if (A(1) > raw_spus) raw_spus = A(1); return OK;', 'return OK;', 'rawspu'),
     ('spu_threads', 'if (n >= raw_spus || k == RAW_COUNT) {', 'if (k == RAW_COUNT) {', 'rawspu'), ('spu_threads', 'while (k < RAW_COUNT && raws[k].made) k++;', 'k = n;', 'rawspu'),
     ('spu_threads', 'VirtualFree(g + RAW_AT + k * RAW_STEP, LS, MEM_DECOMMIT);', '', 'rawspu'), ('spu_threads', 'if (r.runs) return EBUSY_;', '', 'rawspu'), ('spu_threads', 'if (!r.made) return ESRCH_; Gate in(r); if (r.runs) return EBUSY_;', 'Gate in(r); if (r.runs) return EBUSY_;', 'rawspu'),
-    ('spu_threads', 'if (!A(0)) return EFAULT_; if (A(1)) stop(', 'if (A(1)) stop(', 'rawspu'), ('spu_threads', 'if (A(1)) stop("a raw SPU with attributes', 'if (false) stop("a raw SPU with attributes', 'rawstops'),
+    ('spu_threads', 'if (!A(0)) return EFAULT_; if (A(1) &&', 'if (A(1) &&', 'rawspu'), ('spu_threads', 'return 0x80000008;', 'return 8;', 'rawspu'), ('spu_threads', 'if (x > 2) break; return;', 'return;', 'rawstops'),
     # start and stop
     ('spu_threads', 't.dying = true; poke(t); raw_ends(r);', 't.dying = true; raw_ends(r);', 'rawspu'), ('spu_threads', 't.dying = true; poke(t); raw_ends(r);', 'poke(t); raw_ends(r);', 'rawrestart'),
     ('spu_threads', 'if (WaitForSingleObject(t.host, raw_wait) != WAIT_OBJECT_0) stop(', 'if (false) stop(', 'rawrestart'), ('spu_threads', 'WaitForSingleObject(t.host, raw_wait)', 'WaitForSingleObject(t.host, INFINITE)', 'rawstops'),
