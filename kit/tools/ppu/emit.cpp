@@ -28,7 +28,7 @@ S Emitter::jump(u32 w) {
     u32 o = f_op(w), bo = f_d(w), bi = f_a(w); bool link = w & 1; S act, pre, cond;
     if (o != 19) {
         u32 t = jump_target(at, w);
-        if (link && t == p.set_jump && t)             // longjmp comes back here with the guest's registers as setjmp saved them
+        if (link && p.set_jumps.count(t))             // longjmp comes back here with the guest's registers as setjmp saved them
             act = fmt("void* j = tmx::jump_buffer(c, (tmx::u32)c.r[3]); f_%08X(c, m); TMX_SETJMP(j);", t);
         else act = !link ? go(t) : t == at + 4 ? S() : p.im.code(t) ? fmt("f_%08X(c, m);", t) : fmt("tmx::bad_call(c, m, 0x%X, 0x%X);", at, t);
     } else if (f_xo(w) == 16) {
@@ -402,7 +402,7 @@ void Emitter::function(S& out, const Function& f, const char* linkage) {
     out += linkage; out += fmt("TM_FUNC(f_%08X) {\n", f.start);
     if (p.hooks.count(f.start)) out += fmt("{ tmx::Fn* h = tmx::g_code[(0x%X - tmx::g_code_begin) / 4]; if (h != f_%08X && !c.pad0) return h(c, m); c.pad0 = 0; }\n", f.start, f.start);
     keeps_frame = false;
-    if (p.set_jump) for (u32 a : f.code) { u32 w = p.im.w(a); if (f_op(w) == 18 && w & 1 && jump_target(a, w) == p.set_jump) keeps_frame = true; }
+    if (p.set_jump) for (u32 a : f.code) { u32 w = p.im.w(a); if (f_op(w) == 18 && w & 1 && p.set_jumps.count(jump_target(a, w))) keeps_frame = true; }
     if (f.start == p.long_jump && f.start) out += "tmx::u32 jb = (tmx::u32)c.r[3];\n";
     const Scratch::Info* own = nullptr; if (scratch) if (const Scratch::Info& y = scratch->f[scratch->index.at(f.start)]; y.local) { own = &y; out += "tmx::Local l{}; l.so = c.so; " + scratch->in(y.li) + "\n"; } size_t nth = 0;
     std::set<u32> waits = waiting_loads(p, f); if (p.waited_in.count(f.start)) waits.insert(f.code.begin(), f.code.end()); u32 next = f.start; bool open = true;             // open: control can reach `next` from the line before

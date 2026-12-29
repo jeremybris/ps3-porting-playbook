@@ -4,13 +4,14 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 typedef int s32; typedef long long s64; typedef short s16; typedef signed char s8;
 #ifdef __powerpc64__
 #define API
-extern int guest_setjmp(void*); extern void guest_longjmp(void*, int) __attribute__((noreturn));
+extern int guest_setjmp(void*); extern void guest_longjmp(void*, int) __attribute__((noreturn)); extern int guest_far(void*, int);
 typedef struct { _Alignas(16) u8 b[512]; } jbuf;
 #else
 #include <setjmp.h>
 #define API __declspec(dllexport)
 #define guest_setjmp(b) setjmp(*(jmp_buf*)(b))
 #define guest_longjmp(b, v) longjmp(*(jmp_buf*)(b), v)
+#define guest_far(b, v) (2 * (v))
 typedef struct { _Alignas(16) u8 b[512]; } jbuf;
 #endif
 #define NOINLINE __attribute__((noinline))
@@ -86,3 +87,4 @@ API u64 t_jumps(u64 s) {
     while (round < 20) { round++; int q = guest_setjmp(&jb2); if (q) { h = mix(h, (u64)q + 7); continue; } deep(round * 3, rnd(&s) ^ (u64)round); }
     return mix(h, trail);
 }
+API u64 t_farjumps(u64 s) { u64 h = s; for (int i = 0; i < 20; i++) h = mix(h, (u64)guest_far(i & 1 ? &jb1 : &jb2, (int)(rnd(&s) & 0xFFFF) + 1)); return h; }        /* the mark is set over a stub (jump.s); r30 has to be the one from the mark, not the 0 from after it */
