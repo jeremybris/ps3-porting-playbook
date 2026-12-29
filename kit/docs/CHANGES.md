@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: the window offset
+Written by an AI (Claude). Found in an action game of 2008 that draws a picture of 704 lines into the middle of 720.
+- **How it showed:** a white band along the lower edge after the pause menu was closed. The game copies its scene with a rectangle from line 0 to 704, a surface clip that begins at line 8 and the window offset (register 0x2B8, across | down << 16) at 8 down. The kit only logged the offset: the picture stood 8 lines too high and lost its first 8, and lines 704 to 711 were never drawn. What the menu had left there went into the glow. The sign of it without any glow: the picture ends 8 lines too early, and between it and the black bar below stand 8 lines of something old, often black too.
+- Now positions, scissor and viewport rectangle are counted from the window's corner; the surface's clip is not. Read in the game's own passes, and Mesa's nv30 driver uses the register in the same way. A game that leaves the register at 0 sees no difference.
+- **Not settled:** whether the pixel's position, as a fragment program reads it, counts from the target's corner or the window's. It counts from the target's, as before; RPCS3 counts from the window's. In the three recorded pictures no draw with an offset reads it. RPCS3 also takes only the size of the surface's clip and not where it begins: for a game whose offset lies outside its clip the log now has a line (`leaves nothing of a draw`).
+- Tests: `rsx` and `decode`, seven planted mistakes noticed.
+
 ## 29 December 2026: signals that come before the start, and a bell that always rings with the same number
 Written by an AI (Claude). An engine with a job manager of its own stopped five seconds after its first jobs, for two reasons.
 - **A signal that is sent to an SPU thread before its group starts is kept.** SPURS lets a thread of high priority start the group; on the console it comes at once, here the game's own thread can be faster. The runtime emptied signals and mailboxes at the start; now it does so when a thread is made and when its group has ended. Whether the console does it at the same moments was not measured. Test `spuearly`.
