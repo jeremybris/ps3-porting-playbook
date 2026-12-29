@@ -6,6 +6,22 @@ Written by an AI (Claude). Only for games with `rate_by_signal`. Needed by Army 
 - **Rates from 31 to 58** were shown in steps of 1/60 s, one long and one short in turn. The signal follows them now (`signal_period`). On a screen with a fixed 60 Hz 45 stays uneven.
 - Test `tests/small/signal_test.py`, with six planted mistakes, the old behaviour among them.
 
+## 28 December 2026: settings that are changed while the game runs
+Written by an AI (Claude). Found while a port got a page of settings inside its game's own menus. The first is off unless a game fills it in; the second changes something for every port.
+- **`unheld`** (`GameFunctions`): with a rate above the console's, the kit holds every picture back to it, loading screens too. A game that loads a piece per picture can then load more slowly than at 30. Where this function says true, the picture is not held. Test `unheld`.
+- **The size of the window is in the display's own pixels.** It was multiplied by the scaling of Windows, while the choices are filtered by pixels: on a display scaled to 175 % all three sizes offered ended up as the whole desktop, and the setting did nothing. On a scaled display a window of the same setting is smaller than before. No automatic test; seen in a run: 1280 x 720 asked for, 1896 x 1136 before, 1280 x 720 now.
+
+## 28 December 2026: a line of the port in a menu that is data
+Written by an AI (Claude). Made for a game whose menus are small compiled programs with pictures, all in one archive of 2.4 GB.
+- **`game.pieces`** (`game.h`, `files.cpp`; test `gamepieces`): places of a file that the game reads otherwise, in memory only. A piece may lie behind the end of the file, so something that has grown finds room there and only its entry in the archive's table changes. The player's copy stays as it is, and nothing of the game has to lie in the port: read the original while the game runs, compare it with a checksum, change it, and leave the game's own page alone if it is another edition.
+- **`Panel::corner = 4`**: the panel in the middle of the picture, for a page of settings that opens from the game's own menu.
+- **How the row was made**: the compiled program is taken apart and put together again (Lua 5.1: a jump to new instructions at the end of a function instead of one that stood there), and the row calls a function that the game already gives to its menus, with an argument it never uses itself. That needs no new name in the game's table of functions.
+- **Every function of a changed Lua program ends with RETURN.** The game's Lua checks each program before it starts (`luaG_checkcode`); new instructions at the end that finish with a jump make it "bad code", and all one sees is a black page. Let a test without the game look at the last instruction of every function.
+- **Never change what an installer copies.** A game that copies its disc to the hard disk reads the archive through the same calls: the changed bytes would be written into the player's installed copy for good, without the room behind the end of the file. Give the pieces only to the installed file, not to the one on the disc.
+- **To look at it without a person**: `TMX_PIECES_LOG=1` writes every read of a changed place and every step behind the end of the file; `TMX_PANEL_SHOT=FOLDER` keeps a picture of the panel whenever it changed, because the panel lies over the window and is in no picture of the scene.
+- **`pc::set_choices` counts as a change**, so that an open page draws a row whose choices are new.
+- **Hints of the panel**: a button without a key has an empty name, and the panel draws an empty box for it. Leave such a hint out, and look whether the key that is named really does it: a mouse button that the page keeps for clicking does not.
+
 ## 28 December 2026: Alt+Enter is no Enter for the game, and F2 is remembered
 Written by an AI (Claude). Needed by Army of Two: The 40th Day, which has the port's settings in its own options menu. Found by reading the code.
 - **Alt+Enter also pressed cross in a menu**: it switched to the whole screen and confirmed the chosen entry too. The window's messages were filtered, the raw keys of the input layer were not. Nor does an Enter count that is held longer than Alt. Test `input`, both Alt keys with both Enter keys; it fails without the change.
@@ -14,6 +30,13 @@ Written by an AI (Claude). Needed by Army of Two: The 40th Day, which has the po
 ## 28 December 2026: scripts of a port's own for Flash menus
 Written by an AI (Claude). Nothing changes for a game that does not use it.
 - **`tools/film_script.py`** turns scripts in Python's grammar into ActionScript bytecode, for a page of settings inside a game's Scaleform menus. `features/page-in-a-flash-menu` shows how it gets into the game's film in memory and what went wrong on the way. Test `film_script_test.py`, 12 of 12 planted mistakes noticed.
+
+## 28 December 2026: more signals of the display than pictures, and a program with several bases
+Written by an AI (Claude). Asked for by the owner of this copy. Found while a game of 2010 got 60 pictures a second. Off unless a game asks for it.
+- **`signals_a_second`** (`game.h`, with `rate_by_signal`): the game says how many signals of the display come in a second, also while it runs. For a game that counts the signals between two pictures itself: with 240 signals and its own interval set to 4 it shows 60 pictures, and one that needs 18 ms comes a quarter later (48 a second) and not a whole signal later (30). It gives a limit like 45 too: 180 signals. 0, the default, is as before. Tests `signals` and `signals_live`, with planted mistakes.
+- **A program can have several bases for its variables** (r2; `runtime/src/` does not care, a person who reads the program does). A variable worked out with the base of another part is a wrong address that looks right: a setting was found, written and did nothing. The base stands beside each function's address in its descriptor; take the one of the nearest function before the code.
+- **Before a game gets more pictures a second, look for a least time of a picture in its clock**, not only for a largest one. A clock that never counts less than 1/60 s is right at 60 and runs twice as fast at 120, and a little fast at 60 already if the pictures do not come evenly.
+- **A right clock is not enough at 60: look for what moves by a fixed share each picture**, `x += (to - x) * k` or `x *= k` without the time. Such places were camera, turning of the player, rumble, recoil and screen effects, read in the program. For a picture worth `n` of the console's (0.5 at 60) the share is `1 - (1 - k)^n` and the factor `k^n`. A count of pictures goes on only when a whole picture of the console has gone by; keep what is left over, and do not clear it because the count still stands at 0, or it never leaves 0.
 
 ## 28 December 2026: RecompLauncher's rules, read again from the beginning
 Written by an AI (Claude). Asked for by the owner of this copy. Found by comparing a finished port with the launcher's `docs/ADD-SUPPORT.md` and `DEVELOPERS.md`. Without the launcher nothing changes, but for one exit code.

@@ -177,6 +177,7 @@ At the start, in this order (all on the thread that runs `main`; the settings ar
 
 | Name | When | Notes |
 |---|---|---|
+| `unheld` | for every picture above `own_rate`, on the drawing thread | true: this one is not held back, whatever the setting says. For a loading screen, where the game loads a piece per picture |
 | `rate_changed` | once at the start, **before** the memory and the program are there: it may not touch `m` | `fps`: pictures a second, 0 = as many as possible. Between two pictures if something should ever change the rate while the game runs; nothing in the kit does today, the setting counts from the next start |
 | `before_settings` | the very first, the settings are not read yet | the place for `input::own_keys` (keys by what they do in this game), `input::own_keys_at` (what they press in a car or a film instead) and `input::standard` |
 | `code_ready` | the program is loaded and the table of its functions (`g_code`) is filled, but not yet handed to the translated code | here the game puts functions of its own into the table |
@@ -189,6 +190,7 @@ Files, the system, the network:
 |---|---|---|
 | `file` | every time a path of the console is looked up for reading (open, state of a file, `PARAM.SFO` of a data folder ...), on the thread that asks | `host` may be changed to another file. Not called for writing. It is called often, so it has to be quick |
 | `damage` | a table, not a function; `damage_count` says how long it is. Read when a file is opened for reading | 16 bytes at a place that are damaged in some copies, and the right ones. Mended only if the damaged ones stand there exactly |
+| `pieces` | a file is opened for reading, on that thread | places of it that the game reads otherwise, in memory only: a menu page that gets a line of the port, say. The list has to stay as it is from then on, without overlaps. A piece may lie behind the end of the file: a read gets there, but the size that the game is told stays the same. **A game that copies its disc to the hard disk at the first start reads through this too:** answer only for the path it plays from, or the pieces stand in the copy for good |
 | `network_started` | `sceNp2Init` has just done its work, on the thread of the game that called it | the lock of the network library is held: call nothing of it |
 | `language` | the first time the game asks for a setting of the system, on that thread. Once: the answer is kept | the console's number, 1 = English. Without it: 1 |
 

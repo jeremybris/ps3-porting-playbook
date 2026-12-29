@@ -90,7 +90,9 @@ def mutant(k):
     if MUTANTS[k][0].endswith('.h'): return mutant_header(k)
     f, a, b, test = MUTANTS[k]; s = (SRC / f'{f}.cpp').read_text(encoding='utf8')
     if s.count(a) != 1: return k, f'text found {s.count(a)} times', False
-    d = O / f'm{k}'; d.mkdir(exist_ok=True); src = d / f'{f}.cpp'; src.write_text(s.replace(a, b), encoding='utf8'); code, out = cc(src, d / f'{f}.obj')
+    d = O / f'm{k}'; d.mkdir(exist_ok=True); src = d / f'{f}.cpp'; src.write_text(s.replace(a, b), encoding='utf8')
+    for x in re.findall(r'(?m)^#embed "([^"]+)"', s): (d / x).write_bytes((SRC / x).read_bytes())      # what the source takes in stands beside the copy, too
+    code, out = cc(src, d / f'{f}.obj')
     if code: return k, 'does not compile: ' + out[:300], False
     code, out = link([*(O / f't_{t}.obj' for t in TESTS), *(d / f'{p}.obj' if p == f else O / f'{p}.obj' for p in PARTS), O / 'game_text.obj'], d / EXE)
     if code: return k, 'does not link', False
