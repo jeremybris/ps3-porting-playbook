@@ -307,8 +307,9 @@ static void run_queue(Thread& t) {
 }
 // The "second V" is a signal of its own beside the display's, by default at 59.94 a second (1); 2: with the display's lines, which here is the same; 3: none. Its function gets the number 1 like the other
 static void second_v(Thread& t) { if (second_frequency == 3) return; last_second = micros(); if (u32 f = second_handler) guest_call(t.cpu, f, { 1 }); }
+u32 signal_step(u32 rate, u32 told) { const u32 n = !rate_by_signal ? 0 : told ? told : rate > 60 ? rate : 0; return n ? 1000000 / n : 16683; }      // microseconds from one signal of the display to the next
 static void run_vblank(Thread& t) {
-    u64 next = micros(); for (;;) { next += rate_by_signal && rate_now() > 60 ? 1000000 / rate_now() : 16683; u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; vblanks++; SetEvent(vblank_event); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
+    u64 next = micros(); for (;;) { next += signal_step(rate_now(), signals_a_second); u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; vblanks++; SetEvent(vblank_event); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
 }
 
 // ---- writing commands: { begin, end, current, function for a full buffer }
