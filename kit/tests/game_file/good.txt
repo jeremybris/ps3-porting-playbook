@@ -55,6 +55,7 @@ sample = 2000 PS3_GAME/USRDIR/a folder/b.bin
 
 [pictures]
 states = states_sea.inc
+packed = .ff .pack
 [spu]
 not_in_picture = 07 08
 [threads]

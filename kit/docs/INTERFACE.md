@@ -137,6 +137,7 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 |---|---|---|
 | `states` | 0..1 | list of pipelines, made by `tools/shader_states.py` |
 | `places` | 0..1 | where card programs lie that have no head (`CGB`) in the game's archives, made by `tools/program_places.py`. File names and numbers only. With it the setup finds them in seconds; without it only the decrypted programs of the game are searched, and the rest is met in play. A game with archives of its own that opens its programs with Cg's head can show each one before it is drawn: `gpu::program_opened(head)` (`pipes.h`), called from `code_hook` at the function that opens it (`patches.txt`, `first`) |
+| `packed` | 0..1 | endings of files, like `.ff .pack`, that are one stream of zlib behind a short head of the game's own (at most 4 KB) and hold card programs with Cg's head, old or new. The setup unpacks them piece by piece and finds all programs before the first start |
 
 #### [spu]
 

@@ -16,10 +16,11 @@ struct Program {
 };
 struct Found { std::vector<Program> programs; u32 files = 0, archives = 0; std::vector<std::string> trouble; };       // trouble: files that could not be read, for the log
 // All different programs of the game: `own` are the decrypted programs of the game (all of them, whichever runs), every .psarc below `folders` is looked through. Uses `threads` threads. `step` is told how far it is (bytes) and may say false: stop
-Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64 done, u64 all)>& step = {});
+Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64 done, u64 all)>& step = {}, const std::vector<std::string>& packed = {});          // packed: endings of files that are one stream of zlib behind a short head (".ff")
 void programs_in(const u8* data, size_t bytes, std::vector<Program>& to);                   // those inside a piece of memory
 bool program_from(const u8* head, Program& to);                       // the one that begins there; false: none does
 bool inflate(const u8* from, size_t bytes, u8* to, size_t room);                            // zlib's format; false: damaged, or not exactly `room` bytes
+bool inflate_pieces(const u8* from, size_t bytes, const std::function<bool(const u8* data, size_t bytes)>& take);         // the same when nobody knows how much comes out; take may say false: enough, that is no error
 bool read_archive(const std::string& file, const std::function<bool(const std::string& name)>& wanted, const std::function<bool(const std::string& name, u64 at, const u8* data, size_t bytes)>& take, std::string* trouble = nullptr);   // PSARC, a block at a time
 struct ProgramPlace { const char* file; unsigned at; };               // where a program without a head lies: a file in one of the archives, and the byte in it (unpacked)
 std::vector<std::string> archives_below(const std::vector<std::string>& folders);           // every .psarc there, sorted by name
