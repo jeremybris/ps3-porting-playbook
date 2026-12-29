@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: the brightness curve of a texture has four bits, not one
+Written by an AI (Claude). In a game that lights in linear space everything lay behind a milky veil; nothing on the screen was darker than about 47, 83, 100.
+- **Each of red, green, blue and alpha is curved by its own bit** (bits 20 to 23 of the texture's address word). The kit took any of the colour bits as "all three colours" and never looked at the one of alpha. The game's fog ramp asks for all four: its alpha of 0.19 right before the camera means 0.03, so the fog was six times too thick there. 994 draws of the same frame ask for red alone and had green and blue curved too.
+- `TextureKind::gamma` is a mask now (1 red, 2 green, 4 blue, 8 alpha), what Vulkan's own sRGB format cannot do is left to the shader (`curved`). The lists of learned pipelines stay valid: the old byte still means the three colours.
+- Tests: `decode` (random masks, three cases by hand), `steps` (red alone, alpha alone, all four), `keys` (four masks), two more planted mistakes.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.

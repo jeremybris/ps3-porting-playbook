@@ -63,12 +63,12 @@ struct VertexBlock {                                                  // std140
 };
 struct FragmentBlock {                                                // std140
     float constants[512][4];                                          // the constants embedded in the program text, in order of appearance (FragmentShader::constants)
-    float texture_scale[kTextures][4];                                // xy: multiply coordinates by this (1/size for units with unnormalised coordinates, else 1); z: 1 = depth compare is done here, and for textures with depth the same as xy for the third coordinate; w: for general shaders: bit 0 gamma, bit 1 signed, from bit 2 the kind (2D, 1D, 3D, cube, 2D with comparison)
+    float texture_scale[kTextures][4];                                // xy: multiply coordinates by this (1/size for units with unnormalised coordinates, else 1); z: 1 = depth compare is done here, and for textures with depth the same as xy for the third coordinate; w: for general shaders: bits 0 to 3 gamma (red, green, blue, alpha), bit 4 signed, from bit 5 the kind (2D, 1D, 3D, cube, 2D with comparison)
     float position_scale[4];                                          // gl_FragCoord.xy * xy + zw = the chip's window position (undoes the larger render resolution)
     float fog[4], fog_colour[4];                                      // { register 0x8CC (mode), 0x8D0, 0x8D4, 0 }
     float alpha_reference; u32 stipple, alpha_function, modes;           // the last two for general shaders: 0..7 (7 = no test); bit 0 = stored as sRGB, bit 1 = the target has no floats (what alpha is compared with), bits 4..13 = this texture coordinate has two parts (0xB40..)
 };
-struct TextureKind { VkImageViewType type; bool compare, is_signed, gamma; bool operator==(const TextureKind&) const = default; };   // what the shader must know at translation time about one unit
+struct TextureKind { VkImageViewType type; bool compare, is_signed; u8 gamma; bool operator==(const TextureKind&) const = default; };   // what the shader must know at translation time about one unit
 struct VertexShader { std::string glsl; u32 attributes, textures, outputs; };   // bit masks: attributes 0..15 read, texture units read, outputs written (register 0x1FF4's bits)
 struct FragmentShader { std::string glsl; u32 textures, colours; bool writes_depth, discards; std::vector<u16> constants; u32 flat_units; u8 components[16]; };  // textures: units read; colours: targets written; constants: place of each embedded constant in the program text, in units of 16 bytes; components: which of the four numbers of a unit's texels are used (bits, 0 = not known)
 struct Compiled { VkShaderModule module; u64 key; };
