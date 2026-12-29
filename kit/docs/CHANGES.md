@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 29 December 2026: a flip that does not hold the chip (`flips_behind`)
+Written by an AI (Claude). Needed by a shooter of 2007 with three screens. Off unless a game sets it (`game.h`).
+- **What happened:** the mission ran at 25 pictures a second, with a graphics card that worked 2 ms a picture. The game's drawing thread used a whole core, so it looked too slow. Samples of it said something else: 86 to 93 % of its time was `usleep` in a loop, waiting for the chip's answers whether a thing is seen.
+- **Why:** here a flip kept the reader of the graphics commands until the display's signal, up to 16 ms. The console's chip only notes the flip and goes on; a game that must not go on says so itself (`cellGcmSetWaitFlip`). This one waits for the flip BEFORE, and the answers it needs stand behind the flip.
+- **`flips_behind = true`** (33.4 ms a picture in every measured stretch of the same scripted run, 34 to 44 before): the flip is noted, label 1 is not 0 until the display's signal, and the signal tells the game before it calls the game's function. A second flip waits for the first. Test `flipsbehind`.
+- **How to see that a game may have it:** three screens in the log (`flip 1, 2, 3` name three numbers) and `cellGcmSetWaitFlip` in front of `cellGcmSetFlip`. A game with two screens that never waits would draw into the picture that is seen.
+- **Rule:** a thread that uses a whole core may be asleep: a short `usleep` is waited for awake here. Take samples before making code faster.
+
 ## 29 December 2026: a game on Sony's OpenGL (PSGL)
 Written by an AI (Claude). Needed by a shooter of 2007, the first game here that draws through PSGL instead of calling the graphics library itself. "Seen" is seen in a run, the rest is marked.
 - **PSGL starts with five private calls, `_cellGcmFunc1`, `2`, `3`, `12` and `13`.** What they return was read in the console's own library, the code is ours: the chip's version, the library's context, the system's names for BEEF.... objects, the reports, the notices. The chip writes its notice (`0x104` with `0x66604200`) to the place that `_cellGcmFunc13` gives. Test `openglcalls`.
