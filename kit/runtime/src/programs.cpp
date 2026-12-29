@@ -13,6 +13,7 @@ namespace {
 struct Bits {
     const u8 *p, *end; u64 hold = 0; u32 count = 0; bool over = false;
     void fill() { while (count <= 56) { if (p < end) hold |= (u64)*p++ << count; else if (p++ > end + 16) { over = true; p--; } count += 8; } }      // zeros behind the end: counted, so that a damaged piece ends
+    bool past() const { return p > end && (size_t)(p - end) * 8 > count; }      // one of those zeros has been used: what came of it is not the file's
     u32 take(u32 n) { fill(); u32 x = (u32)(hold & ((1ull << n) - 1)); hold >>= n; count -= n; return x; }
 };
 struct Code {                                                         // a set of prefix codes: 10 bits at once from a table, the rare longer ones bit by bit
@@ -34,9 +35,9 @@ static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std:
     auto slide = [&] { hand(); if (const size_t keep = std::min((size_t)(o - to), kBack); (size_t)(o - to) > keep) { memmove(to, o - keep, keep); o = fresh = to + keep; } return wanted; };
     static const u16 base[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }, far_base[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
     static const u8 more[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }, order[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
-    for (bool last = false; !last;) {
+    auto all = [&] { for (bool last = false; !last;) {
         last = b.take(1); u32 kind = b.take(2); u8 length[320]{};
-        if (kind == 0) { b.take(b.count & 7); u32 n = b.take(16), not_n = b.take(16); if ((n ^ not_n) != 0xFFFF) return false; if (take && (size_t)(end - o) < n && !slide()) return true; if ((size_t)(end - o) < n) return false; while (n && b.count) { *o++ = (u8)b.take(8); n--; if (b.over) return false; if (b.count <= 56 && b.count % 8 == 0 && n) { b.p -= b.count / 8; b.hold = 0; b.count = 0; if (b.p > b.end || (size_t)(b.end - b.p) < n) return false; memcpy(o, b.p, n); o += n; b.p += n; n = 0; } } continue; }
+        if (kind == 0) { b.take(b.count & 7); u32 n = b.take(16), not_n = b.take(16); if ((n ^ not_n) != 0xFFFF) return false; if (take && (size_t)(end - o) < n && !slide()) return true; if ((size_t)(end - o) < n) return false; while (n && b.count) { *o++ = (u8)b.take(8); n--; if (b.past()) { o--; return false; } if (b.count <= 56 && b.count % 8 == 0 && n) { b.p -= b.count / 8; b.hold = 0; b.count = 0; if (b.p > b.end) return false; if (const size_t there = (size_t)(b.end - b.p); there < n) { memcpy(o, b.p, there); o += there; return false; } memcpy(o, b.p, n); o += n; b.p += n; n = 0; } } continue; }
         if (kind == 1) { for (u32 i = 0; i < 288; i++) length[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; letters.make(length, 288); memset(length, 5, 30); distances.make(length, 30); }
         else if (kind == 2) {
             u32 n = b.take(5) + 257, d = b.take(5) + 1, c = b.take(4) + 4; if (n > 286) return false; for (u32 i = 0; i < c; i++) length[order[i]] = (u8)b.take(3); Code codes; if (!codes.make(length, 19)) return false; memset(length, 0, sizeof length);
@@ -44,11 +45,12 @@ static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std:
             u8 far_length[32]{}; memcpy(far_length, length + n, d); if (!letters.make(length, n) || !distances.make(far_length, d)) return false;
         } else return false;
         for (;;) {
-            if (take && end - o < 258 && !slide()) return true; int x = letters.get(b); if (x < 0 || b.over) return false; if (x < 256) { if (o == end) return false; *o++ = (u8)x; continue; } if (x == 256) break; if (x > 285) return false;
-            u32 n = base[x - 257] + b.take(more[x - 257]); int d = distances.get(b); if (d < 0 || d > 29) return false; u32 back = far_base[d] + b.take(d < 2 ? 0 : (u32)d / 2 - 1); if (back > (size_t)(o - to) || n > (size_t)(end - o)) return false; if (back >= n) { memcpy(o, o - back, n); o += n; } else for (; n; n--, o++) *o = *(o - back);
+            if (take && end - o < 258 && !slide()) return true; int x = letters.get(b); if (x < 0 || b.past()) return false; if (x < 256) { if (o == end) return false; *o++ = (u8)x; continue; } if (x == 256) break; if (x > 285) return false;
+            u32 n = base[x - 257] + b.take(more[x - 257]); int d = distances.get(b); if (d < 0 || d > 29) return false; u32 back = far_base[d] + b.take(d < 2 ? 0 : (u32)d / 2 - 1); if (b.past() || back > (size_t)(o - to) || n > (size_t)(end - o)) return false; if (back >= n) { memcpy(o, o - back, n); o += n; } else for (; n; n--, o++) *o = *(o - back);
         }
     }
-    if ((!take && o != end) || b.over) return false; hand(); b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); return !b.over && sum == (y1 << 16 | x1);
+    if ((!take && o != end) || b.over) return false; hand(); b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); return !b.over && sum == (y1 << 16 | x1); };
+    const bool good = all(); if (!good && take) hand(); return good;      // damaged: what came out before the break is handed over too
 }
 bool inflate(const u8* from, size_t bytes, u8* to, size_t room) { return unpack(from, bytes, to, room, nullptr); }
 bool inflate_pieces(const u8* from, size_t bytes, const std::function<bool(const u8*, size_t)>& take) { std::vector<u8> window(kBack + (1 << 20)); return unpack(from, bytes, window.data(), window.size(), &take); }
@@ -104,20 +106,21 @@ void programs_in(const u8* d, size_t bytes, std::vector<Program>& to) {
 static void programs_so_far(std::vector<u8>& d, bool last, std::vector<Program>& to) {
     Program x; size_t whole, at = 0; const size_t n = d.size(); if (!n) return; const u8 *b = d.data(), *end = b + n; auto next = [&](const u8* p, u8 mark) { const u8* q = p < end ? (const u8*)memchr(p, mark, (size_t)(end - p)) : nullptr; return q ? q : end; };
     for (const u8 *c = next(b, 'C'), *o = next(b, 0x1B);;) {            // both marks are kept: looking for each again from every candidate on takes minutes
-        const u8* p = b + at; while (c < p) c = next(p, 'C'); while (o < end && (o < p + 2 || o + 1 < end && !older_head(o - 2))) o = next(o + 1, 0x1B);
+        const u8* p = b + at; while (c < p) c = next(p, 'C'); while (o < end && (o < p + 2 || (o + 1 < end && !older_head(o - 2)))) o = next(o + 1, 0x1B);
         const u8* q = std::min(c, o < end ? o - 2 : end); if (q == end) { at = last ? n : std::max(at, n - std::min<size_t>(n, 2)); break; }          // the last two may be the zeros in front of 1B
         at = (size_t)(q - b); if (n - at < 32) { if (last) at = n; break; } if (program_at(q, n - at, whole, &x)) { to.push_back(x); at += whole; } else if (whole && !last) break; else at++;
     }
     d.erase(d.begin(), d.begin() + (ptrdiff_t)at);
 }
-// A file that is one stream of zlib behind a short head of the game's own. Where the stream begins: the first place among 4 KB that unpacks
+// A file that is one stream of zlib behind a short head of the game's own. Where the stream begins: the first place among 4 KB that unpacks. When none does to its end, the file is damaged if one gave more than 64 KB, and what lay in the longest is kept
 static bool read_packed(const std::string& file, std::vector<Program>& to, const std::atomic<bool>& stop, std::string& why) {
     std::vector<u8> d; { FILE* f = _wfopen(wide(file).c_str(), L"rb"); if (!f) { why = file + ": cannot be opened"; return false; } _fseeki64(f, 0, SEEK_END); d.resize((size_t)_ftelli64(f)); _fseeki64(f, 0, SEEK_SET); const bool all = fread(d.data(), 1, d.size(), f) == d.size(); fclose(f); if (!all) { why = file + ": cannot be read"; return false; } }
+    std::vector<Program> kept; constexpr size_t kChance = 1 << 16; size_t most = kChance;             // so much does not come out of a place that only looks like a beginning
     for (size_t at = 0; at + 6 < d.size() && at < 4096; at++) if (d[at] == 0x78 && !((d[at] << 8 | d[at + 1]) % 31) && !(d[at + 1] & 32)) {
         std::vector<u8> rest; const size_t had = to.size(); size_t out = 0; const bool ok = inflate_pieces(&d[at], d.size() - at, [&](const u8* p, size_t k) { out += k; rest.insert(rest.end(), p, p + k); programs_so_far(rest, false, to); return !stop.load(); }); programs_so_far(rest, true, to);
-        if (ok) return true; if (out > 1 << 16) { why = file + ": is damaged"; return false; } to.resize(had);              // so much does not come out of a place that only looks like one
+        if (ok) return true; if (out > most) { most = out; kept.assign(to.begin() + (ptrdiff_t)had, to.end()); } to.resize(had);
     }
-    why = file + ": is not packed with zlib"; return false;
+    to.insert(to.end(), kept.begin(), kept.end()); why = file + (most > kChance ? ": is damaged" : ": is not packed with zlib"); return false;
 }
 std::vector<std::string> archives_below(const std::vector<std::string>& folders) {
     std::vector<std::string> r; auto look = [&](auto& self, const std::string& folder) -> void { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(wide(folder + "/*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do { std::string n = narrow(d.cFileName); if (n == "." || n == "..") continue; std::string all = folder + "/" + n; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) self(self, all); else if (n.size() > 6 && !_stricmp(n.c_str() + n.size() - 6, ".psarc")) r.push_back(all); } while (FindNextFileW(h, &d)); FindClose(h); };

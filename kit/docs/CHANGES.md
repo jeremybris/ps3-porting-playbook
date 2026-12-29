@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: packed level files that are damaged
+Written by an AI (Claude). Found by reading the code again, seen with made-up files only.
+- **A file of `[pictures] packed` that breaks off within its first megabyte** passed for one that "is not packed with zlib", and its programs before the break were lost; with a later break up to 1 MB before it was. `inflate_pieces` now hands over what came out before the break, and the log says "is damaged". When less than 64 KB came out, it still says "is not packed": that may be a place that only looks like a beginning.
+- A broken stream in the head no longer ends the search: a whole one behind it counts.
+- `packed_test.py` has files for all this. The check in `game_file_test.py` for a game without the line could never fail; now it can.
+
 ## 29 December 2026: a sound test that was always wrong by itself, and planted mistakes that proved nothing
 Written by an AI (Claude). Tests only, nothing in the runtime.
 - **`driver` deleted an event queue that only the test before it (`mixer`) had made.** In one run with all tests it was right, alone or in a group without `mixer` always wrong. Now `mixer` takes its own queue away. `addsound` left the sound library open, and `ports` was wrong when it came right behind it: it closes it now.
