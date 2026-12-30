@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: draws with a user clip plane no longer wait, whichever side they keep
+Written by an AI (Claude). In an action game of 2010 the first scene of a level, never seen before, stood still for 1.35 s: 25 pipelines were made while their draws waited, although all their programs were known at the start. `TMX_LATE_PIPES=1` said "vertex program not known" for each.
+- **The reason:** register 0x1478 says for every user clip plane whether what is below it (1) or above it (2) stays. General vertex parts were made for "off" and for 1 only and looked up by the register's value, so a game that uses 2 never found one. 68 of that game's 421 known states use 2.
+- **General vertex shaders read the side now** (`VertexBlock::clip_modes`), and a part is looked up by how many planes can cut something (`clip_planes`). One part serves both sides, none more has to be prepared. A plane that is on while the program writes no distance for it takes the part without planes. The exact shaders still have the side in their text.
+- A program that writes the distance with the scalar half of an instruction gets the part too (`clip_outputs`).
+- A PC that was prepared before does the step once more if one of the game's programs writes such a distance: the parts have a new text, and the mark (`stamp`) now looks at one of them.
+- Measured in one short hidden run each at 1920x1080, as if no scene had ever been seen (`TMX_PIPES=unlisted`): the longest picture of the first scene 1348 ms before, 112 after; pipelines that a draw waited for in it 25 before, none after. The picture looks the same.
+- Still waiting: draws whose program needs the second or a later plane, two-sided light, fog, flat shading, sprites and vertex textures.
+- Tests: `opened` (both sides, the scalar half, a plane without a distance; the third plane still waits), `shader --general` ("clip planes", all sides). Without the change `opened` fails.
+
 ## 29 December 2026: split-screen for a game that only knows two consoles
 Written by an AI (Claude). For the action game of 2008, whose campaign takes a second player over the network: the program runs twice on one PC and the two copies play together. For the player it is one window.
 - **`second.h`**: starts the second copy without a window, puts its picture over one half of the first one's when the port says so, follows every move of the first window, and ends it: at the player's wish, with the first copy (also when that one is killed), or when it never got into the game. Nothing of the first copy's settings, saves, log or launcher gets into the second one.

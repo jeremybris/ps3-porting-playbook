@@ -310,7 +310,7 @@ struct VertexTranslator {
     string body_fetch;
     VertexShader run() {
         reach(); std::vector<Region> all; if (!calls && regions(all)) structured(all); else { calls = true; numbered(); }
-        string g = "#version 450\n// vertex program\nlayout(std140, set = 0, binding = 0) uniform VertexBlock { vec4 c[512]; ivec4 stream[16]; vec4 current[16]; vec4 clip_scale, clip_offset; int first_index, base_index; uint frequency_modulo, outputs_on; float point_size; uint branches; };\n"
+        string g = "#version 450\n// vertex program\nlayout(std140, set = 0, binding = 0) uniform VertexBlock { vec4 c[512]; ivec4 stream[16]; vec4 current[16]; vec4 clip_scale, clip_offset; int first_index, base_index; uint frequency_modulo, outputs_on; float point_size; uint branches" + string(general && s(0x1478) ? ", clip_modes" : "") + "; };\n"
             "layout(std430, set = 0, binding = 2) readonly restrict buffer Vertices { uint data[]; };\n";
         for (u32 t = 0; t < 4; t++) if (textures >> t & 1) { u32 f = s(0x904 + t * 32), d = s(0x90C + t * 32) >> 31 ? f >> 4 & 15 : 2; g += "layout(set = 0, binding = " + n(19 + t) + ") uniform sampler" + (d != 2 || !(f >> 2 & 1) || !(s(0x90C + t * 32) >> 31) ? d == 3 ? "3D" : d == 1 ? "1D" : "2D" : "Cube") + " vertex_texture" + n(t) + ";\n"; }
         // what the fragment program may read, always all of it, so that every pair of shaders fits: 0 and 1 colours, 2 and 3 colours of the back, 4 fog, 5..14 texture coordinates
@@ -325,7 +325,7 @@ struct VertexTranslator {
         static const struct { u8 bit, reg; } outs[15] = { { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 5 }, { 14, 7 }, { 15, 8 }, { 16, 9 }, { 17, 10 }, { 18, 11 }, { 19, 12 }, { 20, 13 }, { 21, 14 }, { 12, 15 }, { 13, 6 } };     // bit of register 0x1FF4, output register
         u32 enabled = s(0x1FF4), written = 0; for (int l = 0; l < 15; l++) { bool on = enabled >> outs[l].bit & 1; if (on && outputs >> outs[l].reg & 1) written |= 1u << outs[l].bit; text += "to" + n(l) + " = " + (general && outputs >> outs[l].reg & 1 ? "(outputs_on >> " + n(outs[l].bit) + " & 1u) != 0u ? o" + n(outs[l].reg) + " : vec4(0.0, 0.0, 0.0, 1.0)" : on ? "o" + n(outs[l].reg) : "vec4(0.0, 0.0, 0.0, 1.0)") + ";\n"; }
         bool sized = enabled >> 5 & 1 && outputs >> 6 & 1; if (sized) written |= 32; text += string("gl_PointSize = ") + (general && outputs >> 6 & 1 ? "(outputs_on & 32u) != 0u ? o6.x : point_size" : sized ? "o6.x" : "point_size") + ";\n";
-        for (u32 p = 0; p < planes; p++) { u32 mode = s(0x1478) >> (p * 4) & 3; string x = string(p < 3 ? "o5." : "o6.") + "yzw"[p % 3]; if (mode && outputs >> (p < 3 ? 5 : 6) & 1) written |= 64u << p; text += "gl_ClipDistance[" + n(p) + "] = " + (mode == 0 ? "1.0" : mode == 1 ? "-" + x : x) + ";\n"; }     // 1: what is below 0 is kept, 2: what is not. Seen in the game: with 1 everything on the screen is below 0
+        for (u32 p = 0; p < planes; p++) { u32 mode = s(0x1478) >> (p * 4) & 3; string x = string(p < 3 ? "o5." : "o6.") + "yzw"[p % 3]; if (mode && outputs >> (p < 3 ? 5 : 6) & 1) written |= 64u << p; text += "gl_ClipDistance[" + n(p) + "] = " + (general ? "(clip_modes >> " + n(p * 4) + " & 3u) == 0u ? 1.0 : (clip_modes >> " + n(p * 4) + " & 3u) == 1u ? -" + x + " : " + x : mode == 0 ? "1.0" : mode == 1 ? "-" + x : x) + ";\n"; }     // 1: what is below 0 is kept, 2: what is not. Seen in the game: with 1 everything on the screen is below 0
         g += helpers(text) + text + "}\n"; return { g, attributes, textures, written };
     }
 };
@@ -615,7 +615,7 @@ u32 curve_of(const State& s) { return (u32)stores_curve(s) | (u32)into_light(s) 
 VertexShader general_vertex(const State& s) { return VertexTranslator(s, true).run(); }
 FragmentShader general_fragment(const State& s) { static const TextureKind none[kTextures]{}; return FragmentTranslator(s, none, true).run(); }
 void general_values(const State& s, std::span<const TextureKind, kTextures> k, VertexBlock& v, FragmentBlock& f) {
-    for (u32 i = 0; i < kAttributes; i++) v.attribute[i][3] = s(0x1740 + i * 4) & 0xFF; v.outputs_on = s(0x1FF4); v.branches = s(0x1FF8); f.alpha_function = s(0x304) ? s(0x308) & 7 : 7; f.modes = (into_light(s) ? 0x10000u : 0u) | stores_curve(s) | ((s(0x208) & 31) < 11 || (s(0x208) & 31) > 13) << 1;
+    for (u32 i = 0; i < kAttributes; i++) v.attribute[i][3] = s(0x1740 + i * 4) & 0xFF; v.outputs_on = s(0x1FF4); v.branches = s(0x1FF8); v.clip_modes = s(0x1478); f.alpha_function = s(0x304) ? s(0x308) & 7 : 7; f.modes = (into_light(s) ? 0x10000u : 0u) | stores_curve(s) | ((s(0x208) & 31) < 11 || (s(0x208) & 31) > 13) << 1;
     for (u32 a = 4; a < 14; a++) f.modes |= (s(0xB40 + (a - 4) * 4) & 1) << a; for (u32 i = 0; i < kTextures; i++) f.texture_scale[i][3] = (float)(k[i].gamma | k[i].is_signed << 4 | std::max(0, general_kind(k[i])) << 5);
 }
 bool general_fits(const FragmentShader& g, std::span<const TextureKind, kTextures> k) { for (u32 u = 0; u < kTextures; u++) if (g.textures >> u & 1) { int x = general_kind(k[u]); if (x < 0 || (x > 1 && g.flat_units >> u & 1)) return false; } return true; }
