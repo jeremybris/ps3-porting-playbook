@@ -16,7 +16,8 @@ struct Program {
 };
 struct Found { std::vector<Program> programs; u32 files = 0, archives = 0; std::vector<std::string> trouble; };       // trouble: files that could not be read, for the log
 // All different programs of the game: `own` are the decrypted programs of the game (all of them, whichever runs), every .psarc below `folders` is looked through. Uses `threads` threads. `step` is told how far it is (bytes) and may say false: stop
-Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64 done, u64 all)>& step = {}, const std::vector<std::string>& packed = {});          // packed: endings of files that are one stream of zlib behind a short head (".ff")
+int background_priority();                                            // for threads that prepare something beside the game: never before ordinary programs, also when the game itself goes before them
+Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64 done, u64 all)>& step = {}, const std::vector<std::string>& packed = {});          // packed: endings of files that are one stream of zlib, or many of them, behind a head of the game's own (".ff")
 void programs_in(const u8* data, size_t bytes, std::vector<Program>& to);                   // those inside a piece of memory
 bool program_from(const u8* head, Program& to);                       // the one that begins there; false: none does
 bool inflate(const u8* from, size_t bytes, u8* to, size_t room);                            // zlib's format; false: damaged, or not exactly `room` bytes

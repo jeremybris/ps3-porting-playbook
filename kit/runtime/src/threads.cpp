@@ -92,8 +92,12 @@ void place_own(const char* name) {                                    // the cal
     if (own_cores.empty() || (!name && !rest_cores)) return; static std::mutex lock; static std::map<std::string, size_t> given; u64 mask = rest_cores; if (name) { std::lock_guard l(lock); auto x = given.find(name); if (x == given.end() && given.size() < own_cores.size()) x = given.emplace(name, given.size()).first; if (x != given.end()) mask = own_cores[x->second]; if (!mask) return; }
     if (!SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)mask)) log("Windows does not place this thread (error %lu)", GetLastError());
 }
+// The whole game before ordinary programs? The one that somebody looks at, yes: a build or a copy in the background once made its pictures late for seconds. Not on a PC with few processors, where the SPUs' threads would leave the rest of Windows nothing.
+// A hidden test never by itself, nor with TMX_ABOVE=1: it would push the player's own game aside. 0: no; 1: also with few processors; 2: a hidden test too, for measuring
+bool goes_first(const char* asked, bool hidden, u32 processors) { const int way = asked && *asked ? atoi(asked) : -1; return way == 2 || (!hidden && (way == 1 || (way < 0 && processors > 8))); }
 void place_process() {
-    if (const char* a = getenv("TMX_ABOVE"); a && *a == '1') SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);      // the whole game before ordinary programs
+    const char *above = getenv("TMX_ABOVE"), *window = getenv("TMX_WINDOW"), *none = getenv("TMX_NULL_GPU"); const bool hidden = getenv("TMX_HIDDEN_WINDOW") || (window && *window && !atoi(window)) || (none && atoi(none));      // nobody sees it
+    if (goes_first(above, hidden, processors())) { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); log("the game goes before ordinary programs"); }
     // TMX_PLACE=3 and 4: a core each for the heavy threads as well, but all others and the process stay free: 3 on the half with the large cache, 4 on the other one (or the only one). Why: a power plan that saves lets most cores sleep in a pause and wakes them only after some 7 s: until then
     // everything sits on a few, and a picture takes half as long again (a log of real play, 25 December, 13:37: 34 draws a picture in the pause, then 16.4, 14.1, 10.1 ms for the same 4,100). A thread that may run on one core only wakes that core at once
     const char* e = getenv("TMX_PLACE"); const int way = e && *e ? atoi(e) : 0;      /* the setting big_cache is gone (25 December): on a 9950X3D a picture took 15 to 18 ms instead of 10 for some 10 s after every pause, because cores that had fallen asleep start slowly, and in play it brought nothing */ if (way < 2 || way > 4) return; const bool free_ = way > 2;
@@ -105,7 +109,7 @@ void place_process() {
     GROUP_AFFINITY here{}; if (!GetThreadGroupAffinity(GetCurrentThread(), &here) || here.Group != group) return; std::vector<u64> one_each; n = 0; GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &n); b.assign(n, 0); if (!n || !GetLogicalProcessorInformationEx(RelationProcessorCore, (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)b.data(), &n)) return;
     for (DWORD i = 0; i < n;) { auto* p = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(b.data() + i); i += p->Size; if (p->Processor.GroupMask[0].Group == group && p->Processor.GroupMask[0].Mask & mask) one_each.push_back(p->Processor.GroupMask[0].Mask); } const u32 cores = (u32)one_each.size(); if (cores < 8) return;
     // The firm way. CPU sets (SetProcessDefaultCpuSets) are only a wish: measured on a Ryzen 9 9950X3D whose half with the large cache was asleep (parked, as Windows and AMD's driver do it for whatever they do not take for a game), the process stayed on the other half all the time
-    if (!free_ && !SetProcessAffinityMask(GetCurrentProcess(), mask)) { log("Windows does not let the game choose its cores (error %lu)", GetLastError()); return; } SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);      /* a thread with one core cannot go elsewhere when another program sits there: it goes first instead. Measured on a full PC: without it twice as long a picture */
+    if (!free_ && !SetProcessAffinityMask(GetCurrentProcess(), mask)) { log("Windows does not let the game choose its cores (error %lu)", GetLastError()); return; } if (!hidden || goes_first(above, hidden, processors())) SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);      /* a thread with one core cannot go elsewhere when another program sits there: it goes first instead. Measured on a full PC: without it twice as long a picture */
     if (free_) log("the heavy threads get a core each, on the %s half (%llX)", way == 4 ? "other" : "large cache", (unsigned long long)mask); else log("the game stays on the %u cores that share %u MB of cache (the others have %u MB)", cores, most >> 20, others >> 20);
     for (u64 both : one_each) if (std::popcount(rest_cores) < 2 * std::popcount(one_each[0])) rest_cores |= both; else own_cores.push_back(both);
     if (free_) rest_cores = 0;
@@ -136,9 +140,15 @@ Thread* thread_create(const char* name, u32 entry, u64 arg, s32 priority, u32 st
     AcquireSRWLockExclusive(&all_lock); t->id = ++next_id; all[t->id] = t; ReleaseSRWLockExclusive(&all_lock);
     t->cpu.thread = t; t->cpu.r[1] = t->stack + stack_size - 0x100; t->cpu.r[3] = arg; t->cpu.r[13] = t->tls + 0x30 + 0x7000; return t;
 }
+#ifndef __linux__
+static std::atomic<HANDLE> first_thread; u64 first_thread_ticks() { u64 n = 0; if (const HANDLE h = first_thread) QueryThreadCycleTime(h, &n); return n; }      // how long the game's first thread has had a processor, in ticks of the clock (__rdtsc)
+#endif
 static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
     Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); place_own(!strcmp(t.name, "main") || !strcmp(t.name, "graphics") ? t.name : nullptr); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
+#ifndef __linux__
+    if (!first_thread && !strcmp(t.name, "main")) { HANDLE h = nullptr; if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) first_thread = h; }
+#endif
     if (t.native) { t.native(t); thread_exit(t, 0); }
     t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
 }
