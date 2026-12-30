@@ -10,6 +10,16 @@ Written by an AI (Claude). Nothing changes for a game that does not ask for it. 
 - `replay --follow WxH` draws a recorded frame that way. Known: `replay` ends with an access violation at the second of several frames, with and without this change (the renderer keeps a pointer to the first one's memory).
 - `run.py --mutate` can plant a mistake in an `.inc` or `.h` that `surfaces.cpp` takes in.
 
+## 30 December 2026: HDR for a scene that has floats already, and in both halves of a split screen
+Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008. Nothing of it runs unless a game asks for it.
+- **`gpu::scene_tone`** (`gpu.h`, `light_scene.inc`, `rsx.cpp`, `shaders.cpp`): for a game that draws its scene into a picture of 1280x720 with 16-bit floats and brings it into the 8-bit picture for the screen by one last draw without blending (exposure, contrast, colours, grain). What is brighter than white gets lost in that draw's program, by `_sat`. With HDR the draw is made a second time into floats, with the clamps of whole colours (`xyz`) open; those of fewer components are shares or distances and stay, and so does alpha. Up to white both are the same; the signs come behind it. The game sets it before main begins (`game.cpp`).
+- **Is a game of this kind?** Three things in a recording: a target of format B, a draw from it into format 8 with blending off, and `_sat` in that draw's program. A recording can hold a later program at that address (programs may lie in a ring), so take the program from a running game.
+- **The general programs know nothing of the open clamps**, so this one draw waits for its own pipeline the first time.
+- **Split-screen by a second copy** (`second.h`): `hdr_tell`, `hdr_take`. Player 2's half follows player 1's HDR settings at once, also while both play.
+- **A row of a menu for numbers needs `pc::set_choices`** before `pc::keep` takes values that the kit's own rows do not have. Paper white of a game with one slider goes to `hdr_scene` and `hdr_menus`.
+- **Lines and rectangles in the game's own Flash films:** a film player of that time may know no drawing by script (`moveTo`, `beginFill` do nothing and say nothing). A shape of one colour and a clip with an exported name, put into the film as it is opened, work with `attachMovie`.
+- Tests: `tone` (gpu; the whole way through the chip's commands, plain and with the general programs), 15 planted mistakes; `secondlight` (system), six. `run.py --mutate` takes mistakes in `.inc` files. A pattern that stands twice in a file plants the mistake in the wrong place, which looks like a mistake that nobody noticed: make it long enough to be the only one.
+
 ## 30 December 2026: the last line of the log says why
 Written by an AI (Claude).
 - **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.

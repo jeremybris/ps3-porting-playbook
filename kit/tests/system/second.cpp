@@ -1,5 +1,7 @@
 // Split-screen by a second copy of the program (second.h): what it is told, which half is whose, and that it can read what the first copy has installed but never write there
 #include "test.h"
+#include "hdr.h"
+#include "input_second.h"
 #include "second.h"
 #include "window.h"
 #include <filesystem>
@@ -25,4 +27,12 @@ static void installed(Ppu& c) {
     CHECK(L(cellFsOpen, str("/dev_hdd0/home/00000001/savedata/SECOND001/save"), 0, fd, 0, 0) != 0);      // the saved games of the first one are not seen
     CHECK(!L(cellFsOpen, name, 1, fd, 0, 0)); memcpy(g + b, "MINE", 4); CHECK(!L(cellFsWrite, rd(fd), b, 4, n)); L(cellFsClose, rd(fd)); CHECK(whole(first + "/data") == "of the first"); CHECK(whole(mine + "/data") == "MINEhe first"); fs::remove_all(paths.user + "/dev_hdd0/game/SECOND001", e);
 }
-static Test t1("secondtold", told), t2("secondhalves", halves), t3("secondfiles", installed);
+// The second copy shows the same HDR as the first one, which tells it again and again: as long as nothing was said it keeps its own
+static void light(Ppu&) {
+    static input::SecondShared s; memset((void*)&s, 0, sizeof s); auto& w = hdr::wish; const bool on = w.on; const float was[] = { w.scene, w.menus, w.peak, w.black }; const u32 look = w.look;
+    w.on = true; w.scene = 333; second::hdr_take(s); CHECK(w.on && w.scene == 333);
+    w.menus = 144; w.peak = 1500; w.black = 0.25f; w.look = 2; second::hdr_tell(s); w.on = false; w.scene = w.menus = w.peak = w.black = 1; w.look = 0; second::hdr_take(s); CHECK(w.on && w.scene == 333 && w.menus == 144); CHECK(w.peak == 1500 && w.black == 0.25f && w.look == 2);
+    w.on = false; second::hdr_tell(s); w.on = true; second::hdr_take(s); CHECK(!w.on);
+    w.on = on; w.scene = was[0]; w.menus = was[1]; w.peak = was[2]; w.black = was[3]; w.look = look;
+}
+static Test t1("secondtold", told), t2("secondhalves", halves), t3("secondfiles", installed), t4("secondlight", light);

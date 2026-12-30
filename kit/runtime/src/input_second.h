@@ -18,6 +18,7 @@ struct SecondShared {
     std::atomic<uint32_t> motors, strength, beat;                     // from the second copy: small << 8 | large, how strong in percent; beat grows with every look of its controller thread
     // for second.cpp
     std::atomic<uint32_t> layout, shows, leaves, over; std::atomic<uint64_t> first, second; std::atomic<uint32_t> process; char why[128];
+    std::atomic<uint32_t> hdr; std::atomic<float> hdr_scene, hdr_menus, hdr_peak, hdr_black; std::atomic<uint32_t> hdr_look;      // the first copy's choice for HDR, always as it is now: the two halves of one screen must not differ. hdr: 1 off, 2 on, 0 not said yet
 };
 SecondShared* second_shared();                                        // the first copy makes it, the second one opens it; nullptr: it cannot be had
 const char* second_name();                                            // the value of TMX_SECOND for the second copy

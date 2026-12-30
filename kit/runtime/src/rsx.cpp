@@ -417,6 +417,12 @@ static void graded_too(Chip& c, State& s, u32 used) {
     const Bound was = c.bound; const u32 what = c.what; s32 part[4]; memcpy(part, c.sent.scissor, sizeof part); bool made = false; leave_pass(c); if (target) { c.bound.colour[0] = target; light_target = true; c.new_pictures = true; c.values_old = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); light_target = false; c.values_old = true; c.bound = was; c.what = what; }
     light_graded(c.bound, part, made); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
 }
+// The same for a game with scene_tone. That it goes into light stands in the state for as long, not in light_target: threads that prepare shaders look at that one, too
+static void scene_tone_too(Chip& c, State& s, u32 used) {
+    if (s(0x310) & 1 || (s(0x324) & 0x10101) != 0x10101) return; bool due = false; for (u32 m = used & 0xFFFF; m && !due; m &= m - 1) due = light_tone_due(c.bound, c.unit[std::countr_zero(m)].image.imageView); if (!due) return;
+    const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; if (Image* target = light_tone_target(was)) { c.bound.colour[0] = target; s.reg[0x1FEC >> 2] = curve | 0x10000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); }
+    s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; light_tone_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
 // A draw took the scene on in a game with scene_follow: once more, from twin to twin. That it goes into light stands in the state for as long: light_target is for what is drawn into `side`
 static void follow_too(Chip& c, State& s, u32 used) {
     const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; for (u32 m = used & 0xFFFF; m; m &= m - 1) follow_source(c.unit[std::countr_zero(m)].image.imageView, c.unit[std::countr_zero(m)].image);
@@ -487,7 +493,7 @@ static bool draw(Chip& c, State& s, bool again) {
         moves_note(s, c.vs->place, c.vertex_now, c.vs->info.attributes, c.indexed, c.parts, { c.vs, r.buffer, c.sent_index_buffer, c.offsets[0], (u32)c.geo.topology, c.sent.cull, c.sent.front, c.geo.count, (u32)((c.geo.ready ? c.geo.got.at : index_at) / (c.geo.as_shorts ? 2 : 4)), c.geo.as_shorts ? -(s32)c.geo.lowest : 0, (u8)c.geo.as_shorts, c.geo.indexed, c.geo.restart }, c.vblock); if (std::abs(scene_view[0]) < 0.99f || std::abs(scene_view[1]) < 0.99f) scene_halves = true; }
     else if (moves_on && scene_waits() && c.bound.width == 1280 && c.bound.height == 720 && s(0xA74) & 1 && s(0xA70) & 1 && (std::abs(c.vblock.clip_scale[0]) < 0.99f || std::abs(c.vblock.clip_scale[1]) < 0.99f)) scene_halves = true;      // two players: the next picture is not drawn small either
     if (c.condition == Chip::ASK) c.end_condition(b);
-    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (follows) follow_too(c, s, used); else if (hdr::active) {
+    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (scene_tone) scene_tone_too(c, s, used); if (follows) follow_too(c, s, used); else if (hdr::active) {
         if (scene_curve[0] && !light_target) { VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[n++] = c.unit[std::countr_zero(m)].image.imageView; if (light_put_due(c.bound, v, n)) { leave_pass(c); light_put_out(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } }
         if (scene_graded) graded_too(c, s, used); light_too(c, s, used); }
     return true;

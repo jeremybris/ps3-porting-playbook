@@ -921,7 +921,7 @@ static float scene_near = 0.1f, scene_far = 1000, scene_angle = 1; static double
 // light_scene.inc: the scene's light above white
 static struct LightScene { Surface side{}, single{}, large{}, look{}, soft{}, door{}; VkPipeline white = VK_NULL_HANDLE; VkPipelineLayout white_layout = VK_NULL_HANDLE; VkPipeline lens = VK_NULL_HANDLE; VkPipelineLayout lens_layout = VK_NULL_HANDLE; Surface *of = nullptr, *from = nullptr; Surface* now = nullptr; u64 begun = 0; bool on = false, pending = false, done = false, looked = false, over = false; VkPipeline to[2]{}; VkPipelineLayout layout; u32 told = 0; } lit_scene;      // of: the game's surface that side stands for. from: the surface whose light is in `now`. pending: side is newer than the game's own
 static bool light_image(Surface& l, const Surface& like, u32 w, u32 h);
-static bool light_here() { return lit_scene.on; } static Surface* light_side(Surface* s) { return lit_scene.of == s ? &lit_scene.side : s; } static Surface* light_own(Surface* s) { return s && s != &lit_scene.side ? s : lit_scene.of ? lit_scene.of : s; }
+static bool light_here() { return lit_scene.on && !scene_tone; } static Surface* light_side(Surface* s) { return lit_scene.of == s ? &lit_scene.side : s; } static Surface* light_own(Surface* s) { return s && s != &lit_scene.side ? s : lit_scene.of ? lit_scene.of : s; }
 #include "up_scene.inc"
 #include "edges_scene.inc"
 static void scene_drawn() {                                            // one draw finishes the scene

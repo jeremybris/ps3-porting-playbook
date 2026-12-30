@@ -3,6 +3,7 @@
 // The controllers: input_second.h. When a game joins, what it shows and when it leaves is the port's part.
 #pragma once
 #include "rt.h"
+namespace tmx::input { struct SecondShared; }
 namespace tmx::rt::second {
 enum Layout : u32 { WHOLE, LEFT_RIGHT, TOP_BOTTOM };                  // the first copy has the left or the upper half
 enum Step : u32 { NOBODY, STARTS, PLAYS, LEAVES };
@@ -13,6 +14,7 @@ bool begin(const Variables& with, u32 layout);                        // starts 
 void end();                                                           // it is to leave: the whole window is player 1's at once, and after six seconds it is ended
 Step step(); u32 layout(); void layout_set(u32 layout);               // also while both play
 std::string last_word();                                              // why the last one left; empty: it did not say
+void hdr_tell(input::SecondShared&); void hdr_take(const input::SecondShared&);      // the settings for HDR go over to the second copy by themselves, also while both play
 void part_of(u32 layout, bool second, long width, long height, RECT& r);      // the half of a window's inside
 // ---- the second copy
 bool is();

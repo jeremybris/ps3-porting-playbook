@@ -6,6 +6,12 @@
     ('second', 'for (auto& [n, v] : with) put(n, v); return r;', 'for (auto& [n, v] : with) r.push_back({ n, v }); return r;', 'secondtold'),
     ('second', '(second ? r.left : r.right) = w / 2', '(second ? r.right : r.left) = w / 2', 'secondhalves'),
     ('second', '(second ? r.top : r.bottom) = h / 2', '(second ? r.top : r.bottom) = h / 2 + 1', 'secondhalves'),
+    ('second', 's.hdr = hdr::wish.on ? 2 : 1;', 's.hdr = hdr::wish.on ? 2 : 0;', 'secondlight'),
+    ('second', 'if (!s.hdr) return;', '', 'secondlight'),
+    ('second', 's.hdr_scene = hdr::wish.scene.load();', '', 'secondlight'),
+    ('second', 'hdr::wish.menus = s.hdr_menus.load();', '', 'secondlight'),
+    ('second', 'hdr::wish.peak = s.hdr_peak.load();', '', 'secondlight'),
+    ('second', 'hdr::wish.on = s.hdr == 2;', 'hdr::wish.on = true;', 'secondlight'),
     ('files', 'p.original = installed + s; }', 'p.own = installed + s; }', 'secondfiles'),
     ('files', 'starts(s, "/dev_hdd0/game")) p.original = installed', 'starts(s, "/dev_hdd0")) p.original = installed', 'secondfiles'),
 ]
