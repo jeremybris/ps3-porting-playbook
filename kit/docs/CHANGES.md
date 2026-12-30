@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: bought DLC with the player's licences (.rap)
+Written by an AI (Claude).
+- **Licences go into `updates or DLC`.** A file `CONTENTID.rap` there, in any subfolder, unlocks the DLC with that content ID at the next start. The port still has no keys: copies of the locked files go to the player's own RPCS3 (`--headless --decrypt`), in a folder of ours that is removed afterwards. The plain files lie in `user/unlocked/game/...`, the locked ones where a console has them.
+- **RPCS3's `--decrypt`** (0.0.43, tried): may be given many times in one call, writes `FILE.unedat` beside each file, says 0 also when it failed, and ends at the first file that it cannot unlock. So what counts is the file and its size, which the open head names, and those after a failure are given to it again.
+- **The game** is told that such a file has its licence (`sceNpDrmIsAvailable`), and `cellFsOpen` with the argument for protected files (8 bytes, the number 2) opens the plain one. Before, it would have read the locked bytes.
+- **With `locked_dlc_left_out`** locked files wait in `user/waiting/game/...`, where the game does not see them, until a licence unlocks them. So a licence can come later, and a failure takes nothing away (the first version of this deleted them again, which a review found). What an earlier version of a port left out is looked for once more. DLC that comes in the folder of an update is put with the player's own things, not into the update.
+- A failure is noted for the licence, the locked file and the `rpcs3.exe` together: when one of them is another one, it is tried again. The message does not blame the licence alone.
+- Tests: `tests/brought` (its planted mistakes now also reach `licence.h`; two had not been tried since that file was made), `tests/system/sdata.cpp`, and `np.cpp`, which no longer needs a game with an update.
+- Not tried: bought DLC as real packages (.pkg), only made-up ones; licences of the kind that asks the server. DLC that also needs a key of its game cannot be unlocked this way, and free protected files (kind 3) that a game opens with `cellFsOpen` are still given to it as they are.
+
 ## 30 December 2026: one package for a game with and without its update
 Written by an AI (Claude). Found in a shooter of 2012 whose update most players do not have.
 - **`game_update.txt`** beside `game.txt`: the same port made from the update. One program and one package hold both, and the player's files decide which one the setup makes (`docs/INTERFACE.md`, `[update]`). A port without that file is made as before.

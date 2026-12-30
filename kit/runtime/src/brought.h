@@ -6,6 +6,6 @@
 namespace tmx::rt {
 void saves_place();                                                   // TMX_SAVES
 void content_place();                                                 // TMX_CONTENT
-struct BroughtPackage { std::filesystem::path at; std::string title, folder, version, needs, sum; uint64_t bytes = 0, should = 0; bool patch = false; };      // what the open head of a package says. patch: an update of the game, not DLC
+struct BroughtPackage { std::filesystem::path at; std::string title, content, folder, version, needs, sum; uint64_t bytes = 0, should = 0; bool patch = false; };      // what the open head of a package says. patch: an update of the game, not DLC
 bool read_package(const std::filesystem::path&, BroughtPackage&);     // false: this is no PlayStation 3 package
 }

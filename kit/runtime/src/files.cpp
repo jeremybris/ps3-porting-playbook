@@ -128,7 +128,6 @@ static u64 cut_file(u32 fd, u64 n) { auto f = find(fd); if (!f || !f->write) ret
 
 #define NAME string_at(A(0))
 #define BOTH(number, name, library) static u64 do_##name(Ppu& c, u8* m); SYS(number, name) { return do_##name(c, m); } LIB(library) { return do_##name(c, m); } static u64 do_##name([[maybe_unused]] Ppu& c, [[maybe_unused]] u8* m)
-BOTH(801, fs_open, cellFsOpen) { u32 fd; u64 r = open_file(NAME, A(1), fd); st32(m + A(2), r ? ~0u : fd); return r; }
 BOTH(802, fs_read, cellFsRead) { return file_move(A(0), false, A(1), A64(2), A(3)); }
 BOTH(803, fs_write, cellFsWrite) { return file_move(A(0), true, A(1), A64(2), A(3)); }
 BOTH(804, fs_close, cellFsClose) { return file_close(A(0), false); }
@@ -150,11 +149,19 @@ BOTH(834, fs_chmod, cellFsChmod) { std::wstring w; if (u64 r = host_path(NAME, f
 static std::string plain_of(const std::string& n) {                    // where the decrypted one lies; one that game.txt does not know: where it would be
     std::string s; const bool disc = starts(n, "/dev_bdvd"); if (clean(n, s)) for (auto& d : game_file().data) if (starts(s, (d.place_of == "disc" ? "/dev_bdvd/" : game_folder() + "/") + d.from)) return d.file; return "exe/sdat/" + std::string(disc ? "disc" : "update") + n.substr(n.find_last_of('/')) + ".unedat";
 }
+bool unlocked(const std::string& n, std::wstring& w) {                 // bought DLC that the player's licence has unlocked (brought.cpp)
+    std::string s; if (!clean(n, s) || !starts(s, "/dev_hdd0/game")) return false; w = wide(paths.user + "/unlocked" + s.substr(9)); return exists(w);
+}
 static u32 open_plain(const std::string& n) {                          // the decrypted copy of an encrypted file, as a new open file
-    const std::string plain = plain_of(n); HANDLE h = CreateFileA(plain.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    const std::string plain = plain_of(n); std::wstring w; if (!unlocked(n, w)) w = wide(plain); HANDLE h = CreateFileW(w.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) stop("%s is encrypted and %s is missing", n.c_str(), plain.c_str()); auto f = std::make_shared<File>(); f->h = h; f->disc = true; f->path = n; return add(f);
 }
 u32 open_decrypted(u32 fd) { auto f = find(fd); if (!f) stop("no such open file: %u", fd); return open_plain(f->path); }
+// The fourth argument says that the file is protected: { 2 (64 bits) }, 8 bytes, for one that was bought (the values: RPCS3). It is then read as if it were not; only what is unlocked can be
+BOTH(801, fs_open, cellFsOpen) {
+    const std::string n = NAME; u32 fd = 0; u64 r = open_file(n, A(1), fd); std::wstring w; char head[4]{}; u64 k; if (!r && !(A(1) & 3) && A(3) && A64(4) == 8 && ld64(m + A(3)) == 2 && unlocked(n, w)) if (auto f = find(fd); !transfer(*f, false, (u8*)head, 4, 0, k) && !memcmp(head, "NPD", 4)) { file_close(fd, false); fd = open_plain(n); log("open %s: the unlocked one, as %u", n.c_str(), fd); }
+    st32(m + A(2), r ? ~0u : fd); return r;
+}
 LIB(cellFsSdataOpen) {
     std::string n = NAME; u32 fd = 0; u64 r = open_file(n, 0, fd); if (r) { st32(m + A(2), ~0u); return r; } char head[4]{}; u64 k; { auto f = find(fd); r = transfer(*f, false, (u8*)head, 4, 0, k); }
     if (!r && !memcmp(head, "NPD", 4)) { file_close(fd, false); fd = open_plain(n); }

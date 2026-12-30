@@ -1,2 +1,3 @@
 [('files', 'fd = open_plain(f->path); else if', '; else if', 'sdatabyfd'), ('files', 'else if (u64 r = open_file(f->path, 0, fd)) return r; st32(m + out, fd);', 'st32(m + out, fd ? fd : A(0));', 'sdatabyfd'),
- ('files', '{ file_close(fd, false); fd = open_plain(n); }', 'fd = open_plain(n);', 'sdatabyfd')]
+ ('files', '{ file_close(fd, false); fd = open_plain(n); }', 'fd = open_plain(n);', 'sdatabyfd'),
+ ('files', '&& !memcmp(head, "NPD", 4)) { file_close(fd, false); fd = open_plain(n); log(', ') { file_close(fd, false); fd = open_plain(n); log(', 'boughtdlc'), ('files', 'ld64(m + A(3)) == 2 && unlocked(n, w)', 'false', 'boughtdlc'), ('files', 'A(3) && A64(4) == 8 && ld64(m + A(3)) == 2 && unlocked', 'unlocked', 'boughtdlc')]

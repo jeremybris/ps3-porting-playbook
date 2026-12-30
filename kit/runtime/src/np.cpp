@@ -189,7 +189,7 @@ LIB(sceNpUtilBandwidthTestShutdown) { NpLock l; if (!bandwidth_on) return NP_NOT
 LIB(sceNpEulaCheckEulaStatus) { return !A(0) || !A(3) ? EULA_INVALID_ARGUMENT : NP_OFFLINE; }   // (communication id, version, options, callback, argument): an account's agreements are on the server
 
 // ---- protected files. The licence is written in the open part of the file: free ones (the update's drmcheck.edat is one) need nothing else, bought ones need a licence file of
-// the account that bought them. The port has no such files, so bought content is not available. Whether the caller's key fits is not checked: that takes a secret of the console.
+// the account that bought them (.rap). The port has no keys: what the player's RPCS3 has unlocked with it (brought.cpp) is available, the rest is not. Whether the caller's key fits is not checked: that takes a secret of the console.
 struct HostFile { FILE* f; ~HostFile() { if (f) fclose(f); } bool read(u64 at, void* to, size_t n) { return !_fseeki64(f, (s64)at, SEEK_SET) && fread(to, 1, n, f) == n; } };
 static bool find_licence(HostFile& f, u8* npd) {                      // the "NPD" block: at the start of data files, among the control blocks of programs
     if (!f.read(0, npd, 0x80)) return false; if (!memcmp(npd, "NPD", 4)) return true; if (memcmp(npd, "SCE", 4)) return false;
@@ -200,7 +200,7 @@ static u64 drm_available(u32 path) {
     HostFile f{ _wfopen(w.c_str(), L"rb") }; if (!f.f) return EACCES_; u8 npd[0x80]; if (!find_licence(f, npd)) { log("licence of %s: not a protected file", name.c_str()); return DRM_FORMAT; }
     u32 version = (u32)ld32(npd + 4), licence = (u32)ld32(npd + 8); if (version > 4) return DRM_UNKNOWN_VERSION; if (licence < 1 || licence > 3) return DRM_FORMAT;   // 1 = asks the server, 2 = bought once, 3 = free
     if (ld64(npd + 0x70) || ld64(npd + 0x78)) stop("%s: its licence is limited in time, which is not written yet", name.c_str());
-    log("licence of %s: %s", name.c_str(), licence == 3 ? "free" : "has to be bought, there is none here"); return licence == 3 ? (u64)OK : DRM_LICENSE_NOT_FOUND;
+    log("licence of %s: %s", name.c_str(), licence == 3 ? "free" : unlocked(name, w) ? "bought, and unlocked" : "has to be bought, there is none here"); return licence == 3 || unlocked(name, w) ? (u64)OK : DRM_LICENSE_NOT_FOUND;
 }
 LIB(sceNpDrmIsAvailable) { return drm_available(A(1)); }              // (key*, path); the second one returns sooner on the console
 LIB(sceNpDrmIsAvailable2) { return drm_available(A(1)); }
