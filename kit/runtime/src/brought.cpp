@@ -6,6 +6,7 @@
 #include "rt.h"
 #include "brought.h"
 #include "game_file.h"
+#include "game.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -179,9 +180,13 @@ static std::string unpack(const fs::path&, const BroughtPackage& k, const fs::pa
 static std::string file_name(const fs::path& p) { return utf8(p.filename()); }
 static bool brings_program(const fs::path& folder) { return is_file(folder / "USRDIR/EBOOT.BIN"); }
 enum class About { KEEP, REPLACE, NEVER };                             // PARAM.SFO, what a folder says about itself: a DLC leaves the one that is there, an update brings its own, and beside the port's update there is none
+static u32 left_out;                                                   // since take_in began with a package or folder
+static bool needs_licence(const fs::path& p) {                         // the open head of a protected data file: "NPD", version, kind of licence (1 = asks the server, 2 = bought, 3 = free)
+    char h[12] = {}; std::ifstream f(p, std::ios::binary); return f.read(h, 12) && !memcmp(h, "NPD", 4) && !h[8] && !h[9] && !h[10] && (h[11] == 1 || h[11] == 2);
+}
 static std::string into(const fs::path& from, const fs::path& to, About about, const fs::path& there = {}, u32* count = nullptr) {      // over what is there, as a console installs it; empty = done. there: what this folder has already is left out. All files are ready before the first one is replaced
     std::vector<std::pair<fs::path, fs::path>> v; std::string wrong; std::error_code e; for (auto i = fs::recursive_directory_iterator(from, e); !e && wrong.empty() && i != fs::recursive_directory_iterator(); i.increment(e)) {
-        const fs::path r = i->path().lexically_relative(from), t = to / r, half = with(t, "~coming"); std::error_code x; if (!is_file(i->path()) || (!there.empty() && is_file(there / r))) continue; if (utf8(r) == "PARAM.SFO" && (about == About::NEVER || (about == About::KEEP && fs::exists(t, x)))) continue;
+        const fs::path r = i->path().lexically_relative(from), t = to / r, half = with(t, "~coming"); std::error_code x; if (!is_file(i->path()) || (!there.empty() && is_file(there / r))) continue; if (locked_dlc_left_out && needs_licence(i->path())) { left_out++; continue; } if (utf8(r) == "PARAM.SFO" && (about == About::NEVER || (about == About::KEEP && fs::exists(t, x)))) continue;
         fs::create_directories(t.parent_path(), x); if (!x) v.push_back({ half, t }), fs::copy_file(i->path(), half, fs::copy_options::overwrite_existing, x); if (x) wrong = utf8(t) + ": " + x.message(); else fs::permissions(half, fs::perms::owner_write, fs::perm_options::add, x); }
     if (e && wrong.empty()) wrong = utf8(from) + ": " + e.message(); for (auto& [half, t] : v) { std::error_code x; if (wrong.empty()) { if (is_file(t)) fs::permissions(t, fs::perms::owner_write, fs::perm_options::add, x); if (rename_it(half, t)) continue; wrong = utf8(t) + " is in use"; } fs::remove(half, x); }
     if (count) *count = (u32)v.size(); return wrong;
@@ -209,7 +214,7 @@ static std::string read_me() {
 static void take_in(const fs::path& root, std::vector<std::string>& good, std::vector<std::string>& bad) {
     OneAtATime one; std::error_code e; std::vector<Thing> all; std::vector<std::pair<std::string, std::string>> odd; look(root, root, 3, all, odd); const GameFile& g = game_file(); const fs::path note = from_utf8(paths.user) / "updates_and_dlc.txt", dir = fs::absolute("build/brought", e), games = from_utf8(paths.user) / "dev_hdd0/game", update = from_utf8(paths.update);
     std::string known_ = "\n" + slurp(note); auto seen = [&](const std::string& key) { return known_.find("\n" + key + "\n") != known_.npos; }; auto remember = [&](const std::string& key) { if (key.empty() || seen(key)) return; known_ += key + "\n"; spill(note, known_.substr(1)); };
-    using Things = std::vector<Thing*>; auto finish = [&](const Things& v, const std::string& name, const std::string& wrong, bool for_good) { if (wrong.empty()) good.push_back(name); else bad.push_back(wrong); if (wrong.empty() || for_good) for (auto* t : v) remember(t->key); };      // what cannot fit is said once; what may work the next time is tried again
+    using Things = std::vector<Thing*>; auto finish = [&](const Things& v, const std::string& name, const std::string& wrong, bool for_good) { if (wrong.empty()) good.push_back(name); else bad.push_back(wrong); if (wrong.empty() && left_out) bad.push_back(name + ": " + std::to_string(left_out) + (left_out == 1 ? " file of DLC needs" : " files of DLC need") + " the licence of the account that bought it, and this port cannot use one. That content stays locked; everything else was added"); left_out = 0; if (wrong.empty() || for_good) for (auto* t : v) remember(t->key); };      // what cannot fit is said once; what may work the next time is tried again
     for (auto& [key, why] : odd) if (key.empty() || !seen(key)) { bad.push_back(why); remember(key); }
     // ---- the updates among the packages, the oldest first. Each may need the one before, so those that were taken in already are unpacked again with a new one
     Things steps, packs, folders; for (auto& t : all) { if (t.package && t.p.patch) steps.push_back(&t); else if (!seen(t.key)) (t.package ? packs : folders).push_back(&t); } std::stable_sort(steps.begin(), steps.end(), [](Thing* a, Thing* b) { return a->p.version < b->p.version; }); bool there = update_is_there();
@@ -236,7 +241,7 @@ static void take_in(const fs::path& root, std::vector<std::string>& good, std::v
     for (auto* t : folders) {                                         // the folder of the game may hold an update, DLC or both
         const std::string name = utf8(t->at.lexically_relative(root)), &v = t->p.version; const fs::path to = games / t->folder; const bool own = same_name(t->folder, g.title_id), fits = own && g.has_update && v == g.update_version; if (own && brings_program(t->at) && !fits) { finish({ t }, name, name + ": " + other_program(v) + ". If there is DLC in the same folder, it was not taken either: put it here as a package (.pkg), or as a folder with the files of the DLC alone", true); continue; }
         if (fits && !there) { finish({ t }, name, into(t->at, update, About::REPLACE), false); there = update_is_there(); continue; }
-        if (fits) { u32 count = 0; const std::string wrong = into(t->at, to, About::NEVER, update, &count); if (wrong.empty() && !count) log("updates and DLC: %s is in the game already", name.c_str()), remember(t->key); else finish({ t }, name, wrong, false); continue; }
+        if (fits) { u32 count = 0; const std::string wrong = into(t->at, to, About::NEVER, update, &count); if (wrong.empty() && !count) left_out = 0, log("updates and DLC: %s is in the game already", name.c_str()), remember(t->key); else finish({ t }, name, wrong, false); continue; }
         const std::string now = own ? texts_of(to / "PARAM.SFO")["APP_VER"] : ""; finish({ t }, name, into(t->at, to, own && g.has_update ? About::NEVER : own && v > now ? About::REPLACE : About::KEEP, own && !v.empty() && v < now ? to : fs::path()), false); }
     remove_it(dir);
 }
