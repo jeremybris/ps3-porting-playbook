@@ -25,6 +25,7 @@
 #include "hdr.h"
 #include "colour.h"
 #include <algorithm>
+#include <chrono>
 #include <bit>
 #include <atomic>
 #include <condition_variable>
@@ -285,6 +286,7 @@ struct Surface : Image, Place {
     Form form; Kept kept; bool temporary; Region valid, dirty, hollow; u64 painted; u64 used, checked, settled, bound, looked, remembered, marked; Rect settled_at; bool settled_stencil, old_stencil; u32 aa_x, aa_y; u64 sample[kBands]; std::vector<std::pair<u32, u64>> partly; u8 doubt, lost_beside;      // partly: pages that hold other things too, with a sum of our bytes in them. temporary: a copy in another form or size, for a texture; never dirty
                                                                       // hollow: parts that count as valid although nothing was brought there (strips_are_lost, fetch). settled_stencil: the last writing was only of the stencil; old_stencil: of a copy of a depth picture as colour, its lowest byte (blue) is behind
 };
+static void wide_read(const Image& own); static void wide_over(const Image& own); static void wide_gone(const Surface* s);      // wide_scene.inc
 static u64 paint_clock;                                               // Surface::painted, never the same twice: a texture that was copied out of a picture on the card knows whether it is still the same picture
 static u32 widest_made = kWidestMade, highest_made = kHighestMade; static std::vector<Surface*> surfaces; static u64 stamp = 1, bind_count = 1, surfaces_made = 1; static u32 limit;                // stamp: counts changes of any surface's regions; surfaces_made: made and gone
 static u64 page_stamp[2][0x20000000 >> 16], page_clock = 1; static void touch_pages(Space s, u64 from, u64 to) { page_clock++; for (u64 p = from >> 16; p << 16 < to && p < std::size(page_stamp[0]); p++) page_stamp[s][p] = page_clock; mirror_written(s, from, to); }
@@ -325,6 +327,7 @@ static void mark_old(Surface& s, const Rect& r) {
     static std::vector<u32> own; own.clear(); memory->written(LOCAL, s.offset, (u32)(last(s) - s.offset), own); for (Surface* x : surfaces) if (x != &s && near_to(*x, s) && !x->dirty.empty()) { x->remembered = 0; remember(*x); }
     s.remembered = 0; remember(s); s.marked = s.remembered;
 }
+static void follow_old(const Surface* s); static void light_flush();      // light_scene.inc
 static void news(Surface& s, u32 from, u32 to) {                      // the pages from..to were written
     Rect m[3]; bool any = false; for (u32 p = std::max(from, s.offset >> 12), e = std::min(to, (u32)((last(s) - 1) >> 12) + 1); p < e; p++) {
         u32 n = lines(s, (u64)p << 12, (u64)(p + 1) << 12, m); if (!n) continue;
@@ -336,7 +339,7 @@ static void news(Surface& s, u32 from, u32 to) {                      // the pag
     if (s.doubt & s.lost_beside && s.row == s.pitch) for (u32 end = 0; end < 2; end++) if ((s.doubt & s.lost_beside) >> end & 1) {
         const u32 p = end ? (u32)((last(s) - 1) >> 12) : s.offset >> 12; s.doubt &= ~(1 << end); u32 n = lines(s, (u64)p << 12, (u64)(p + 1) << 12, m); while (n-- > 0) if (cut(s.valid, m[n])) { cut(s.dirty, m[n]); any = true; }
     }
-    if (any) { statistics.found_changed++; stamp++; if (s.valid.size() > 48) s.valid = s.dirty; }
+    if (any) { follow_old(&s); statistics.found_changed++; stamp++; if (s.valid.size() > 48) s.valid = s.dirty; }
 }
 static bool look(Space space, u64 from, u64 to) {                     // takes note of what was written there by others. false: memory cannot tell
     static std::vector<u32> pages; pages.clear(); if (from >= to) return false; u64 since = __rdtsc(); bool told = memory->written(space, (u32)from, (u32)(to - from), pages); statistics.asked++; statistics.ask_ticks += __rdtsc() - since; statistics.pages_written += pages.size(); if (!told) return false;
@@ -382,7 +385,7 @@ static void sample(Surface& s, u64* to) {
 static void check(Surface& s, u64 from = 0, u64 to = 0) {             // from..to: memory that is known to have changed
     if (s.checked == epoch) return; s.checked = epoch; if (exact && s.space == LOCAL) return; if (s.valid.empty()) { sample(s, s.sample); return; }
     if (s.space == MAIN) { if (s.valid != s.dirty) { s.valid = s.dirty; stamp++; } return; }
-    u64 now[kBands]; sample(s, now); for (u32 b = 0; b < kBands; b++) if (now[b] != s.sample[b]) { s.sample[b] = now[b]; u32 n; u64 at = s.offset + spot(s, b, n); if (at < to && from < at + n) continue; Rect r = band(s, b); if (cut(s.valid, r)) stamp++; cut(s.dirty, r); statistics.found_changed++; }
+    u64 now[kBands]; sample(s, now); for (u32 b = 0; b < kBands; b++) if (now[b] != s.sample[b]) { s.sample[b] = now[b]; u32 n; u64 at = s.offset + spot(s, b, n); if (at < to && from < at + n) continue; Rect r = band(s, b); follow_old(&s); if (cut(s.valid, r)) stamp++; cut(s.dirty, r); statistics.found_changed++; }
 }
 // Is there an image where we are about to write, or beside it? If not, what Windows notes about our own writing does no harm: the next look finds the pages and finds no image in them, and textures there are told by touch_pages anyway. So nothing has to be asked or forgotten.
 // A game that sets the constants of its fragment programs by the chip (2,000 writes of 16 bytes a picture) needed 9 of 17 ms for those questions
@@ -447,7 +450,9 @@ static Half half(const Surface& s, const Rect& r, bool looks = false) {      // 
     for (u32 i = 0; i < (both ? 2u : 1u); i++) { VkBufferImageCopy& c = h.copy[h.copies++]; c.bufferOffset = i ? h.colour : 0; c.bufferRowLength = i ? h.s_row : len; c.imageSubresource = { (VkImageAspectFlags)(!s.form.depth ? VK_IMAGE_ASPECT_COLOR_BIT : i ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT), 0, 0, 1 }; c.imageOffset = { (s32)h.host.x0, (s32)h.host.y0, 0 }; c.imageExtent = { h.w, h.h, 1 }; }
     return h;
 }
-static bool eight_bits(const Surface& s) { return s.format == VK_FORMAT_B8G8R8A8_UNORM || s.format == VK_FORMAT_R8G8B8A8_UNORM; } static bool deep(const Surface& s) { return s.form.depth && s.form.bytes == 4; }
+static bool in_floats(const Surface& s);
+static bool eight_bits(const Surface& s) { return s.format == VK_FORMAT_B8G8R8A8_UNORM || s.format == VK_FORMAT_R8G8B8A8_UNORM || in_floats(s); }      // floats: pack.comp takes what a texture gives, without what is above white
+static bool deep(const Surface& s) { return s.form.depth && s.form.bytes == 4; }
 static void look_through(Surface& s, VkPipelineStageFlags2 stage, VkDescriptorImageInfo i[2]) { to_layout(s, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT); i[0] = { stretch_samplers[0], look_at(s, s.kept, {}, VK_IMAGE_VIEW_TYPE_2D, s.format), s.layout }; if (deep(s)) i[1] = { stretch_samplers[0], look_at(s, s.kept, {}, VK_IMAGE_VIEW_TYPE_2D, VK_FORMAT_S8_UINT), s.layout }; }
 static void pack_quickly(Surface& s, Rect r, VkBuffer to, u64 offset, u32 stride, bool host) {
     struct { u32 mode, kx, ky, width, height, x0, y0, row, o_at, keep, set; } p{ (u32)(s.format == VK_FORMAT_R8G8B8A8_UNORM) | (u32)s.numbers << 1 | (u32)s.form.floats << 2, host ? 0 : s.scale.x, s.scale.y, r.x1 - r.x0, r.y1 - r.y0, r.x0, r.y0, stride / 4, (u32)(offset & 255) / 4, s.form.keep, s.form.set }; if (host) { p.x0 = s.across(r.x0); p.y0 = s.edge(r.y0); p.width = s.across(r.x1) - p.x0; p.height = s.edge(r.y1) - p.y0; }
@@ -455,14 +460,16 @@ static void pack_quickly(Surface& s, Rect r, VkBuffer to, u64 offset, u32 stride
     VkCommandBuffer c = cb(); vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, pack_pipelines[deep(s)]); vkCmdPushDescriptorSetKHR(c, VK_PIPELINE_BIND_POINT_COMPUTE, pack_layout, 0, deep(s) ? 3 : 2, w); vkCmdPushConstants(c, pack_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p); vkCmdDispatch(c, (p.width + 15) / 16, (p.height + 3) / 4, 1);
 }
 static void pack(Surface& s, Rect r, VkBuffer to, u64 offset, u32 stride, bool host) {
-    if (host && (s.across(r.x0) == s.across(r.x1) || s.edge(r.y0) == s.edge(r.y1))) return; if (eight_bits(s) || deep(s)) { pack_quickly(s, r, to, offset, stride, host); return; }
+    wide_read(s); if (host && (s.across(r.x0) == s.across(r.x1) || s.edge(r.y0) == s.edge(r.y1))) return; if (eight_bits(s) || deep(s)) { pack_quickly(s, r, to, offset, stride, host); return; }
     Half h = half(s, r, !host); if (h.colour + h.stencil > kPiece && r.y1 - r.y0 > 1) { u32 m = (r.y0 + r.y1) / 2; pack(s, { r.x0, r.y0, r.x1, m }, to, offset, stride, host); pack(s, { r.x0, m, r.x1, r.y1 }, to, offset + (u64)stride * (host ? s.edge(m) - s.edge(r.y0) : m - r.y0), stride, host); return; }
     VkBuffer t = scratch_buffer(0, h.colour + h.stencil); to_layout(s, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); step(); vkCmdCopyImageToBuffer(cb(), s.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t, h.copies, h.copy); step();
     Push p{}; p.grid = host ? 0 : 2; p.width = host ? h.w : r.x1 - r.x0; p.height = host ? h.h : r.y1 - r.y0; if (!host) { p.out_x = r.x0; p.out_y = r.y0; p.in_x = h.host.x0; p.in_y = h.host.y0; } p.bytes = s.form.bytes; p.swap = s.form.unit; p.in_row = h.row; p.out_row = stride; p.keep = turned(s.form.keep, p.swap); p.set = turned(s.form.set, p.swap);
     if (p.bytes == 2) { p.keep = (p.keep & 0xFFFF); p.set &= 0xFFFF; } convert(p, { t, 0, h.colour }, { to, offset, (u64)stride * p.height }, s.scale);
 }
+static Surface* floats_door(Surface& s); static void floats_through(Surface& door, Surface& s, const Rect& host);      // light_scene.inc
 static void unpack(VkBuffer from, u64 offset, u32 stride, Surface& s, Rect r, bool host) {
-    Half h = half(s, r); if (!h.w || !h.h) return; if (h.colour + h.stencil > kPiece && r.y1 - r.y0 > 1) { u32 m = (r.y0 + r.y1) / 2; unpack(from, offset, stride, s, { r.x0, r.y0, r.x1, m }, host); unpack(from, offset + (u64)stride * (host ? s.edge(m) - s.edge(r.y0) : m - r.y0), stride, s, { r.x0, m, r.x1, r.y1 }, host); return; }
+    if (in_floats(s)) { const Half h = half(s, r); Surface* d = h.w && h.h ? floats_door(s) : nullptr; if (d) { unpack(from, offset, stride, *d, r, host); floats_through(*d, s, h.host); } return; }      // eight bits of memory: through a picture of eight bits
+    wide_over(s); Half h = half(s, r); if (!h.w || !h.h) return; if (h.colour + h.stencil > kPiece && r.y1 - r.y0 > 1) { u32 m = (r.y0 + r.y1) / 2; unpack(from, offset, stride, s, { r.x0, r.y0, r.x1, m }, host); unpack(from, offset + (u64)stride * (host ? s.edge(m) - s.edge(r.y0) : m - r.y0), stride, s, { r.x0, m, r.x1, r.y1 }, host); return; }
     VkBuffer t = scratch_buffer(0, h.colour + h.stencil); step();
     for (u32 i = 0; i < h.copies; i++) {
         Push p{}; p.mode = h.stencil ? 1 + i : 0; p.real = s.form.floats ? 2 : 0; p.grid = host ? 0 : 1; p.width = h.w; p.height = h.h; if (!host) { p.out_x = h.host.x0; p.out_y = h.host.y0; p.in_x = r.x0; p.in_y = r.y0; } p.bytes = s.form.bytes; p.swap = s.form.unit; p.in_row = stride; p.out_row = i ? h.s_row : h.row; p.keep = s.form.keep; p.set = s.form.set;
@@ -482,7 +489,7 @@ static VkPipeline make_drawing(VkFormat f, const u32* code, size_t bytes, bool o
     VkGraphicsPipelineCreateInfo g{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; g.pNext = &o; g.stageCount = 2; g.pStages = s; g.pVertexInputState = &v; g.pInputAssemblyState = &a; g.pViewportState = &p; g.pRasterizationState = &r; g.pMultisampleState = &ms; g.pColorBlendState = &b; g.pDynamicState = &ds; g.layout = with ? with : stretch_layout; VkPipeline l; must(vkCreateGraphicsPipelines(device.device, device.cache, 1, &g, nullptr, &l), "making a pipeline"); for (VkShaderModule x : m) vkDestroyShaderModule(device.device, x, nullptr); return l;
 }
 static void draw_into(Image& to, VkRect2D area, bool clear, VkPipeline l, const VkDescriptorImageInfo* i, u32 images, VkPipelineLayout with = VK_NULL_HANDLE) {
-    to_layout(to, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT); render_end(); state_count++;
+    wide_over(to); to_layout(to, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT); render_end(); state_count++;
     VkRenderingAttachmentInfo a{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO }; a.imageView = to.view; a.imageLayout = to.layout; a.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD; a.storeOp = VK_ATTACHMENT_STORE_OP_STORE; a.clearValue.color.float32[3] = 1; VkRenderingInfo r{ VK_STRUCTURE_TYPE_RENDERING_INFO }; r.renderArea = clear ? VkRect2D{ {}, { to.width, to.height } } : area; r.layerCount = 1; r.colorAttachmentCount = 1; r.pColorAttachments = &a;
     VkCommandBuffer c = cb(); vkCmdBeginRendering(c, &r); VkViewport v{ 0, 0, (float)to.width, (float)to.height, 0, 1 }; vkCmdSetViewport(c, 0, 1, &v); vkCmdSetScissor(c, 0, 1, &area); vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, l);
     VkWriteDescriptorSet w[4]; for (u32 n = 0; n < images; n++) { w[n] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w[n].dstBinding = n; w[n].descriptorCount = 1; w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &i[n]; } vkCmdPushDescriptorSetKHR(c, VK_PIPELINE_BIND_POINT_GRAPHICS, with ? with : stretch_layout, 0, images, w);
@@ -495,9 +502,9 @@ static bool rescale(Surface& a, const Rect& p, Surface& b, const Rect& q);
 // From one image to another. Both rectangles are in bytes, on whole pixels, equally large.
 static void hdr_copied(Surface& a, Surface& b, const float (&start)[2], const float (&pace)[2]);      // hdr_window.h
 static void transfer(Surface& a, const Rect& from, Surface& b, const Rect& to) {
-    Rect p = pixels(a, from), q = pixels(b, to); s32 dx = (s32)p.x0 - (s32)q.x0, dy = (s32)p.y0 - (s32)q.y0; bool same = a.scale == b.scale && a.form.bytes == b.form.bytes && !((s64)dx * a.scale.x % kOne) && !((s64)dy * a.scale.y % kOne); statistics.transfers++;      // same: host pixels fall on host pixels
+    wide_read(a); wide_over(b); Rect p = pixels(a, from), q = pixels(b, to); s32 dx = (s32)p.x0 - (s32)q.x0, dy = (s32)p.y0 - (s32)q.y0; bool same = a.scale == b.scale && a.form.bytes == b.form.bytes && !((s64)dx * a.scale.x % kOne) && !((s64)dy * a.scale.y % kOne); statistics.transfers++;      // same: host pixels fall on host pixels
     b.numbers = deep(a) || a.numbers; if (same && (b.across(q.x0) == b.across(q.x1) || b.edge(q.y0) == b.edge(q.y1))) return; if (!(a.scale == b.scale) && rescale(a, p, b, q)) return;
-    if (same && &a != &b && a.form.unit == b.form.unit && a.form.depth == b.form.depth && a.form.floats == b.form.floats && a.form.keep == b.form.keep && a.form.set == b.form.set && (a.format == b.format || !a.form.depth)) {
+    if (same && &a != &b && a.form.unit == b.form.unit && a.form.depth == b.form.depth && a.form.floats == b.form.floats && a.form.keep == b.form.keep && a.form.set == b.form.set && in_floats(a) == in_floats(b) && (a.format == b.format || !a.form.depth)) {
         VkImageCopy c{}; c.srcSubresource = { a.aspects, 0, 0, 1 }; c.dstSubresource = { b.aspects, 0, 0, 1 }; c.srcOffset = { (s32)a.across(p.x0), (s32)a.edge(p.y0), 0 }; c.dstOffset = { (s32)b.across(q.x0), (s32)b.edge(q.y0), 0 }; c.extent = { a.across(p.x1) - a.across(p.x0), a.edge(p.y1) - a.edge(p.y0), 1 };
         to_layout(a, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); to_layout(b, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT); render_end(); vkCmdCopyImage(cb(), a.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c); return;
     }
@@ -527,7 +534,7 @@ static void tell_stores(const std::vector<Surface*>& list) {
     for (Surface* s : list) if (!s->dirty.empty()) { told++; const Surface* f = store_for; log("STORE, picture %llu, %s: %X %ux%u pitch %u format %u%s%s, dirty rows %u to %u (part %u..%u, %u..%u; valid %s)%s%X %ux%u pitch %u format %u%s", (unsigned long long)frame, store_why, s->offset, s->w, s->h, s->pitch, (u32)s->form.format, s->swizzled ? " swizzled" : "", s->temporary ? " temporary" : "", s->dirty.front().y0, s->dirty.back().y1, store_part.x0, store_part.x1, store_part.y0, store_part.y1, f && covers(f->valid, whole(*f)) ? "all" : "not all", f ? "; for " : "; nobody ", f ? f->offset : 0, f ? f->w : 0, f ? f->h : 0, f ? f->pitch : 0, f ? (u32)f->form.format : 0, f && f->swizzled ? " swizzled" : ""); }
 }
 static void fences_written(u32 begin, u64 end);
-static void store(const std::vector<Surface*>& list) {                // everything dirty in these: images -> memory, and waits
+static void store(const std::vector<Surface*>& list) { light_flush();                // everything dirty in these: images -> memory, and waits
     tell_stores(list); store_for = nullptr; store_why = "";
     if (watch_spot) for (Surface* s : list) if (!s->dirty.empty() && s->space == LOCAL && s->offset <= watch_spot && last(*s) > watch_spot) { std::string t; char b[80]; for (auto& d : s->dirty) { snprintf(b, sizeof b, " (%u..%u, rows %u..%u)", d.x0, d.x1, d.y0, d.y1); t += b; } log("SPOT store of %X %ux%u pitch %u format %u%s, dirty%s", s->offset, s->w, s->h, s->pitch, (u32)s->form.format, s->temporary ? " temporary" : "", t.c_str()); }
     struct Job { Surface* s; Rect bytes, r; u32 stride; u64 at; Direct to; }; static std::vector<Job> jobs; jobs.clear(); u64 size = 0;
@@ -542,7 +549,7 @@ static void store(const std::vector<Surface*>& list) {                // everyth
         u64 from = j.at + (j.bytes.x0 - j.r.x0 * s.bytes); own.clear(); if (line == s.pitch && line == j.stride) own.push_back({ from, j.to.at, (u64)line * rows }); else for (u32 y = 0; y < rows; y++) own.push_back({ from + (u64)y * j.stride, j.to.at + (u64)y * s.pitch, line });
         vkCmdCopyBuffer(cb(), near_buffer, j.to.buffer, (u32)own.size(), own.data()); u64 t = last_row(j) + line - tail(j); moves.push_back({ t, t, tail(j) }); statistics.direct += (u64)line * rows;
     }
-    vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, (u32)moves.size(), moves.data()); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit()); statistics.stores++; statistics.stored += size;
+    vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, (u32)moves.size(), moves.data()); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); { const auto since = std::chrono::steady_clock::now(); wait_done(submit()); static const bool priced = getenv("TMX_STORES") != nullptr; if (priced) log("STORE, picture %llu, waited %.2f ms for the last ones", (unsigned long long)frame, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count()); } statistics.stores++; statistics.stored += size;
     bool wrong = false; for (Job& j : jobs) if (j.to.buffer) { const u8* m = memory->at(j.s->space, first(j) + (j.bytes.y1 - j.bytes.y0 - 1) * j.s->pitch + j.bytes.x1 - j.bytes.x0 - tail(j), tail(j)); wrong |= !m || memcmp(m, readback.data + last_row(j) + j.bytes.x1 - j.bytes.x0 - tail(j), tail(j)); }
     if (wrong) { direct_failed("a picture did not arrive"); VkBufferCopy move{ 0, 0, size }; step(); vkCmdCopyBuffer(cb(), near_buffer, readback.buffer, 1, &move); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit()); for (Job& j : jobs) j.to = {}; }
     for (Job& j : jobs) {
@@ -561,23 +568,31 @@ static void drop_spares(u64 older_than) { for (size_t i = spares.size(); i-- > 0
 static VkImageUsageFlags usage_of(const Form& f, bool temporary) { VkImageUsageFlags u = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT; if (!temporary || f.format == VK_FORMAT_B8G8R8A8_UNORM) u |= f.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT; return u; }      // copies too: depth is drawn into them
 static void put_away(Surface& s) {
     if (spares.size() >= kSpares) { size_t old = 0; for (size_t i = 1; i < spares.size(); i++) if (spares[i].since < spares[old].since) old = i; retire(spares[old].image, spares[old].kept); spares.erase(spares.begin() + old); }
-    spares.push_back({ (Image&)s, std::move(s.kept), std::max(1u, grown(s.w, s.scale.x)), std::max(1u, grown(s.h, s.scale.y)), s.form.format, usage_of(s.form, s.temporary), frame }); s.kept = {};
+    spares.push_back({ (Image&)s, std::move(s.kept), std::max(1u, grown(s.w, s.scale.x)), std::max(1u, grown(s.h, s.scale.y)), in_floats(s) ? s.format : s.form.format, usage_of(s.form, s.temporary), frame }); s.kept = {};
 }
 static bool take_again(Surface& s, u32 w, u32 h, VkFormat format, VkImageUsageFlags usage) {      // its layout and last use come along, so the next barrier is right
     for (size_t i = spares.size(); i-- > 0;) if (Spare& x = spares[i]; x.w == w && x.h == h && x.format == format && x.usage == usage) { (Image&)s = x.image; s.kept = std::move(x.kept); spares.erase(spares.begin() + i); statistics.images_again++; return true; } return false;
 }
-static void light_gone(const Surface* s); static bool light_begin(Surface& a, bool anew); static bool light_curve_scene(const State& st, Surface& a, u32 anew); static void light_flush(); static Surface* light_seen(); static void light_looked(); static bool light_here(); static Surface* light_side(Surface* s); static Surface* light_own(Surface* s);      // light_scene.inc
-static void remove(Surface* s) { surfaces_made++; hdr_gone(s); light_gone(s); put_away(*s); surfaces.erase(std::find(surfaces.begin(), surfaces.end(), s)); delete s; stamp++; }
+static void light_gone(const Surface* s); static bool light_begin(Surface& a, bool anew); static bool light_curve_scene(const State& st, Surface& a, u32 anew); static void light_flush(); static Surface* light_seen(); static void light_looked(); static bool light_here(); static Surface* light_side(Surface* s); static Surface* light_own(Surface* s); static bool follow_scene(Surface& a, const Bound& b, bool anew); static bool follow_any(); static void light_drawn(const Image* i);      // light_scene.inc
+static bool wide_size(const Bound& b, u32 across, u32 down); static Image* wide_begin(Surface& s, bool anew); static void wide_drawn(const Image* i); static Surface* wide_look(const Surface& own); static Surface* wide_own(Surface* s);
+struct Wide { Surface* of; Surface twin{}; bool ahead = false, behind = true; };      // ahead: the twin is newer. behind: the game's own is
+static bool wide_on; static std::vector<Wide*> wides; static Wide* wide_twin(const Image* i) { for (Wide* w : wides) if (&w->twin == i) return w; return nullptr; }
+static void remove(Surface* s) { surfaces_made++; hdr_gone(s); light_gone(s); wide_gone(s); put_away(*s); surfaces.erase(std::find(surfaces.begin(), surfaces.end(), s)); delete s; stamp++; }
+// gpu.h, scene_place. On paper such a surface keeps the game's format, so that everything finds it as before; only the image is another one
+static bool scene_floats; static struct { Surface* s = nullptr; u32 w = 0, h = 0; } floats_seen;      // scene_floats: now. floats_seen: this draw looked at it, a picture of w x h of the console's pixels
+static bool in_floats(const Surface& s) { return s.format == VK_FORMAT_R16G16B16A16_SFLOAT && s.form.format == VK_FORMAT_B8G8R8A8_UNORM; }
+static bool of_floats(const Place& p) { return p.space == LOCAL && !p.swizzled && ((p.offset == scene_place && p.pitch == scene_pitch) || (p.offset == scene_copy_place && p.pitch == scene_copy_pitch)); }
+static bool for_floats(const Place& p, const Form& f) { return scene_floats && f.format == VK_FORMAT_B8G8R8A8_UNORM && of_floats(p); }
 static Surface* make(const Place& p, const Form& f, bool temporary, Scale z) {
     if (!temporary) take_interest(p.space, p.offset, last(p));         // from its first moment on: what was written there before is no news for it, and what comes later is
     if (!temporary && exact && p.space == LOCAL) look(LOCAL, p.offset, last(p));      // also where somebody was watching before: small writes of our own with no image near are still on Windows' list (after_memory), and the next look would take this picture away for them
     if (!temporary) { widest_made = std::max(widest_made, p.w); highest_made = std::max(highest_made, p.h); } const u32 host_w = std::max(1u, grown(p.w, z.x)), host_h = std::max(1u, grown(p.h, z.y)); if (host_w > limit || host_h > limit) { static u32 told; if (told++ < 5) log("a picture of %ux%u does not fit the GPU at this scale", p.w, p.h); return nullptr; }
-    Surface* s = new Surface{}; (Place&)*s = p; s->scale = z; s->form = f; s->temporary = temporary; s->aa_x = s->aa_y = 1; s->used = frame; VkImageCreateInfo c{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = f.format; c.extent = { host_w, host_h, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = VK_SAMPLE_COUNT_1_BIT; c.tiling = VK_IMAGE_TILING_OPTIMAL;
+    Surface* s = new Surface{}; (Place&)*s = p; s->scale = z; s->form = f; s->temporary = temporary; s->aa_x = s->aa_y = 1; s->used = frame; VkImageCreateInfo c{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; const bool floats = for_floats(p, f); c.format = floats ? VK_FORMAT_R16G16B16A16_SFLOAT : f.format; c.extent = { host_w, host_h, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = VK_SAMPLE_COUNT_1_BIT; c.tiling = VK_IMAGE_TILING_OPTIMAL;
     c.usage = usage_of(f, temporary);
-    static const VkFormat ways[2][2] = { { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB }, { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB } }; VkImageFormatListCreateInfo fl{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO }; fl.viewFormatCount = 2; for (auto& w : ways) if (w[0] == f.format) { fl.pViewFormats = w; c.pNext = &fl; c.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT; }
+    static const VkFormat ways[2][2] = { { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB }, { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB } }; VkImageFormatListCreateInfo fl{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO }; fl.viewFormatCount = 2; for (auto& w : ways) if (!floats && w[0] == f.format) { fl.pViewFormats = w; c.pNext = &fl; c.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT; }
     if (!spares.empty() || surfaces.size() > 8) for (u32 round = 0; round < 2; round++) {
         if (take_again(*s, c.extent.width, c.extent.height, c.format, c.usage)) { surfaces.push_back(s); sample(*s, s->sample); s->checked = epoch; stamp++; return s; }
-        Surface* gone = nullptr; for (Surface* x : surfaces) if (x->valid.empty() && x->dirty.empty() && x->used < frame && x->bound != bind_count && x->form.format == f.format && x->temporary == temporary && std::max(1u, grown(x->w, x->scale.x)) == c.extent.width && std::max(1u, grown(x->h, x->scale.y)) == c.extent.height) gone = x; if (!gone) break; remove(gone);      // its picture was overwritten in another shape
+        Surface* gone = nullptr; for (Surface* x : surfaces) if (x->valid.empty() && x->dirty.empty() && x->used < frame && x->bound != bind_count && x->form.format == f.format && in_floats(*x) == floats && x->temporary == temporary && std::max(1u, grown(x->w, x->scale.x)) == c.extent.width && std::max(1u, grown(x->h, x->scale.y)) == c.extent.height) gone = x; if (!gone) break; remove(gone);      // its picture was overwritten in another shape
     }
     if (!make_image(*s, s->kept, c)) { static u32 told; if (told++ < 5) log("no image of %ux%u in Vulkan's format %u", c.extent.width, c.extent.height, f.format); size_squeeze(); delete s; return nullptr; } s->view = make_view(*s, s->aspects, {}, VK_IMAGE_VIEW_TYPE_2D, s->format); surfaces.push_back(s); surfaces_made++; sample(*s, s->sample); s->checked = epoch; stamp++; statistics.surfaces_made++; return s;
 }
@@ -592,6 +607,11 @@ static bool whole_lines(const Surface& s, const Rect& r, Rect& out) {
 }
 // strips_are_lost (gpu.h): what is left of an old picture in the strip beside a new one with lines of another length, less than a quarter of each line, is of no use to anybody: it is not saved. What lies in front of and behind the new picture stays right
 static bool crumbs(const Surface& x, const Surface& s) { return strips_are_lost && !s.swizzled && !like(x, s) && (!x.swizzled || x.form.depth); }
+// scratch_memory (gpu.h): x is an old picture of another shape in the memory where the game makes one small picture over the other
+static bool scrap(const Surface& x, const Surface& s) {
+    static const bool off = [] { const char* e = getenv("TMX_SCRATCH"); return e && !atoi(e); }(); auto inside = [](const Surface& a) { return a.space == LOCAL && a.offset >= scratch_memory[0] && last(a) <= scratch_memory[1]; };
+    return !off && scratch_memory[1] && !s.swizzled && !s.temporary && inside(x) && inside(s) && !like(x, s);
+}
 static bool can_reshape(Surface& x, const Surface& s, const Region& need, std::vector<Reshape>& jobs) {      // all that is newer in x, as far as s needs it; false: over memory. s: on whole pixels, four bytes at least
     const size_t before = jobs.size(); if (x.swizzled || s.swizzled || x.temporary || x.pitch % 4 || s.pitch % 4 || x.offset % 4 || s.offset % 4) return false; const u32 unit = std::max({ 4u, s.bytes, x.bytes });
     for (const Rect& dirty : x.dirty) for (const Rect& n : need) { Rect d = dirty; if (!in_one_piece(x, d) && !whole_lines(x, dirty, d)) d = dirty;
@@ -615,6 +635,7 @@ static void fetch(Surface& s, const Rect& want, bool to_draw = false) {      // 
     for (const Rect& n : need) if (touches(s.dirty, n)) later_store(&s);                              // a pixel of which one half is newer here and the other one elsewhere
     for (Surface* x : surfaces) if (x != &s && near_to(*x, s)) {
         if (to_draw && x->swizzled && crumbs(*x, s) && !x->dirty.empty()) { Rect m[3]; for (const Rect& d : x->dirty) for (u32 k = lines(s, x->offset + d.x0, x->offset + d.x1, m); k-- > 0;) { cut(need, m[k]); add(s.valid, m[k]); add(s.hollow, m[k]); } continue; }      // what the bytes of a shadow map would be as ordinary pixels does not matter either; the map itself stays right until something is drawn there
+        if (to_draw && !x->dirty.empty() && scrap(*x, s)) { Rect m[3], i; for (const Rect& d : x->dirty) for (u32 k = lines(s, x->offset + (u64)d.y0 * x->pitch + d.x0, x->offset + (u64)(d.y1 - 1) * x->pitch + d.x1, m); k-- > 0;) { static Region now; now = need; for (const Rect& n : now) if (meet(m[k], n, i)) { i.x0 = i.x0 / s.bytes * s.bytes; i.x1 = std::min(align(i.x1, s.bytes), n.x1); cut(need, i); add(s.valid, i); add(s.hollow, i); } } continue; }      // what it left there does not matter to who draws; whoever reads a part that was not drawn on still gets the bytes (hollow)
         check(*x); if (x->dirty.empty()) continue; if (!like(*x, s)) { if (can_reshape(*x, s, need, shapes)) continue; for (const Rect& n : need) { u64 a = s.offset + (u64)n.y0 * s.pitch + n.x0, b = s.offset + (u64)(n.y1 - 1) * s.pitch + n.x1; if (a < last(*x) && x->offset < b) { later_store(x); break; } } continue; }
         Rect m[2], i, back[2]; for (const Rect& d : x->dirty) for (u32 k = onto(*x, d, s, m); k-- > 0;) for (const Rect& n : need) if (meet(m[k], n, i) && (!on_pixels(s, i) || onto(s, i, *x, back) != 1 || !on_pixels(*x, back[0]))) later_store(x);
     }
@@ -642,12 +663,14 @@ static void begin_anew(Surface& s, const Rect& all) {                 // like fe
     take_interest(s.space, s.offset, last(s)); if (exact && s.space == LOCAL && s.looked != frame) { s.looked = frame; look(LOCAL, s.offset, last(s)); } s.used = frame; check(s); if (covers(s.valid, all)) return; written(s, all); statistics.begun_anew++;
 }
 static void written(Surface& s, const Rect& r, bool only_stencil) {
+    if (follow_any()) { follow_old(&s); for (Surface* x : surfaces) if (x != &s && near_to(*x, s) && (u64)s.offset + (u64)r.y0 * s.pitch < last(*x) && x->offset < (u64)s.offset + (u64)r.y1 * s.pitch) follow_old(x); }
     s.painted = ++paint_clock; if (r.y0 == 0) s.doubt &= ~1, s.lost_beside &= ~1; if (r.y1 >= s.h) s.doubt &= ~2, s.lost_beside &= ~2;      // what is drawn there now is newer than what was written
     if (s.settled == stamp && s.settled_at == r && (only_stencil || !s.settled_stencil)) return; bool changed = !covers(s.dirty, r); if (!s.hollow.empty()) cut(s.hollow, r);
     for (size_t i = 0; i < surfaces.size(); i++) if (Surface* x = surfaces[i]; x != &s && near_to(*x, s) && !x->valid.empty()) {
         if (like(*x, s)) { Rect m[2]; const bool keeps = only_stencil && shows_stencil(*x, s); for (u32 k = onto(s, r, *x, m); k-- > 0;) if (keeps) x->old_stencil |= touches(x->valid, m[k]); else if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); changed = true; } } else { Rect w; bool one = whole_lines(s, r, w); if (!one) { if (crumbs(*x, s) && s.row == s.pitch && (u64)(r.x1 - r.x0) * 4 >= (u64)s.row * 3) one = true, w = { 0, r.y0, s.row, r.y1 }; else w = r; } u64 a = s.offset + (u64)w.y0 * s.pitch + w.x0, b = s.offset + (u64)(w.y1 - 1) * s.pitch + w.x1; if (a >= last(*x) || x->offset >= b) continue;
             if (shadows_leave_nothing && x->swizzled && x->form.depth && !s.form.depth && s.offset + (u64)r.y0 * s.pitch + r.x0 < last(*x) && x->offset < s.offset + (u64)(r.y1 - 1) * s.pitch + r.x1) { x->dirty.clear(); x->valid.clear(); changed = true; continue; }
             if (one) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } if (gone) { changed = true; if (!(w == r)) { if (s.dirty.empty()) { mark_old(s, w); remember(s); } add(s.valid, w); add(s.dirty, w); cut(s.hollow, w); } } continue; }      // every byte from a to b is new, or is right here. Of a folded picture (a shadow map) the rest stays valid too: its bytes lie in one row; a game may still read them
+            if (scrap(*x, s)) { Rect m[3]; bool gone = false; for (u32 k = lines(*x, a, b, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); gone = true; } changed |= gone; continue; }
             if (!x->dirty.empty()) { statistics.forced_stores++; store_for = &s; store_why = "drawn over"; store_part = r; store(x); } x->valid.clear(); changed = true; }
     }
     if (changed) { if (s.dirty.empty()) { mark_old(s, r); remember(s); } add(s.valid, r); add(s.dirty, r); stamp++; if (s.dirty.size() > 24) store(&s); if (s.valid.size() > 48) s.valid = s.dirty; } s.settled = stamp; s.settled_at = r; s.settled_stencil = only_stencil;
@@ -656,7 +679,7 @@ static void memory_changed(const Place& p) {                          // rows of
     for (Surface* x : surfaces) if (near_to(*x, p) && !x->valid.empty()) {
         Rect m[3]; bool any = false; if (like(*x, p) && !p.swizzled) { for (u32 k = onto(p, whole(p), *x, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); any = true; } }
         else for (u32 y = 0; y < p.rows; y++) for (u32 k = lines(*x, p.offset + (u64)y * p.pitch, p.offset + (u64)y * p.pitch + p.row, m); k-- > 0;) if (cut(x->valid, m[k])) { cut(x->dirty, m[k]); any = true; }
-        if (any) stamp++; if (x->valid.size() > 48) { if (x->dirty.size() > 24) store(x); x->valid = x->dirty; }
+        if (any) stamp++, follow_old(x); if (x->valid.size() > 48) { if (x->dirty.size() > 24) store(x); x->valid = x->dirty; }
     }
     after_memory(p);
 }
@@ -680,7 +703,10 @@ static bool in_scene_or_depth(const Bound& b) { return b.width == 1280 && b.heig
 // A game whose scene is what goes into a target with two samples a pixel, 1280x720 (scene_two_samples). The first draw after it into a plain 1280x720 makes one of the two: the finished scene, still small. What is drawn there later, glow and signs, asks for the same
 // place at full size, and rescale() brings it up on the way, through the upscaler (up_scene.inc). scene_step: 0 not yet in this picture, 1 the scene, 2 the draw that finishes it, 3 behind it
 static u32 scene_step; static bool scene_comes; bool scene_open() { return scene_step == 1; } bool scene_waits() { return scene_marked && !scene_step; } Image* scene_depth; float scene_view[8];
+// A blur takes its few samples so many pixels of the console's apart that the filter just closes the gaps between them. In a picture of twice the size there are gaps, and a fine grid shows (helpers_as_console). The pictures it is made of and laid onto keep their size
+static bool helper(const State& st, u32 w, u32 h, u32 colours) { return colours && w <= helpers_as_console[0] && h <= helpers_as_console[1] && (st(0x208) & 31) == 11; }
 static Scale scale_of_targets(const State& st, u32 w, u32 h, u32 colours) {
+    if (helper(st, w, h, colours)) return { std::min(kx, kOne), std::min(ky, kOne) };
     if (const bool large = upscale::ratio_now() > 0; scene_two_samples && (large || photo::hooks.load(std::memory_order_relaxed))) {      // the photo mode wants to know when the scene is complete, too
         const bool twice = st(0x208) >> 12 & 15, whole_size = w == 1280 && h == 720; if (twice && whole_size) scene_step = 1; else if (scene_step == 1 && whole_size && colours) scene_step = 2; else if (!(scene_step == 2 && whole_size)) { if (scene_step) scene_step = 3; }
         return large && (scene_step == 1 || scene_step == 2) ? scene_scale : whole_scale();
@@ -701,7 +727,7 @@ static void over_a_shadow(Surface& s, const Rect& used) {
 bool bind_targets(const State& st, Bound& out, u32 want, u32 anew) {   // anew: these targets (bits as in want) are cleared entirely right after
     memory = st.memory; ask(); static const u16 at[25] = { 0x18C, 0x194, 0x198, 0x1B4, 0x1B8, 0x200, 0x204, 0x208, 0x20C, 0x210, 0x214, 0x218, 0x21C, 0x220, 0x22C, 0x280, 0x284, 0x288, 0x28C, 0x3B0, 0x208, 0x208, 0x208, 0x208, 0x208 };
     bool same = now_stamp == stamp && now_epoch == epoch && now_want == want && now_scene == in_scene; for (u32 i = 0; i < 20; i++) { u32 x = st(at[i]); same &= now_registers[i] == x; now_registers[i] = x; } if (same) { out = now_bound; return true; }
-    Bound b{}; now_stamp = 0; u32 f = st(0x208), kind = f >> 8 & 15, aa = f >> 12 & 15, on = st(0x220), ax = aa ? 2 : 1, ay = aa >= 4 ? 2 : 1; b.width = (st(0x200) & 0xFFFF) + (st(0x200) >> 16); b.height = (st(0x204) & 0xFFFF) + (st(0x204) >> 16); out = b; if (!b.width || !b.height) return false; bool swizzled = kind == 2; u32 lw = 1u << (f >> 16 & 15), lh = 1u << (f >> 24 & 15);
+    floats_seen = {}; Bound b{}; now_stamp = 0; u32 f = st(0x208), kind = f >> 8 & 15, aa = f >> 12 & 15, on = st(0x220), ax = aa ? 2 : 1, ay = aa >= 4 ? 2 : 1; b.width = (st(0x200) & 0xFFFF) + (st(0x200) >> 16); b.height = (st(0x204) & 0xFFFF) + (st(0x204) >> 16); out = b; if (!b.width || !b.height) return false; bool swizzled = kind == 2; u32 lw = 1u << (f >> 16 & 15), lh = 1u << (f >> 24 & 15);
     static const u16 dma[5] = { 0x194, 0x18C, 0x1B4, 0x1B8, 0x198 }, offset[5] = { 0x210, 0x218, 0x288, 0x28C, 0x214 }, pitch[5] = { 0x20C, 0x21C, 0x280, 0x284, 0x22C }; u32 mask = (on & 15) | 16;
     if (aa && !swizzled) for (u32 i = 0; i < 5; i++) if (Form form; mask >> i & 1 && form_of_target(i == 4 ? f >> 5 & 7 : f & 31, i == 4, form, i == 4 && depth_floats(st))) if (const u32 most = st(pitch[i]) / (form.bytes * ax); most >= b.width / ax && most < b.width) b.width = most;      // a game may leave the clip as wide as the samples (2560 for 1280 pixels): the lines end at the pitch. Less than half of it is no such clip, but the pitch of a target that is not in use
     Surface* s[5] = {}; Rect r[5]; mask &= want | ~31u; bind_count++; const Scale z = scale_of_targets(st, b.width, b.height, mask & 15);
@@ -710,7 +736,9 @@ bool bind_targets(const State& st, Bound& out, u32 want, u32 anew) {   // anew: 
         u32 d = st(dma[i]); Place q = place(d == 0xFEED0001 ? MAIN : LOCAL, st(offset[i]), p, w, h, form.bytes, swizzled); if (depth && !swizzled) { bool twice = false; for (u32 k = 0; k < 4; k++) twice |= s[k] && near_to(*s[k], q) && like(*s[k], q) && s[k]->offset == q.offset; if (twice) continue; }       // depth is off in the pipeline when a colour target lies in the same place
         if (!(s[i] = target(q, form, z))) continue; r[i] = whole(q); s[i]->aa_x = ax; s[i]->aa_y = ay; s[i]->bound = bind_count; (depth ? b.depth : b.colour[i]) = s[i]; if (!depth) b.colours |= 1u << i;
     }
-    for (u32 i = 0; i < 5; i++) if (s[i]) { if (anew >> i & 1 && (!s[i]->swizzled || (b.width == lw && b.height == lh))) begin_anew(*s[i], r[i]); else { if (shadows_leave_nothing && !s[i]->swizzled && !s[i]->form.depth) over_a_shadow(*s[i], r[i]); before_part(*s[i], r[i]); fetch(*s[i], r[i], true); } } if (const u32 only = b.colours == 2 ? 1 : 0; light_here() && b.colour[only] && (scene_marked ? scene_step == 1 : ax == 2 && ay == 1) && b.width == 1280 && b.height == 720 && b.colours == 1u << only && eight_bits(*s[only])) { if (light_begin(*s[only], anew & 1u << only)) b.colour[only] = light_side(s[only]); } else if (light_here() && scene_curve[0] && b.colours == 1 && s[0] && s[4] && ax == 1 && b.width == scene_curve[0] && b.height == scene_curve[1] && eight_bits(*s[0]) && light_curve_scene(st, *s[0], anew)) b.colour[0] = light_side(s[0]); else if (b.colours) light_flush(); out = now_bound = b; bound_scale = z; if (!b.colours && !b.depth) return false; now_stamp = stamp; now_epoch = epoch; now_want = want; now_scene = in_scene; return true;
+    for (u32 i = 0; i < 5; i++) if (s[i]) { if (anew >> i & 1 && (!s[i]->swizzled || (b.width == lw && b.height == lh))) begin_anew(*s[i], r[i]); else { if (shadows_leave_nothing && !s[i]->swizzled && !s[i]->form.depth) over_a_shadow(*s[i], r[i]); before_part(*s[i], r[i]); fetch(*s[i], r[i], true); } } if (const u32 only = b.colours == 2 ? 1 : 0; light_here() && b.colour[only] && (scene_marked ? scene_step == 1 : ax == 2 && ay == 1) && b.width == 1280 && b.height == 720 && b.colours == 1u << only && eight_bits(*s[only])) { if (light_begin(*s[only], anew & 1u << only)) b.colour[only] = light_side(s[only]); } else if (light_here() && scene_curve[0] && b.colours == 1 && s[0] && s[4] && ax == 1 && b.width == scene_curve[0] && b.height == scene_curve[1] && eight_bits(*s[0]) && light_curve_scene(st, *s[0], anew)) b.colour[0] = light_side(s[0]); else if (scene_follow[0] && light_here() && b.colours == 1 && s[0] && follow_scene(*s[0], b, anew & 1)) b.colour[0] = light_side(s[0]); else if (b.colours) light_flush();
+    if (wide_on && b.colours) { const bool one = b.colours == 1 && s[0] && !s[0]->swizzled && eight_bits(*s[0]) && wide_size(b, ax, ay); Image* w = one ? wide_begin(*s[0], anew & 1 && r[0] == whole(*s[0])) : nullptr; if (w) b.colour[0] = w; else for (u32 i = 0; i < 4; i++) if (s[i]) wide_over(*s[i]); }
+    out = now_bound = b; bound_scale = z; if (!b.colours && !b.depth) return false; now_stamp = stamp; now_epoch = epoch; now_want = want; now_scene = in_scene; return true;
 }
 bool bind_targets(const State& st, Bound& out) { return bind_targets(st, out, ~0u, 0); }
 void render_scale(const Bound& b, float& x, float& y) { const Image* i = b.depth; for (Image* c : b.colour) if (c) i = c; const Surface* s = static_cast<const Surface*>(i); const Scale z = s ? s->scale : whole_scale(); x = (float)z.x / kOne * (s ? s->aa_x : 1); y = (float)z.y / kOne * (s ? s->aa_y : 1); }
@@ -725,7 +753,7 @@ void render_end() { if (!rendering) return; if (before_render_end) before_render
 static void scene_drawn();
 void drawn(const Bound& b, u32 what, const s32* area) {             // area: x, y, width, height in the host's pixels; pixels of the console that are touched at all count as whole
     u32 x0 = 0, y0 = 0, x1 = ~0u, y1 = ~0u; const Image* one = b.depth; for (Image* m : b.colour) if (m) one = m; const Scale z = one ? static_cast<const Surface*>(one)->scale : whole_scale(); if (area) { auto less = [](s32 v, u32 k, u32 up) { return (u32)(((u64)std::max(v, 0) * kOne + (up ? k - 1 : 0)) / k); }; x0 = less(area[0], z.x, 0); y0 = less(area[1], z.y, 0); x1 = less(area[0] + area[2], z.x, 1); y1 = less(area[1] + area[3], z.y, 1); if (x0 >= x1 || y0 >= y1) return; }
-    for (u32 i = 0; i < 5; i++) if (Image* m = i < 4 ? b.colour[i] : b.depth; m && what >> i & 1) { Surface& s = *light_own(static_cast<Surface*>(m)); s.numbers = false; if (s.swizzled) { written(s, whole(s)); continue; } Rect r{ x0 * s.bytes, y0, std::min({ b.width * s.aa_x, s.w, x1 }) * s.bytes, std::min({ b.height * s.aa_y, s.rows, y1 }) }; if (r.x0 < r.x1 && r.y0 < r.y1) written(s, r, i == 4 && what != ~0u && what & 32); }
+    for (u32 i = 0; i < 5; i++) if (Image* m = i < 4 ? b.colour[i] : b.depth; m && what >> i & 1) { light_drawn(m); wide_drawn(m); Surface& s = *wide_own(light_own(static_cast<Surface*>(m))); s.numbers = false; if (s.swizzled) { written(s, whole(s)); continue; } Rect r{ x0 * s.bytes, y0, std::min({ b.width * s.aa_x, s.w, x1 }) * s.bytes, std::min({ b.height * s.aa_y, s.rows, y1 }) }; if (r.x0 < r.x1 && r.y0 < r.y1) written(s, r, i == 4 && what != ~0u && what & 32); }
     if (scene_step == 2) scene_drawn();
 }
 void drawn(const Bound& b) { drawn(b, ~0u, nullptr); }
@@ -821,7 +849,9 @@ bool bind_texture(const State& st, u32 unit, bool vertex, const TextureInfo& inf
         }
         if (s->old_stencil) { const VkComponentSwizzle from[4] = { info.swizzle.r, info.swizzle.g, info.swizzle.b, info.swizzle.a }; for (u32 k = 0; k < 4; k++) if (components >> k & 1 && (from[k] == VK_COMPONENT_SWIZZLE_B || (from[k] == VK_COMPONENT_SWIZZLE_IDENTITY && k == 2))) { with_stencil(*s); break; } }
         if (scene_marked && scene_step == 1 && light_here()) if (Surface* o = light_own(nullptr); o && (s == o || from == o) && p.offset == o->offset && p.w == o->w && p.h == o->h) if (Surface* l = light_seen()) { out.sampler = sampler_for(known, reg, st, unit, vertex, info, l->format); out.imageView = look_at(*l, l->kept, info.swizzle, VK_IMAGE_VIEW_TYPE_2D, l->format); out.imageLayout = l->layout; return true; }      // a filter of the game over its own scene (a tint): it sees the light above white and passes it on
-        if (light_here() && (s == light_own(nullptr) || from == light_own(nullptr))) light_looked(); fetch(*s, whole(*s)); for_shaders(*s); out.sampler = sampler_for(known, reg, st, unit, vertex, info, s->format); out.imageView = look_at(*s, s->kept, hdr::active ? hdr_swizzle(*s, info.swizzle) : info.swizzle, VK_IMAGE_VIEW_TYPE_2D, s->form.depth || s->format != plain(info.format) ? s->format : info.format); out.imageLayout = s->layout; return true;
+        if (light_here() && (s == light_own(nullptr) || from == light_own(nullptr))) light_looked(); fetch(*s, whole(*s));
+        if (Surface* w = wide_look(*s)) { if (wide_twin(now_bound.colour[0]) && s->format == info.format) { for_shaders(*w); out.sampler = sampler_for(known, reg, st, unit, vertex, info, w->format); out.imageView = look_at(*w, w->kept, info.swizzle, VK_IMAGE_VIEW_TYPE_2D, w->format); out.imageLayout = w->layout; return true; } wide_read(*s); }
+        for_shaders(*s); if (scene_floats && in_floats(*s) && s->offset == scene_place) floats_seen = { s, p.w, p.h }; out.sampler = sampler_for(known, reg, st, unit, vertex, info, s->format); out.imageView = look_at(*s, s->kept, hdr::active ? hdr_swizzle(*s, info.swizzle) : info.swizzle, VK_IMAGE_VIEW_TYPE_2D, s->form.depth || s->format != plain(info.format) ? s->format : info.format); out.imageLayout = s->layout; return true;
     }
     Surface* blocks = nullptr; Rect there[3]; if (stores.size() == 1 && info.chip_format >= 0x86 && info.chip_format <= 0x88 && info.type == VK_IMAGE_TYPE_2D && info.levels <= 1 && info.faces <= 1 && info.width % 4 == 0 && info.height % 4 == 0) {      // compressed blocks, as memory holds them, in one row of one picture
         Surface* x = stores[0]; if (!x->swizzled && x->form.bytes == 4 && info.bytes == info.width / 4 * (info.height / 4) * (info.chip_format == 0x86 ? 8 : 16) && lines(*x, p.offset, last(p), there) == 1 && there[0].y1 == there[0].y0 + 1 && there[0].x1 - there[0].x0 == info.bytes && there[0].x0 % 4 == 0 && covers(x->valid, there[0])) blocks = x; }
@@ -873,7 +903,7 @@ static Surface* keeper(const Place& p, const Form* f, Rect& r, const Scale* z = 
     Surface* k = nullptr; Rect t; for (Surface* s : surfaces) if ((!z || s->scale == *z) && holds(*s, p, t) && (!f || (s->form.format == f->format && s->form.floats == f->floats && s->form.unit == f->unit)) && (!k || (!(s->scale == k->scale) && better(*s, t, *k, r)))) { k = s; r = t; } return k;
 }
 static bool newer_there(const Place& p) { Rect m[3]; for (Surface* s : surfaces) if (near_to(*s, p)) { check(*s); if (s->dirty.empty()) continue; if (!like(*s, p)) return true; for (u32 k = onto(p, whole(p), *s, m); k-- > 0;) if (touches(s->dirty, m[k])) return true; } return false; }
-bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, u32 to_pitch, u32 row, u32 rows) {
+bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, u32 to_pitch, u32 row, u32 rows) { light_flush();
     if (!memory) return false; if (!row || !rows) return true; if (rows == 1) from_pitch = to_pitch = row; if (from_pitch < row || to_pitch < row) { settle(place(from, from_offset, std::max(row, from_pitch) * rows, std::max(row, from_pitch) * rows, 1, 1)); settle(place(to, to_offset, std::max(row, to_pitch) * rows, std::max(row, to_pitch) * rows, 1, 1)); return false; }
     Place a = place(from, from_offset, from_pitch, row, rows, 1), b = place(to, to_offset, to_pitch, row, rows, 1);
     if (newer_there(a) && row % 4 == 0 && row / 4 <= limit && rows <= limit && !(from_offset & 3) && !(to_offset & 3) && !(near_to(a, b) && from == to)) {
@@ -892,14 +922,14 @@ bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, 
 // A picture stretched into another one or into the window, by drawing
 struct Stretch { float start[2], pace[2], low[2], high[2], size[2]; }; static std::unordered_map<u32, VkPipeline> stretch_pipelines, shrink_pipelines;
 static void stretch(Surface& s, const Stretch& p, bool smooth, Image& to, VkRect2D area, bool clear, bool shrink = false) {      // shrink: the mean of all that a pixel covers (shrink.frag)
-    VkPipeline& l = (shrink ? shrink_pipelines : stretch_pipelines)[(u32)to.format]; if (!l) l = shrink ? make_drawing(to.format, k_shrink_frag, sizeof k_shrink_frag) : make_drawing(to.format, k_stretch_frag, sizeof k_stretch_frag); for_shaders(s); VkDescriptorImageInfo i{ stretch_samplers[smooth], look_at(s, s.kept, {}, VK_IMAGE_VIEW_TYPE_2D, s.format), s.layout }; draw_into(to, area, clear, l, &i, 1);
+    wide_read(s); VkPipeline& l = (shrink ? shrink_pipelines : stretch_pipelines)[(u32)to.format]; if (!l) l = shrink ? make_drawing(to.format, k_shrink_frag, sizeof k_shrink_frag) : make_drawing(to.format, k_stretch_frag, sizeof k_stretch_frag); for_shaders(s); VkDescriptorImageInfo i{ stretch_samplers[smooth], look_at(s, s.kept, {}, VK_IMAGE_VIEW_TYPE_2D, s.format), s.layout }; draw_into(to, area, clear, l, &i, 1);
     VkCommandBuffer c = cb(); vkCmdPushConstants(c, stretch_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
 }
 static float scene_near = 0.1f, scene_far = 1000, scene_angle = 1; static double now_seconds() { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / (double)f.QuadPart; }
 // light_scene.inc: the scene's light above white
-static struct LightScene { Surface side{}, single{}, large{}, look{}, soft{}; VkPipeline lens = VK_NULL_HANDLE; VkPipelineLayout lens_layout = VK_NULL_HANDLE; Surface *of = nullptr, *from = nullptr; Surface* now = nullptr; u64 begun = 0; bool on = false, pending = false, done = false, looked = false, over = false; VkPipeline to[2]{}; VkPipelineLayout layout; u32 told = 0; } lit_scene;      // of: the game's surface that side stands for. from: the surface whose light is in `now`. pending: side is newer than the game's own
+static struct LightScene { Surface side{}, single{}, large{}, look{}, soft{}, door{}; VkPipeline white = VK_NULL_HANDLE; VkPipelineLayout white_layout = VK_NULL_HANDLE; VkPipeline lens = VK_NULL_HANDLE; VkPipelineLayout lens_layout = VK_NULL_HANDLE; Surface *of = nullptr, *from = nullptr; Surface* now = nullptr; u64 begun = 0; bool on = false, pending = false, done = false, looked = false, over = false; VkPipeline to[2]{}; VkPipelineLayout layout; u32 told = 0; } lit_scene;      // of: the game's surface that side stands for. from: the surface whose light is in `now`. pending: side is newer than the game's own
 static bool light_image(Surface& l, const Surface& like, u32 w, u32 h);
-static bool light_here() { return lit_scene.on; } static Surface* light_side(Surface* s) { return lit_scene.of == s ? &lit_scene.side : s; } static Surface* light_own(Surface* s) { return s && s != &lit_scene.side ? s : lit_scene.of ? lit_scene.of : s; }
+static bool light_here() { return lit_scene.on && !scene_tone; } static Surface* light_side(Surface* s) { return lit_scene.of == s ? &lit_scene.side : s; } static Surface* light_own(Surface* s) { return s && s != &lit_scene.side ? s : lit_scene.of ? lit_scene.of : s; }
 #include "up_scene.inc"
 #include "edges_scene.inc"
 static void scene_drawn() {                                            // one draw finishes the scene
@@ -939,7 +969,7 @@ void prepare_drawings() {                                             // so that
     for (VkFormat f : { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM }) { VkPipeline& l = shrink_pipelines[(u32)f]; if (!l) l = make_drawing(f, k_shrink_frag, sizeof k_shrink_frag); }
     if (!enlarge_pipeline) enlarge_pipeline = make_drawing(VK_FORMAT_B8G8R8A8_UNORM, k_enlarge_frag, sizeof k_enlarge_frag);
 }
-bool blit(const Blit& b) {
+bool blit(const Blit& b) { light_flush();
     if (!memory) return false; auto from_bytes = b.from_format == 3 || b.from_format == 4 ? 4u : b.from_format == 7 ? 2u : 0u, to_bytes = b.to_format == 0xA || b.to_format == 6 || b.to_format == 7 || b.to_format == 0xB ? 4u : b.to_format == 4 ? 2u : 0u; s32 x0 = std::max({ b.out_x, b.clip_x, 0 }), y0 = std::max({ b.out_y, b.clip_y, 0 }), x1 = std::min(b.out_x + b.out_w, b.clip_x + b.clip_w), y1 = std::min(b.out_y + b.out_h, b.clip_y + b.clip_h); if (x0 >= x1 || y0 >= y1) return true;
     auto by_hand = [&] { u32 fp = std::max(b.from_pitch, 1u) * std::max(b.from_height, 1u), tp = b.swizzled ? std::max(1u, b.to_width * b.to_height * std::max(to_bytes, 4u)) : std::max(b.to_pitch, 1u) * (u32)y1; settle(place(b.from_space, b.from_offset, fp, fp, 1, 1)); settle(place(b.to_space, b.to_offset, tp, tp, 1, 1)); return false; };     // memory is right on both sides, whatever the caller then does there
     if (b.swizzled || b.operation != 3 || !from_bytes || from_bytes != to_bytes || (b.from_format == 4) != (b.to_format == 6 || b.to_format == 7) || !b.from_width || !b.from_height || b.from_pitch < b.from_width * from_bytes || b.to_pitch < (u32)x1 * to_bytes) return by_hand();
@@ -954,11 +984,11 @@ bool blit(const Blit& b) {
 }
 
 // For effects of a game on the graphics card
-bool image_at(Space space, u32 offset, u32 pitch, u32 w, u32 h, u32 bytes, bool depth, bool write, ImagePart& out) {
+bool image_at(Space space, u32 offset, u32 pitch, u32 w, u32 h, u32 bytes, bool depth, bool write, ImagePart& out) { light_flush();
     if (!memory) return false; Place p = place(space, offset, pitch, w, h, bytes); Rect r{}, t; Surface* s = nullptr; for (Surface* x : surfaces) if (x->form.depth == depth && x->bytes == bytes && holds(*x, p, t) && (!s || (!(x->scale == s->scale) && better(*x, t, *s, r)))) { s = x; r = t; } if (!s) return false;
     if (write && !(s->scale == whole_scale())) { const Place all = *s; if (!(s = target(all, s->form, whole_scale())) || !holds(*s, p, r)) return false; }      // the finished picture goes to where the signs are drawn
     if (!write && apart() && !(s->scale == scene_scale) && s->w == 1280 && s->h == 704) { const Place all = *s; if (!(s = target(all, s->form, scene_scale)) || !holds(*s, p, r)) return false; }      // the effects want all their pictures at the scene's size, also when a picture had no scene and one of them was only cleared, with the signs' size
-    render_end(); state_count++; if (write) check(*s); else fetch(*s, r); s->used = frame; const u32 x0 = s->across(r.x0 / bytes), y0 = s->edge(r.y0); out = { s, { { (s32)x0, (s32)y0 }, { s->across(r.x1 / bytes) - x0, s->edge(r.y1) - y0 } }, r.x0, r.y0, r.x1, r.y1 }; return true;
+    render_end(); state_count++; if (write) { check(*s); wide_over(*s); } else { fetch(*s, r); wide_read(*s); } s->used = frame; const u32 x0 = s->across(r.x0 / bytes), y0 = s->edge(r.y0); out = { s, { { (s32)x0, (s32)y0 }, { s->across(r.x1 / bytes) - x0, s->edge(r.y1) - y0 } }, r.x0, r.y0, r.x1, r.y1 }; return true;
 }
 void image_filled(const ImagePart& i) { Surface& s = *static_cast<Surface*>(i.image); Rect r{ i.x0, i.y0, i.x1, i.y1 }; add(s.valid, r); written(s, r); }
 
@@ -970,17 +1000,19 @@ static std::wstring window_title() { const std::string& t = game_file().title; s
 static void toggle_full(HWND h) {                                     // a borderless window over the whole screen it is on
     MONITORINFO m{ sizeof m }; if (!win.full) { GetWindowRect(h, &win.before); GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &m); } win.full = !win.full; DWORD shown = GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE; SetWindowLongW(h, GWL_STYLE, (LONG)((win.full ? WS_POPUP : WS_OVERLAPPEDWINDOW) | shown)); RECT r = win.full ? m.rcMonitor : win.before; SetWindowPos(h, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
 }
-// The mode and the size of the window from the settings while it is there: window_change says it, the window's own thread does it. a: bit 0 the whole screen, bit 1 that counts; b: the size inside for 96 dots an inch, 0 = as it is
+// The mode and the size of the window from the settings while it is there: window_change says it, the window's own thread does it. a: bit 0 the whole screen, bit 1 that counts; b: the size inside in the display's own pixels, 0 = as it is
 static constexpr UINT kAppear = WM_APP + 80; static bool win_waits; static std::atomic<bool> win_told;      // the window of a program that follows another one appears with its first pictures, behind the curtain (handover.cpp)
 static constexpr UINT kChange = WM_APP + 79; void window_change(int full, u32 width, u32 height) { if (HWND h = win.handle) PostMessageW(h, kChange, full < 0 ? 0 : 2 | (full != 0), MAKELPARAM(width, height)); }
 static void change(HWND h, WPARAM a, u32 width, u32 height) {
     if (width && height) {
-        MONITORINFO i{ sizeof i }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &i); UINT dpi = GetDpiForWindow(h); RECT r{ 0, 0, MulDiv((int)width, (int)dpi, 96), MulDiv((int)height, (int)dpi, 96) }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); const int all_w = i.rcWork.right - i.rcWork.left, all_h = i.rcWork.bottom - i.rcWork.top, w = std::min<int>(r.right - r.left, all_w), t = std::min<int>(r.bottom - r.top, all_h); r = { i.rcWork.left + (all_w - w) / 2, i.rcWork.top + (all_h - t) / 2, 0, 0 }; r.right = r.left + w; r.bottom = r.top + t;
+        MONITORINFO i{ sizeof i }; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &i); UINT dpi = GetDpiForWindow(h); RECT r{ 0, 0, (int)width, (int)height }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); const int all_w = i.rcWork.right - i.rcWork.left, all_h = i.rcWork.bottom - i.rcWork.top, w = std::min<int>(r.right - r.left, all_w), t = std::min<int>(r.bottom - r.top, all_h); r = { i.rcWork.left + (all_w - w) / 2, i.rcWork.top + (all_h - t) / 2, 0, 0 }; r.right = r.left + w; r.bottom = r.top + t;
         if (win.full) win.before = r; else { if (IsZoomed(h) && IsWindowVisible(h)) ShowWindow(h, SW_RESTORE); SetWindowPos(h, nullptr, r.left, r.top, w, t, SWP_NOZORDER | SWP_NOACTIVATE); }       // over the whole screen: for when the window comes back
     }
     if (a & 2 && (a & 1) != win.full) toggle_full(h);
 }
+bool (*window_follows)(HWND, UINT, WPARAM, LRESULT&);
 static LRESULT CALLBACK window_events(HWND h, UINT m, WPARAM a, LPARAM b) {
+    if (LRESULT r = 0; window_follows && window_follows(h, m, a, r)) return r;
     if (m == kAppear || (m == WM_TIMER && a == kAppear)) {             // before the hooks: they take every timer for theirs
         KillTimer(h, kAppear); if (win_waits) { win_waits = false; HWND c = curtain_there(); if (c && !IsIconic(c)) SetWindowPos(h, c, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE); else if (c) ShowWindow(h, SW_SHOWMINNOACTIVE); else { ShowWindow(h, SW_SHOW); SetForegroundWindow(h); } UpdateWindow(h); curtain_up(h); } return 0;
     }
@@ -1003,9 +1035,13 @@ static LRESULT CALLBACK window_events(HWND h, UINT m, WPARAM a, LPARAM b) {
 }
 static DWORD WINAPI window_thread(void*) {
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); bool hidden = getenv("TMX_HIDDEN_WINDOW") != nullptr; HINSTANCE me = GetModuleHandleW(nullptr); WNDCLASSW c{}; c.lpfnWndProc = window_events; c.hInstance = me; c.lpszClassName = L"tmx"; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassW(&c);
-    POINT o{ 0, 0 }; HMONITOR m = MonitorFromPoint(o, MONITOR_DEFAULTTOPRIMARY); MONITORINFO i{ sizeof i }; GetMonitorInfoW(m, &i); HWND h = CreateWindowExW(0, L"tmx", window_title().c_str(), WS_OVERLAPPEDWINDOW, i.rcWork.left, i.rcWork.top, 100, 100, nullptr, nullptr, me, nullptr);
+    POINT o{ 0, 0 }; HMONITOR m = MonitorFromPoint(o, MONITOR_DEFAULTTOPRIMARY); MONITORINFO i{ sizeof i }; GetMonitorInfoW(m, &i);
+#ifdef _WIN32
+    if (window_follows) { HWND h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"tmx", window_title().c_str(), WS_POPUP, 0, 0, 960, 540, nullptr, nullptr, me, nullptr); if (h) SendMessageW(h, kFollow, 0, 0); win.handle = h; SetEvent(win.ready); if (!h) return 1; MSG g; while (GetMessageW(&g, nullptr, 0, 0) > 0) { TranslateMessage(&g); DispatchMessageW(&g); } DestroyWindow(h); UnregisterClassW(L"tmx", me); return 0; }      // before any other window of this thread: the end of one ends the thread
+#endif
+    HWND h = CreateWindowExW(0, L"tmx", window_title().c_str(), WS_OVERLAPPEDWINDOW, i.rcWork.left, i.rcWork.top, 100, 100, nullptr, nullptr, me, nullptr);
     u32 width = win.first_width, height = win.first_height; if (const char* x = getenv("TMX_WINDOW_SIZE")) { u32 a = 0, b = 0; if (sscanf(x, "%ux%u", &a, &b) == 2 && a >= 320 && b >= 180 && a <= 16384 && b <= 16384) { width = a; height = b; } else log("TMX_WINDOW_SIZE: %s is not a size like 1280x720", x); }
-    if (h) { UINT dpi = GetDpiForWindow(h); RECT r{ 0, 0, MulDiv((int)width, (int)dpi, 96), MulDiv((int)height, (int)dpi, 96) }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); int w = std::min(r.right - r.left, i.rcWork.right - i.rcWork.left), t = std::min(r.bottom - r.top, i.rcWork.bottom - i.rcWork.top); SetWindowPos(h, nullptr, i.rcWork.left + (i.rcWork.right - i.rcWork.left - w) / 2, i.rcWork.top + (i.rcWork.bottom - i.rcWork.top - t) / 2, w, t, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (h) { UINT dpi = GetDpiForWindow(h); RECT r{ 0, 0, (int)width, (int)height }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); int w = std::min(r.right - r.left, i.rcWork.right - i.rcWork.left), t = std::min(r.bottom - r.top, i.rcWork.bottom - i.rcWork.top); SetWindowPos(h, nullptr, i.rcWork.left + (i.rcWork.right - i.rcWork.left - w) / 2, i.rcWork.top + (i.rcWork.bottom - i.rcWork.top - t) / 2, w, t, SWP_NOZORDER | SWP_NOACTIVATE);
         if (const char* x = getenv("TMX_WINDOW_AT")) { RECT a; int full; if (sscanf(x, "%ld,%ld,%ld,%ld,%d", &a.left, &a.top, &a.right, &a.bottom, &full) == 5 && a.right - a.left >= 320 && a.bottom - a.top >= 180 && MonitorFromRect(&a, MONITOR_DEFAULTTONULL)) { SetWindowPos(h, nullptr, a.left, a.top, a.right - a.left, a.bottom - a.top, SWP_NOZORDER | SWP_NOACTIVATE); win.first_full = full != 0; } }      // where it was before the program started itself again
         if (win.first_full) toggle_full(h); if (!hidden) { if (curtain_there()) { win_waits = true; win_told = false; window_calm(h); SetTimer(h, kAppear, 4000, nullptr); } else if (curtain_away()) ShowWindow(h, SW_SHOWMINNOACTIVE); else { ShowWindow(h, SW_SHOW); SetForegroundWindow(h); } SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); } }
     win.handle = h; SetEvent(win.ready); if (!h) return 1; MSG g; while (GetMessageW(&g, nullptr, 0, 0) > 0) { TranslateMessage(&g); DispatchMessageW(&g); } DestroyWindow(h); UnregisterClassW(L"tmx", me); return 0;
@@ -1035,9 +1071,11 @@ static bool make_chain() {
 }
 namespace tmx::rt { std::atomic<float> picture_shape{ 0 }, window_shape{ 0 }; }        // width / height: what the game wants the picture to be (0: as it comes; a game that can draw other shapes sets it), and that of the window
 namespace tmx::rt::gpu {
+std::atomic<u32> window_part{ 0 }; static u32 part_now;                 // split-screen (second.h): the half of the window that is ours, 1: the left one, 2: the upper one; part_now: the same for one whole picture
+static VkExtent2D part_of(const Image& to) { return { std::max(1u, part_now == 1 ? to.width / 2 : to.width), std::max(1u, part_now == 2 ? to.height / 2 : to.height) }; }
 static u32 device_count; static u32 shown_w, shown_h;                                          // host pixels of the game's picture in the window
 static Stretch fit_screen(Surface& s, const Rect& r, Image& to, VkRect2D* area = nullptr) {         // as large as it fits, in the middle of black; its shape: its own, or what wide.cpp says
-    float w = (float)(r.x1 - r.x0), h = (float)(r.y1 - r.y0), shape = picture_shape, sw = h * (shape > 0 ? shape : w / h * ((float)s.scale.y / (float)s.scale.x)), z = std::min((float)to.width / sw, (float)to.height / h); window_shape = (float)to.width / (float)to.height; u32 pw = std::clamp((u32)lroundf(sw * z), 1u, to.width), ph = std::clamp((u32)lroundf(h * z), 1u, to.height); shown_w = pw; shown_h = ph; s32 px = (s32)(to.width - pw) / 2, py = (s32)(to.height - ph) / 2;
+    const VkExtent2D in = part_of(to); float w = (float)(r.x1 - r.x0), h = (float)(r.y1 - r.y0), shape = picture_shape, sw = h * (shape > 0 ? shape : w / h * ((float)s.scale.y / (float)s.scale.x)), z = std::min((float)in.width / sw, (float)in.height / h); window_shape = (float)in.width / (float)in.height; u32 pw = std::clamp((u32)lroundf(sw * z), 1u, in.width), ph = std::clamp((u32)lroundf(h * z), 1u, in.height); shown_w = pw; shown_h = ph; s32 px = (s32)(in.width - pw) / 2, py = (s32)(in.height - ph) / 2;
     Stretch e; e.pace[0] = w / (float)pw; e.pace[1] = h / (float)ph; e.start[0] = (float)r.x0 - (float)px * e.pace[0]; e.start[1] = (float)r.y0 - (float)py * e.pace[1]; e.low[0] = (float)r.x0; e.low[1] = (float)r.y0; e.high[0] = (float)r.x1; e.high[1] = (float)r.y1; e.size[0] = (float)s.width; e.size[1] = (float)s.height; if (area) *area = { { px, py }, { pw, ph } }; return e;
 }
 static void draw_screen(Surface& s, const Rect& r, Image& to) { VkRect2D area; const Stretch e = fit_screen(s, r, to, &area); stretch(s, e, true, to, area, true, e.pace[0] > 1.001f || e.pace[1] > 1.001f); }
@@ -1054,8 +1092,8 @@ static bool fill_cover(const Cover& v) {
 }
 static void draw_cover(const Cover& v, Image& to) {
     if (!fill_cover(v)) return; VkPipeline& l = cover_pipelines[(u32)to.format]; if (!l) l = make_drawing(to.format, k_stretch_frag, sizeof k_stretch_frag, true); for_shaders(cover_image); VkDescriptorImageInfo i{ stretch_samplers[0], look_at(cover_image, cover_kept, {}, VK_IMAGE_VIEW_TYPE_2D, cover_image.format), cover_image.layout };
-    for (int part = v.pixels[0] ? 0 : 1; part < 2; part++) {          // 0: the first pixel, over everything
-        s32 x0 = part ? std::max(v.x, 0) : 0, y0 = part ? std::max(v.y, 0) : 0, x1 = part ? std::min<s32>(v.x + (s32)v.width, (s32)to.width) : (s32)to.width, y1 = part ? std::min<s32>(v.y + (s32)v.height - 1, (s32)to.height) : (s32)to.height; if (x0 >= x1 || y0 >= y1) continue;
+    const VkExtent2D in = part_of(to); for (int part = v.pixels[0] ? 0 : 1; part < 2; part++) {          // 0: the first pixel, over everything
+        s32 x0 = part ? std::max(v.x, 0) : 0, y0 = part ? std::max(v.y, 0) : 0, x1 = part ? std::min<s32>(v.x + (s32)v.width, (s32)in.width) : (s32)in.width, y1 = part ? std::min<s32>(v.y + (s32)v.height - 1, (s32)in.height) : (s32)in.height; if (x0 >= x1 || y0 >= y1) continue;
         Stretch p{ { part ? (float)-v.x : 0, part ? (float)(1 - v.y) : 0 }, { part ? 1.0f : 0, part ? 1.0f : 0 }, { 0, 0 }, { part ? (float)v.width : 1, part ? (float)v.height : 1 }, { (float)v.width, (float)v.height } };
         draw_into(to, { { x0, y0 }, { (u32)(x1 - x0), (u32)(y1 - y0) } }, false, l, &i, 1); VkCommandBuffer c = cb(); vkCmdPushConstants(c, stretch_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
     }
@@ -1063,6 +1101,7 @@ static void draw_cover(const Cover& v, Image& to) {
 static VkDescriptorSetLayout set_layout(std::vector<VkDescriptorSetLayoutBinding> b, VkDescriptorSetLayoutCreateFlags flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR); static VkPipelineLayout pipeline_layout(VkDescriptorSetLayout s, VkShaderStageFlags stage, u32 bytes);
 #include "hdr_window.h"
 #include "light_scene.inc"
+#include "wide_scene.inc"
 static u64 present_time() { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (u64)t.QuadPart * 1000 / (u64)f.QuadPart; } static u64 presented; static bool covered;     // milliseconds
 static std::atomic<int> sync_wanted{ -1 }; void show_vsync(bool on) { sync_wanted = on; }
 static void shown_as(VkResult a, u32 n) { if (a == VK_SUCCESS || a == VK_SUBOPTIMAL_KHR) { win.drawn = true; statistics.presents += n; static const bool late = getenv("TMX_LATE_WINDOW") != nullptr;      /* tests: no picture ever says that the window can come, only the clock */ if (!late && !win_told && statistics.presents > 2) { win_told = true; if (win_waits) PostMessageW(win.handle, kAppear, 0, 0); } } if (a == VK_SUBOPTIMAL_KHR || a == VK_ERROR_OUT_OF_DATE_KHR || a == VK_ERROR_SURFACE_LOST_KHR) chain_old = true; else if (a != VK_SUCCESS) must(a, "showing a picture"); }
@@ -1076,14 +1115,14 @@ static void listen_to_screen() {
 #endif
 }
 static void present(Surface* s, const Rect& r) {                       // null: black
-    presented = present_time(); if (const int v = sync_wanted.exchange(-1); v >= 0 && device.settings.vsync != (v != 0)) { device.settings.vsync = v != 0; chain_old = true; } if (hdr_other()) chain_old = true; double moment = show_moment; show_moment = 0; if (device.settings.vsync) { static const bool with_sync = [] { const char* e = getenv("TMX_EVEN_PACE"); return e && atoi(e) == 1; }(); static std::thread* listener; if (!with_sync) moment = 0; if (moment > 0 && !listener) (listener = new std::thread(listen_to_screen))->detach(); if (!screen_varies) moment = 0; } hold_room(moment > 0 ? device.settings.vsync ? 0 : 1 : 0);
+    part_now = window_part; presented = present_time(); if (const int v = sync_wanted.exchange(-1); v >= 0 && device.settings.vsync != (v != 0)) { device.settings.vsync = v != 0; chain_old = true; } if (hdr_other()) chain_old = true; double moment = show_moment; show_moment = 0; if (device.settings.vsync) { static const bool with_sync = [] { const char* e = getenv("TMX_EVEN_PACE"); return e && atoi(e) == 1; }(); static std::thread* listener; if (!with_sync) moment = 0; if (moment > 0 && !listener) (listener = new std::thread(listen_to_screen))->detach(); if (!screen_varies) moment = 0; } hold_room(moment > 0 ? device.settings.vsync ? 0 : 1 : 0);
     for (int round = 0; round < 2; round++) {
         if ((chain_old || !chain || chain_changes != win.changes) && !make_chain()) { chain_old = true; return; } hdr_tell_again(presented); auto& t = taken[taken_at]; wait_for(t.number); u32 n = 0; VkResult a;
         for (int again = 0;; again++) { bool waits; { std::lock_guard l(held_lock); waits = !held.empty(); } if (!waits) { a = vkAcquireNextImageKHR(device.device, chain, 200'000'000, t.semaphore, VK_NULL_HANDLE, &n); break; }      // else the chain is the other thread's too: never wait for a picture with the lock
             { std::lock_guard l(queue_lock); a = vkAcquireNextImageKHR(device.device, chain, 0, t.semaphore, VK_NULL_HANDLE, &n); } if ((a != VK_NOT_READY && a != VK_TIMEOUT) || again > 200) break; std::unique_lock l(held_lock); held_news.wait_for(l, std::chrono::milliseconds(1)); }
         if (a == VK_ERROR_OUT_OF_DATE_KHR || a == VK_ERROR_SURFACE_LOST_KHR) { chain_old = true; continue; } if (a == VK_TIMEOUT || a == VK_NOT_READY) return; must(a, "asking for a picture of the window");
         Shown_Image& i = chain_images[n]; i.layout = VK_IMAGE_LAYOUT_UNDEFINED; i.stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; i.access = 0; const bool light = hdr::active; if (light) ; else if (s) draw_screen(*s, r, i); else { VkRenderingAttachmentInfo b{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO }; to_layout(i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT); render_end(); state_count++; b.imageView = i.view; b.imageLayout = i.layout; b.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; b.storeOp = VK_ATTACHMENT_STORE_OP_STORE; b.clearValue.color.float32[3] = 1; VkRenderingInfo g{ VK_STRUCTURE_TYPE_RENDERING_INFO }; g.renderArea.extent = { i.width, i.height }; g.layerCount = 1; g.colorAttachmentCount = 1; g.pColorAttachments = &b; vkCmdBeginRendering(cb(), &g); vkCmdEndRendering(cb()); }
-        Cover v; covered = window_hooks.cover && window_hooks.cover(i.width, i.height, v) && v.pixels && v.width && v.height; if (light) hdr_show(s, r, i, covered ? &v : nullptr, chain_scrgb); else if (covered) draw_cover(v, i); to_layout(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0);
+        Cover v; const VkExtent2D in = part_of(i); covered = window_hooks.cover && window_hooks.cover(in.width, in.height, v) && v.pixels && v.width && v.height; if (light) hdr_show(s, r, i, covered ? &v : nullptr, chain_scrgb); else if (covered) draw_cover(v, i); to_layout(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0);
         t.number = send(t.semaphore, i.ready); taken_at = (taken_at + 1) % (u32)std::size(taken); if (moment > 0 && hold_picture) { if (!holder) holder = new std::thread(hold_pictures); { std::lock_guard l(held_lock); held.push_back({ i.ready, chain, n, t.number, moment }); } held_news.notify_all(); } else if (!relay_present(device.queue, chain, i.ready, n)) shown_as(present_now(i.ready, chain, n), 1); return;
     }
 }
@@ -1130,11 +1169,12 @@ void size_photo(u32& w, u32& h) { SizeWish a{ 0, 1, picture_shape, auto_wide, sh
 void picture_size(u32 lines, float scale) { if (lines != ~0u) lines_wanted = lines; if (scale > 0) scale_wanted = scale; }
 u32 lines_of(const char* s) { u32 w = 0, h = 0; if (!_stricmp(s, "display")) return 0; return sscanf(s, "%ux%u", &w, &h) == 2 && h >= 720 && h <= 5760 ? h : h == 704 || !h ? 720 : std::clamp(h, 720u, 5760u); }
 static std::deque<u64> ends; static Shown last_shown; static bool just_shown;
+void memory_of(const State& st) { memory = st.memory; ask(); }
 void show(const Shown& s) {
     if (light_due(lit_scene.from)) light_finish();
     if (hdr_scene.shown) hdr_drop(false); hdr_scene.shown = true;      // a scene that is not put back again for this picture is no longer in it
     Rect r; if (surface) { last_shown = s; if (Surface* x = screen(s, r)) { present(x, r); if (window_hooks.shown) window_hooks.shown(); } } if (hdr::active) { Surface* x = screen(s, r); if (hdr_scene.shown) hdr_rest(x); } else if (hdr_scene.before.image) hdr_drop(true); just_shown = true; ends.push_back(submit()); while (ends.size() > 2) { wait_for(ends.front()); ends.pop_front(); }     // two frames may wait at the GPU
-    light_picture(); if (scene_step == 1 && scene_marked) scene_comes = false; scene_step = 0; scene_done = scene_halves = false; scene_depth = nullptr; up_pictures(); if (scene_two_samples || scene_marked) { const bool on = upscale::now().maker != upscale::OFF; upscale::shake_next(on && up.last == frame, up.w, up.W); if (!on && up.out.image) up_drop(); if (auto* p = photo::hooks.load()) p->next(); }
+    light_picture(); wide_picture(); if (scene_step == 1 && scene_marked) scene_comes = false; scene_step = 0; scene_done = scene_halves = false; scene_depth = nullptr; up_pictures(); if (scene_two_samples || scene_marked) { const bool on = upscale::now().maker != upscale::OFF; upscale::shake_next(on && up.last == frame, up.w, up.W); if (!on && up.out.image) up_drop(); if (auto* p = photo::hooks.load()) p->next(); }
     in_scene = false; last_done(); bury(); frame++; if (!(frame & 63)) drop_spares(frame > 300 ? frame - 300 : 0); memory_may_have_changed(); full_budget = 32 << 20; for (size_t i = surfaces.size(); i-- > 0;) { Surface* x = surfaces[i]; if (frame - x->used > (x->temporary ? 120u : 600u) && x->dirty.empty()) remove(x); } if (surfaces.size() > 96) { Surface* old = nullptr; for (Surface* x : surfaces) if (!x->temporary && frame - x->used > 120 && (!old || x->used < old->used)) old = x; if (old) { store(old); remove(old); } }
     follow_size(); if (!(frame & 63)) forget_textures(frame > 1800 ? frame - 1800 : 0, 0); if (texture_bytes > texture_limit) for (u64 age : { 300, 60, 8 }) if (frame > age) forget_textures(frame - age, texture_limit * 3 / 4);
 }
@@ -1143,7 +1183,7 @@ void show(const Shown& s) {
 // or the window has changed. The first question behind a picture never does that, however long the picture took: the game already knows of it, and the commands behind it must be read before the game writes over them. Memory is not looked at for that: in the middle of a picture nothing may move.
 bool window_closed() {
     if (just_shown) { just_shown = false; presented = present_time(); } else if (surface && present_time() - presented >= (window_hooks.held && window_hooks.held() ? 6 : 30)) {
-        bool now = covered; Cover v; if (window_hooks.cover && chain && !chain_images.empty()) now |= window_hooks.cover(chain_images[0].width, chain_images[0].height, v);
+        bool now = covered || window_part != part_now; part_now = window_part; Cover v; if (window_hooks.cover && chain && !chain_images.empty()) { const VkExtent2D in = part_of(chain_images[0]); now |= window_hooks.cover(in.width, in.height, v); }
         if (now || (chain_changes != win.changes && last_shown.width)) { Rect r{}; Surface* x = nullptr; if (last_shown.width) { Form f; form_of_target(8, false, f); Place p = place(last_shown.space, last_shown.offset, last_shown.pitch, last_shown.width, last_shown.height, 4); x = keeper(p, &f, r); if (x) r = { x->across(r.x0 / 4), x->edge(r.y0), x->across(r.x1 / 4), x->edge(r.y1) }; } present(x, r); }
     }
     return win.closed && (!window_hooks.may_close || window_hooks.may_close());
@@ -1151,7 +1191,7 @@ bool window_closed() {
 
 // ---- pictures as PNG files, not compressed
 static bool write_png(Image* x, const Rect& r, const char* png) {
-    u32 w = r.x1 - r.x0, h = r.y1 - r.y0; Buffer b = make_buffer((u64)w * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost, VK_MEMORY_PROPERTY_HOST_CACHED_BIT); to_layout(*x, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); VkBufferImageCopy c{}; c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; c.imageOffset = { (s32)r.x0, (s32)r.y0, 0 }; c.imageExtent = { w, h, 1 }; render_end(); vkCmdCopyImageToBuffer(cb(), x->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buffer, 1, &c); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit());
+    wide_read(*x); u32 w = r.x1 - r.x0, h = r.y1 - r.y0; Buffer b = make_buffer((u64)w * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost, VK_MEMORY_PROPERTY_HOST_CACHED_BIT); to_layout(*x, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); VkBufferImageCopy c{}; c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; c.imageOffset = { (s32)r.x0, (s32)r.y0, 0 }; c.imageExtent = { w, h, 1 }; render_end(); vkCmdCopyImageToBuffer(cb(), x->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buffer, 1, &c); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit());
     std::vector<u8> raw; raw.reserve((size_t)h * (w * 3 + 1)); for (u32 y = 0; y < h; y++) { raw.push_back(0); const u8* p = b.data + (size_t)y * w * 4; for (u32 i = 0; i < w; i++, p += 4) { raw.push_back(p[2]); raw.push_back(p[1]); raw.push_back(p[0]); } } retire(b);
     static u32 table[256]; if (!table[1]) for (u32 i = 0; i < 256; i++) { u32 v = i; for (int k = 0; k < 8; k++) v = v & 1 ? 0xEDB88320 ^ v >> 1 : v >> 1; table[i] = v; } FILE* f = fopen(png, "wb"); if (!f) { log("cannot write %s", png); return false; } auto big = [](u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; };
     auto chunk = [&](const char* name, const std::vector<u8>& d) { u8 n[8]; big(n, (u32)d.size()); memcpy(n + 4, name, 4); u32 v = ~0u; for (int i = 4; i < 8; i++) v = table[(v ^ n[i]) & 255] ^ v >> 8; for (u8 q : d) v = table[(v ^ q) & 255] ^ v >> 8; fwrite(n, 1, 8, f); fwrite(d.data(), 1, d.size(), f); big(n, ~v); fwrite(n, 1, 4, f); };
@@ -1163,13 +1203,13 @@ static const u8* read_back(VkImage from, VkImageLayout layout, VkOffset3D at, u3
     VkBufferImageCopy c{}; c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; c.imageOffset = at; c.imageExtent = { w, h, 1 }; vkCmdCopyImageToBuffer(cb(), from, layout, b.buffer, 1, &c); step(VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT); wait_done(submit()); return b.data;
 }
 bool screen_pixels(const Shown& s, std::vector<u8>& to, u32& w, u32& h) {
-    Rect r; Surface* x = screen(s, r); if (!x) return false; w = r.x1 - r.x0; h = r.y1 - r.y0; to_layout(*x, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); render_end(); const u8* p = read_back(x->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, { (s32)r.x0, (s32)r.y0, 0 }, w, h, 4); to.assign(p, p + (size_t)w * h * 4); return true;
+    Rect r; Surface* x = screen(s, r); if (!x) return false; wide_read(*x); w = r.x1 - r.x0; h = r.y1 - r.y0; to_layout(*x, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); render_end(); const u8* p = read_back(x->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, { (s32)r.x0, (s32)r.y0, 0 }, w, h, 4); to.assign(p, p + (size_t)w * h * 4); return true;
 }
 void image_pixels(VkImage image, u32 w, u32 h, u32 bytes, std::vector<u8>& to) { render_end(); step(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT); const u8* p = read_back(image, VK_IMAGE_LAYOUT_GENERAL, {}, w, h, bytes); to.assign(p, p + (size_t)w * h * bytes); }
 bool screenshot(const Shown& s, const char* png) { Rect r; Surface* x = screen(s, r); return x && write_png(x, r, png); }
 bool window_picture(const Shown& s, u32 width, u32 height, const char* png) {
     Rect r; Surface* x = screen(s, r); if (!x) return false; Image i{}; Kept k; VkImageCreateInfo c{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = VK_FORMAT_B8G8R8A8_UNORM; c.extent = { width, height, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = VK_SAMPLE_COUNT_1_BIT; c.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; if (!make_image(i, k, c)) return false;
-    i.view = make_view(i, VK_IMAGE_ASPECT_COLOR_BIT, {}, VK_IMAGE_VIEW_TYPE_2D, i.format); const u32 a = shown_w, b = shown_h; const float shape = window_shape; draw_screen(*x, r, i); shown_w = a; shown_h = b; window_shape = shape; static const bool all = getenv("TMX_SHOT_COVER") != nullptr; Cover v; if (all && window_hooks.cover && window_hooks.cover(width, height, v) && v.pixels && v.width && v.height) draw_cover(v, i);      /* for tests: with the signs and questions that lie over the game */ const bool ok = write_png(&i, { 0, 0, width, height }, png); retire(i, k); if (hdr::active) hdr_shot(s, width, height, png); return ok;       // the size of the pictures does not follow this one
+    i.view = make_view(i, VK_IMAGE_ASPECT_COLOR_BIT, {}, VK_IMAGE_VIEW_TYPE_2D, i.format); const u32 a = shown_w, b = shown_h; const float shape = window_shape; draw_screen(*x, r, i); shown_w = a; shown_h = b; window_shape = shape; static const bool all = getenv("TMX_SHOT_COVER") != nullptr; Cover v; const VkExtent2D in = part_of(i); if (all && window_hooks.cover && window_hooks.cover(in.width, in.height, v) && v.pixels && v.width && v.height) draw_cover(v, i);      /* for tests: with the signs and questions that lie over the game */ const bool ok = write_png(&i, { 0, 0, width, height }, png); retire(i, k); if (hdr::active) hdr_shot(s, width, height, png); return ok;       // the size of the pictures does not follow this one
 }
 
 // ---- the device

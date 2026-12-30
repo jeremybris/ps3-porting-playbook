@@ -36,6 +36,15 @@ void spu_steps_report(FILE* f) {
 }
 bool (*spu_recognise)(Spu& c, const u8* ls, u32 pc);                      // spu_threads.cpp: is this code of a program that is known, although nobody saw it come? Then it counts as loaded
 bool (*spu_moved)(Spu& c, const u8* ls, u32 pc);                          // spu_threads.cpp: a job begins; does another program stand there than the one that is known? Then what is loaded has been put right
+// Code that a program writes for itself: eight or more loads and stores of fixed places in a row (lqa, stqa), as a handler of interrupts makes them to save and bring back most registers, at an address that belongs to no program. Done in one go,
+// with the branch back behind them (bi without a change of the interrupts); each word is read when its turn comes, as spu_step does. It ends where a known program begins and where a caller waits. pc: nothing was done
+bool spu_moves_at_once = true;                                          // tests
+static u32 moves_at_once(Spu& c, u8* ls, u32 pc) {
+    auto move = [&](u32 at) { const u32 op = (u32)ld32(ls + at) >> 23; return op == 0x61 || op == 0x41; }; if (!spu_moves_at_once || c.int_enabled || pc > 0x40000 - 32) return pc; for (u32 k = 0; k < 8; k++) if (!move(pc + 4 * k)) return pc;
+    u32 end = 0x40000; for (u32 k = 0; k < c.loaded_count; k++) { const auto& l = c.loaded[k]; if (pc >= l.lo && pc < l.hi) return pc; if (l.lo > pc && l.lo < end) end = l.lo; } for (SpuUntil* u = c.until; u; u = u->outer) if (u->pc > pc && u->pc < end) end = u->pc;
+    const u32 from = pc; for (; pc < end && move(pc); pc += 4) { const u32 w = (u32)ld32(ls + pc), at = (u32)((s32)(s16)(w >> 7) * 4); if (w >> 23 == 0x61) c.r[w & 127] = spu::lqa(ls, at); else spu::stqa(ls, c.r[w & 127], at); }
+    c.interpreted += (pc - from) / 4; c.interpreted_at = pc - 4; if (pc < end) if (const u32 w = (u32)ld32(ls + pc); (w & 0xFFFFC07F) == 0x35000000) { c.interpreted++; c.interpreted_at = pc; return spu::go(c.r[w >> 7 & 127]); } return pc & 0x3FFFC;
+}
 u32 spu_run(Spu& c, u8* ls, u32 pc, u32 until) {
     u32 bias = c.bias, depth = c.depth; c.depth = 0; SpuUntil here{ until, c.until }; c.until = &here; Step* step = nullptr; bool strange = false;      // strange: the interpreter is at work already
     // A nested run also ends where an outer one does: the callers in between see an address that is not theirs and return too
@@ -45,6 +54,7 @@ u32 spu_run(Spu& c, u8* ls, u32 pc, u32 until) {
         for (u32 k = 0; k < c.loaded_count && !f; k++) if (pc >= c.loaded[k].lo && pc < c.loaded[k].hi && (f = spu_find(*c.loaded[k].program, c.loaded[k].bias, pc))) { c.bias = c.loaded[k].bias; c.loaded[k].used = ++c.clock; if (pc == c.loaded[k].program->entry + c.bias) p = c.loaded[k].program; }
         if (p && p->kind == 1 && spu_moved && spu_moved(c, ls, pc)) continue;
         if (p && p->kind == 1 && spu_natives) if (SpuNative* n = spu_natives(*p); n && n(c, ls)) { pc = spu::go(c.r[0]); continue; }    // a job at its beginning, done by effects_*.cpp
+        if (!f && !strange) if (const u32 on = moves_at_once(c, ls, pc); on != pc) { pc = on; continue; }
         if (!f && !strange && spu_recognise && spu_recognise(c, ls, pc)) { strange = true; continue; } strange = !f;
         if (!f) { c.interpreted++; c.interpreted_at = pc; if (steps_on) { if (!step && (step = step_at(c, pc))) step->times++; if (step) step->count++; } } else step = nullptr;
         pc = f ? f(c, ls, pc) : spu_step(c, ls, pc); if (pc == kUnwind) { if (here.outer) break; pc = c.resume; continue; } if (!f && c.int_enabled) pc = spu_interrupt(c, pc, true);

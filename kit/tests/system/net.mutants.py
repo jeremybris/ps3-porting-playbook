@@ -25,7 +25,7 @@
     ('net', 'if (A(3) <= (u32)n)', 'if (A(3) < (u32)n)', 'addresses'),
     ('net', 'LIB(cellNetCtlTerm) { ctl = false;', 'LIB(cellNetCtlTerm) {', 'netstate'),
     ('net', 'case 1: case 4: case 5: st32(p, 0);', 'case 1: case 4: case 5: st32(p, 1);', 'netstate'),
-    ('net', 'st32(m + A(0) + 4, (u32)CTL_NO_NETWORK); dialog_later(0', 'dialog_later(0', 'netstate'),
+    ('net', 'st32(m + A(0) + 4, online ? 0 : (u32)CTL_NO_NETWORK); dialog_later(0', 'dialog_later(0', 'netstate'),
     ('net', 'bool ok = update_round == round;', 'bool ok = true;', 'netstate'),
     ('net', 'return l.due <= now;', 'return now != 0;', 'netstate'),
     ('net', 'return cookies.exchange(false) ?', 'return http.exchange(false) ?', 'shop'),

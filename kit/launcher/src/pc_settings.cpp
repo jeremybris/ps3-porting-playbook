@@ -39,7 +39,7 @@ static std::vector<Settings::Row> rows_now() {                        // m held
     }
     return r;
 }
-void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; }
+void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; count++; }      // counted, so that a page that is open draws them
 // ---- what suits this PC: the values of the first start and of "defaults". Everything else is as on the console
 Pc this_pc() {
     static const Pc pc = [] { Pc p; DEVMODEW d{}; d.dmSize = sizeof d; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d)) { p.width = (int)d.dmPelsWidth; p.height = (int)d.dmPelsHeight; }
@@ -54,6 +54,7 @@ static bool quick_built_in(const std::string& n) { if (n.find("Arc") != n.npos) 
 bool by_the_game(const ui::Ini& i) { std::string v; for (auto& o : ui::options()) for (const char* k : { "screen_mode", "window_size", "aspect", "resolution", "gpu_effects", "frame_rate" }) if (o.ready && o.key == k && !i.find(o.part, o.name, v)) return false; return true; }
 std::string suits(const Option& o, const Pc& p) {
     auto has = [&](const std::string& v) { for (auto& x : o.values) if (x.value == v && x.unavailable.empty()) return true; return false; }; auto first = [&](std::initializer_list<const char*> l) { for (auto v : l) if (has(v)) return std::string(v); return o.otherwise; };
+    if (o.as_made) return o.otherwise;
     if (o.key == "screen_mode") return first({ "1" });                // the whole screen, without a frame
     if (o.key == "aspect") return first({ "auto" });                  // the shape of the display; on a 16:9 display the console's
     if (o.key == "frame_rate") return p.built_in() ? first({ "60", "unlimited" }) : first({ "unlimited" });      // the game keeps its speed at any rate from 20 pictures a second on. Built-in graphics share power and heat with the processor: what they draw beyond 60 is missing elsewhere, first in the sound
@@ -103,9 +104,9 @@ static std::string of(const ui::Ini& i, const Option& o) { std::string v; return
 static bool known(const Option& o, const std::string& v) { if (o.is_key || is_number(o, v)) return true; for (auto& x : o.values) if (low(x.value) == low(v)) return true; if (auto g = given.find(o.key); g != given.end()) for (auto& x : g->second.more) if (low(x.value) == low(v)) return true; return false; }      // m held
 // Only what the player has changed here goes into the file, as it is now: somebody else may have written into it since (RecompLauncher's page of settings), and that stays, lines that nobody knows too. What was changed outside and not here counts
 // here from now on. only: this row with this value; else all that is not saved. A missing or damaged file is written whole
-static bool write_down(const Option* only = nullptr, const std::string& value = {}) {
+static bool write_down(const std::vector<std::pair<const Option*, std::string>>& only = {}) {
     std::vector<std::pair<const Option*, std::string>> mine, news; bool ok; {
-        std::lock_guard one(writing); ui::Ini was, now; std::wstring file; { std::lock_guard l(m); if (!s || s->file.empty()) return false; file = s->file; was = only ? kept : s->ini; if (only) mine.push_back({ only, value }); else for (auto& o : ui::options()) if (differs(o)) mine.push_back({ &o, model().value(o) }); }
+        std::lock_guard one(writing); ui::Ini was, now; std::wstring file; { std::lock_guard l(m); if (!s || s->file.empty()) return false; file = s->file; was = !only.empty() ? kept : s->ini; if (!only.empty()) mine = only; else for (auto& o : ui::options()) if (differs(o)) mine.push_back({ &o, model().value(o) }); }
         std::string t; const bool there = GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES || (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND);
         if (there && !ui::read_file(file, t)) return false;            // it is there, and somebody holds it: what stands in it is not known, so nothing is written over it. The menu says that it could not be saved
         now = there && !damaged(t) ? Settings::read(t) : was; for (auto& [o, v] : mine) now.set(o->part, o->name, v);      // the drive may take its time, so nobody waits for the lock m meanwhile
@@ -114,7 +115,8 @@ static bool write_down(const Option* only = nullptr, const std::string& value = 
 }
 bool save() { return write_down(); }
 void revert() { std::vector<std::pair<const Option*, std::string>> c; { std::lock_guard l(m); if (!s) return; for (auto& o : ui::options()) if (differs(o)) c.push_back({ &o, saved_value(o) }); s->ini = kept; } count++; tell(c); }
-bool keep(std::string_view key, const std::string& v) { return set_value(key, v) && write_down(find(key), v); }
+bool keep(std::string_view key, const std::string& v) { return set_value(key, v) && write_down({ { find(key), v } }); }
+bool keep_rows(const std::vector<std::string>& keys) { std::vector<std::pair<const Option*, std::string>> only; { std::lock_guard l(m); model(); for (auto& k : keys) if (const Option* o = find(k)) only.push_back({ o, model().value(*o) }); } return !only.empty() && write_down(only); }
 bool restart_needed(std::string_view key) { std::lock_guard l(m); const Option* o = find(key); if (!o || o->live) return false; auto i = at_start.find(o->key); return i != at_start.end() && low(i->second) != low(model().value(*o)); }
 bool restart_needed() { for (auto& o : ui::options()) if (restart_needed(o.key)) return true; return false; }
 // ---- keys

@@ -42,7 +42,8 @@ static const std::string& temporary_drive() {
 }
 static bool places(const std::string& guest, Places& p) {
     std::string s; if (!clean(guest, s)) return false; p = {};
-    if (starts(s, "/dev_bdvd")) p.original = paths.disc + s.substr(9); else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { static const std::string player = "/dev_hdd0/home/00000001"; p.own = !paths.saves.empty() && starts(s, player) ? paths.saves + s.substr(player.size()) : (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (game_file().has_update && starts(s, game_folder())) p.original = paths.update + s.substr(game_folder().size()); }
+    if (starts(s, "/dev_bdvd")) p.original = paths.disc + s.substr(9); else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { static const std::string player = "/dev_hdd0/home/00000001"; p.own = !paths.saves.empty() && starts(s, player) ? paths.saves + s.substr(player.size()) : (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (game_file().has_update && starts(s, game_folder())) p.original = paths.update + s.substr(game_folder().size());
+        static const std::string installed = [] { const char* e = getenv("TMX_INSTALLED"); return std::string(e ? e : ""); }(); if (!installed.empty() && p.original.empty() && starts(s, "/dev_hdd0/game")) p.original = installed + s; }      // the second copy of split-screen (second.h) reads what the first one has installed, and what it writes itself lies in its own folder
     else if (starts(s, "/dev_flash") && s.size() > 11) { for (auto& d : game_file().data) if (d.place_of == "system" && s.substr(11) == d.from) { p.original = d.file; return true; } return false; }      // of the console's system software only what game.txt names as [data]
     else return false; return true;
 }
@@ -62,7 +63,7 @@ struct Entry { std::string name; WIN32_FILE_ATTRIBUTE_DATA a; };
 // Known damage of copies of the disc. A bad place on the disc costs 16 bytes, and one is enough for a level that never finishes loading: the game's zlib gives up, and the game waits for ever. `right` was found out and proven:
 // what the bytes unpack to is also elsewhere in the same file, the checksum of the packed block is right again, and zlib packs it to exactly the bytes the block has everywhere else. Only what is damaged in exactly this way is mended.
 // The game has the list (GameFunctions::damage)
-struct File { SRWLOCK lock = SRWLOCK_INIT; HANDLE h = INVALID_HANDLE_VALUE; u64 at = 0; bool append = false, disc = false, folder = false, write = false; std::vector<Entry> list; size_t next = 0; std::string path; const Damage* damage = nullptr; struct More { HANDLE h; u64 from; }; std::vector<More> more; File() = default; File(const File&) = delete; ~File() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); for (auto& x : more) CloseHandle(x.h); } };   // closed when the last transfer has ended. more: the further pieces of a cut file, and where each begins
+struct File { SRWLOCK lock = SRWLOCK_INIT; HANDLE h = INVALID_HANDLE_VALUE; u64 at = 0; bool append = false, disc = false, folder = false, write = false; std::vector<Entry> list; size_t next = 0; std::string path; const Damage* damage = nullptr; const std::vector<Piece>* pieces = nullptr; struct More { HANDLE h; u64 from; }; std::vector<More> more; File() = default; File(const File&) = delete; ~File() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); for (auto& x : more) CloseHandle(x.h); } };   // closed when the last transfer has ended. more: the further pieces of a cut file, and where each begins
 static SRWLOCK files_lock = SRWLOCK_INIT; static std::map<u32, std::shared_ptr<File>> files;
 static std::shared_ptr<File> find(u32 fd) { AcquireSRWLockShared(&files_lock); auto i = files.find(fd); auto f = i == files.end() ? nullptr : i->second; ReleaseSRWLockShared(&files_lock); return f; }
 static u32 add(std::shared_ptr<File> f) { AcquireSRWLockExclusive(&files_lock); u32 fd = 3; while (files.count(fd)) fd++; files[fd] = std::move(f); ReleaseSRWLockExclusive(&files_lock); return fd; }
@@ -82,21 +83,27 @@ static u64 open_file(const std::string& name, u32 flags, u32& fd) {
     if (h == INVALID_HANDLE_VALUE) { DWORD e = GetLastError(); static std::set<std::string> told; static SRWLOCK l = SRWLOCK_INIT; AcquireSRWLockExclusive(&l); if (told.insert(name).second) log("open %s: not there (%lu)", name.c_str(), e); ReleaseSRWLockExclusive(&l); return from_windows(e); }
     auto f = std::make_shared<File>(); f->h = h; f->more = std::move(more); f->append = flags & 02000; f->write = write; f->disc = p.own.empty(); f->path = name;
     if (!write) for (auto& d : std::span(game.damage, game.damage_count)) if (name == d.file) { u8 b[16]; u64 n; if (transfer(*f, false, b, 16, d.at, n) == OK && n == 16 && !memcmp(b, d.wrong, 16)) { f->damage = &d; log("%s: 16 bytes at %llX are damaged in this copy of the disc, the right ones are known and used", name.c_str(), d.at); } }
+    if (!write && game.pieces) f->pieces = game.pieces(name);
     fd = add(f); if (!write) tape_file(name.c_str()); log("open %s as %u%s", name.c_str(), fd, write ? " for writing" : ""); return OK;
 }
+// TMX_PIECES_LOG=1, for tests: what the game does with a file that has places of the port (GameFunctions::pieces): reads of such a place or behind the end, places it goes to, questions for the size
+static bool tell_pieces(const File& f) { static const bool on = getenv("TMX_PIECES_LOG") != nullptr; return on && f.pieces; }
 static u64 transfer(File& f, bool write, u8* data, u64 size, u64 at, u64& done) {
     done = 0; while (done < size) {
         OVERLAPPED o{}; u64 x = at + done, y = x, most = 64 << 20; HANDLE h = f.h; for (auto& p : f.more) { if (x < p.from) { most = std::min(most, p.from - x); break; } h = p.h; y = x - p.from; } o.Offset = (DWORD)y; o.OffsetHigh = (DWORD)(y >> 32); DWORD n = 0, k = (DWORD)std::min<u64>(size - done, most);
         if (!(write ? WriteFile(h, data + done, k, &n, &o) : ReadFile(h, data + done, k, &n, &o))) { DWORD e = GetLastError(); if (e == ERROR_HANDLE_EOF) break; log("%s %s at %llX, %llX bytes to %X: Windows error %lu", write ? "write" : "read", f.path.c_str(), x, size, (u32)(data - g), e); return from_windows(e); }
         done += n; if (n < k) break; }
     if (f.damage && !write) for (u64 x = std::max(at, f.damage->at); x < std::min(at + done, f.damage->at + 16); x++) data[x - at] = f.damage->right[x - f.damage->at];
+    if (f.pieces && !write) for (bool more = true; more;) {               // round again when a piece has made the read longer: the next one may begin where that one ends
+        more = false; for (auto& p : *f.pieces) { const u64 from = std::max(at, p.at), to = std::min(at + size, p.at + p.bytes.size()); if (from >= to || from > at + done) continue; memcpy(data + (from - at), p.bytes.data() + (from - p.at), to - from); if (to - at > done) done = to - at, more = true; } }
+    if (tell_pieces(f)) if (const u64 end = file_size(f); at + size > end || std::any_of(f.pieces->begin(), f.pieces->end(), [&](const Piece& p) { return p.at < at + size && at < p.at + p.bytes.size(); })) log("pieces: read %llX bytes at %llX, got %llX (the file ends at %llX)", size, at, done, end);
     return OK;
 }
 static u64 file_move(u32 fd, bool write, u32 at, u64 size, u32 out) {
     auto f = find(fd); if (!f || f->folder) return EBADF_; if (write && !f->write) return EBADF_; AcquireSRWLockExclusive(&f->lock); if (write && f->append) f->at = file_size(f->h); u64 n, r = transfer(*f, write, g + at, size, f->at, n); f->at += n; ReleaseSRWLockExclusive(&f->lock); if (out) st64(g + out, n); return r;
 }
 static u64 file_close(u32 fd, bool folder) { std::shared_ptr<File> f; AcquireSRWLockExclusive(&files_lock); auto i = files.find(fd); bool ok = i != files.end() && i->second->folder == folder; if (ok) { f = i->second; files.erase(i); } ReleaseSRWLockExclusive(&files_lock); return ok ? OK : EBADF_; }
-static u64 file_seek(u32 fd, s64 by, u32 from, u32 out) { auto f = find(fd); if (!f || f->folder) return EBADF_; if (from > 2) return EINVAL_; AcquireSRWLockExclusive(&f->lock); s64 x = by + (from == 1 ? (s64)f->at : from == 2 ? (s64)file_size(*f) : 0); if (x >= 0) { f->at = (u64)x; if (out) st64(g + out, f->at); } ReleaseSRWLockExclusive(&f->lock); return x < 0 ? EINVAL_ : OK; }
+static u64 file_seek(u32 fd, s64 by, u32 from, u32 out) { auto f = find(fd); if (!f || f->folder) return EBADF_; if (from > 2) return EINVAL_; AcquireSRWLockExclusive(&f->lock); s64 x = by + (from == 1 ? (s64)f->at : from == 2 ? (s64)file_size(*f) : 0); if (tell_pieces(*f) && x > (s64)file_size(*f)) log("pieces: goes to %llX, behind the end", x); if (x >= 0) { f->at = (u64)x; if (out) st64(g + out, f->at); } ReleaseSRWLockExclusive(&f->lock); return x < 0 ? EINVAL_ : OK; }
 
 // ---- { mode, user, group, three times, size, block size }, 52 bytes without gaps
 static void put_stat(u32 at, const WIN32_FILE_ATTRIBUTE_DATA& a, bool disc) {
@@ -104,7 +111,7 @@ static void put_stat(u32 at, const WIN32_FILE_ATTRIBUTE_DATA& a, bool disc) {
     st32(g + at, (d ? 0040000 : 0100000) | (disc ? 0555 : d ? 0777 : 0666)); st32(g + at + 4, 0); st32(g + at + 8, 0); st64(g + at + 12, time(a.ftLastAccessTime)); st64(g + at + 20, time(a.ftLastWriteTime)); st64(g + at + 28, time(a.ftLastWriteTime)); st64(g + at + 36, d ? 0 : (u64)a.nFileSizeHigh << 32 | a.nFileSizeLow); st64(g + at + 44, disc ? 2048 : 4096);
 }
 static u64 stat_path(const std::string& name, u32 at) { std::wstring w; if (u64 r = host_path(name, false, w)) return r; WIN32_FILE_ATTRIBUTE_DATA a; if (!attributes(w, a)) return from_windows(GetLastError()); std::string s; clean(name, s); put_stat(at, a, starts(s, "/dev_bdvd")); return OK; }
-static u64 stat_file(u32 fd, u32 at) { auto f = find(fd); if (!f) return EBADF_; if (f->folder) return stat_path(f->path, at); BY_HANDLE_FILE_INFORMATION i; if (!GetFileInformationByHandle(f->h, &i)) return from_windows(GetLastError()); WIN32_FILE_ATTRIBUTE_DATA a{ i.dwFileAttributes, i.ftCreationTime, i.ftLastAccessTime, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow }; if (u64 n = f->more.empty() ? 0 : file_size(*f)) { a.nFileSizeHigh = (DWORD)(n >> 32); a.nFileSizeLow = (DWORD)n; } put_stat(at, a, f->disc); return OK; }
+static u64 stat_file(u32 fd, u32 at) { auto f = find(fd); if (!f) return EBADF_; if (f->folder) return stat_path(f->path, at); BY_HANDLE_FILE_INFORMATION i; if (!GetFileInformationByHandle(f->h, &i)) return from_windows(GetLastError()); WIN32_FILE_ATTRIBUTE_DATA a{ i.dwFileAttributes, i.ftCreationTime, i.ftLastAccessTime, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow }; if (u64 n = f->more.empty() ? 0 : file_size(*f)) { a.nFileSizeHigh = (DWORD)(n >> 32); a.nFileSizeLow = (DWORD)n; } if (tell_pieces(*f)) log("pieces: asks for the size"); put_stat(at, a, f->disc); return OK; }
 
 // ---- folders: what the game wrote and the originals together
 static u64 open_folder(const std::string& name, u32& fd) {
@@ -171,6 +178,9 @@ BOTH(815, fs_utime, cellFsUtime) {  // (path, { last access, last change } in se
 LIB(cellFsReadWithOffset) { auto f = find(A(0)); if (!f || f->folder) return EBADF_; u64 n, r = transfer(*f, false, g + A(2), A64(3), A64(1), n); if (A(4)) st64(m + A(4), n); return r; }
 LIB(cellFsWriteWithOffset) { auto f = find(A(0)); if (!f || !f->write) return EBADF_; u64 n, r = transfer(*f, true, g + A(2), A64(3), A64(1), n); if (A(4)) st64(m + A(4), n); return r; }
 LIB(cellFsFGetBlockSize) { auto f = find(A(0)); if (!f) return EBADF_; st64(m + A(1), f->disc ? 2048 : 512); st64(m + A(2), f->disc ? 2048 : 4096); return OK; }
+LIB(cellFsGetBlockSize) {  // (path, bytes of a sector*, bytes of a block*): 2048 on the disc, 512 and 4096 on the console's hard disk (from memory)
+    const std::string n = NAME; std::wstring w; if (u64 r = host_path(n, false, w)) return r; if (!exists(w)) return ENOENT_; const bool disc = n.starts_with("/dev_bdvd"); st64(m + A(1), disc ? 2048 : 512); st64(m + A(2), disc ? 2048 : 4096); return OK;
+}
 LIB(cellFsGetFreeSize) { ULARGE_INTEGER n{}; CreateDirectoryW(wide(paths.user).c_str(), nullptr); GetDiskFreeSpaceExW(wide(paths.user).c_str(), &n, nullptr, nullptr); u64 k = std::min<u64>(n.QuadPart, 100ull << 30); st32(m + A(1), 4096); st64(m + A(2), k / 4096); return OK; }  // at most 100 GB, a size the console could have
 LIB(cellFsGetDirectoryEntries) {
     auto f = find(A(0)); if (!f || !f->folder) return EBADF_; u32 n = 0; AcquireSRWLockExclusive(&f->lock); for (; (n + 1) * 312 <= A(2) && f->next < f->list.size(); n++) { const Entry& e = f->list[f->next++]; put_stat(A(1) + n * 312, e.a, f->disc); put_name(A(1) + n * 312 + 52, e); } ReleaseSRWLockExclusive(&f->lock); st32(m + A(3), n); return OK;

@@ -17,13 +17,14 @@ def run(text, b=b):
     with tempfile.TemporaryDirectory() as T:
         T = Path(T); (T / 'x.elf').write_bytes(b); (T / 'l.txt').write_text('; a list\n\n' + text); r = subprocess.run([sys.executable, '-I', '-B', str(TOOL), str(T / 'x.elf'), str(T / 'o'), '--images', str(T / 'l.txt')], capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr, json.loads((T / 'o/index.json').read_text()) if r.returncode == 0 else None
-good = {'both': line(0, A) + '\n' + line(1, B, 'policy', 'A00'), 'one': line(1, B, place='4000', entry='4010'), 'none': ''}
-wrong = {'another image': line(0, A, sha='0' * 40), 'moved': line(0, A, move=16), 'outside of the program': line(0, A, move=0x500000), 'twice': line(0, A) + '\n' + line(0, A), 'unknown kind': line(0, A, 'thing'), 'policy at 3000': line(0, A, 'policy'),
+good = {'both': line(0, A) + '\n' + line(1, B, 'policy', 'A00'), 'one': line(1, B, place='4000', entry='4010'), 'job': line(0, A, 'job', '0'), 'none': ''}
+wrong = {'another image': line(0, A, sha='0' * 40), 'moved': line(0, A, move=16), 'outside of the program': line(0, A, move=0x500000), 'twice': line(0, A) + '\n' + line(0, A), 'unknown kind': line(0, A, 'thing'), 'policy at 3000': line(0, A, 'policy'), 'job at 3000': line(0, A, 'job'), 'job with an entry': line(0, A, 'job', '0', entry='10'),
          'place not on 16': line(0, A, place='3004'), 'entry not on 4': line(0, A, entry='3002'), 'entry outside': line(0, A, entry='5000'), 'before local store': line(0, A, place='-10', entry='0'), 'beyond local store': line(0, A, place='3FFF0'), 'a word missing': line(0, A).split(' module')[0], 'a word too many': line(0, A).replace(' ;', ' 0 ;')}
 with ThreadPoolExecutor(4) as x: got = dict(zip([*good, *wrong], x.map(run, [*good.values(), *wrong.values()])))
 r = {k: got[k][2] or {} for k in good}; brief = lambda j: [(p['kind'], p['file'], p['size'], p.get('entry'), (p.get('loads') or [{}])[0].get('at')) for p in j.get('programs', [])]; odd = lambda j: [u['file'] for u in j.get('unknown', [])]
 say([(k, f, s) for k, f, s, *_ in brief(r['both'])] == [('module', at[0], len(A)), ('policy', at[1], len(B))] and not odd(r['both']), 'both are known, none is left')
 say(brief(r['one']) == [('module', at[1], len(B), 0x4010, 0x4000)] and odd(r['one']) == [at[0]], 'one is known with place and entry, the other stays unknown')
+say(brief(r['job']) == [('job', at[0], len(A), None, None)] and odd(r['job']) == [at[1]] and r['job']['programs'][0].get('header', [])[:2] == [len(A)] * 2, 'a SPURS job without a header: known as a job, the other stays unknown')
 c = bytearray(b); j = at[1]; c[j:end] = bytes(end - j); c[j + 0x20:j + 0x24] = W(0xA5A5A5A5); c[j + 0x30:j + 0x3C] = b'JOBCRT Ver13'; c[j + 0xE0:j + 0xF0] = b'%SPURS JOB INFO%'      # the same with a SPURS job of 100 bytes in place of the second image: jobs are found after the list was read
 piece = lambda move, n: line(1, c[j + move:j + move + n], move=move)
 q = run(piece(-0x40, 0x40) + '\n' + piece(0x100, 0x20), c); say([(k, f, s) for k, f, s, *_ in brief(q[2] or {})] == [('module', j - 0x40, 0x40), ('job', j, 0x100), ('module', j + 0x100, 0x20)], 'images that touch a job at both ends: all three are known')

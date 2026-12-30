@@ -9,12 +9,205 @@ Written by an AI (Claude). Found in a shooter of 2012 whose update most players 
 - `check_release.py` looks at every recipe in the package: its list of native loops, and that every list it names is packed.
 - Not tried: a real package of such an update (.pkg), only made-up heads. Not tried in RecompLauncher itself, only started as it does.
 
+## 30 December 2026: DLC files without their licence can be left out
+Written by an AI (Claude).
+- **`locked_dlc_left_out` (`game.h`, off):** files that say in their open head that they need the licence of who bought them are not taken in from "updates or DLC"; free ones and everything else are, and the player is told once. For a game that finds such files and says at every start that its content is damaged. Nothing is unlocked by it.
+- The folder of a real update held both the program and such files, which no made-up package of the tests had. The message also shifted every scripted press after it: look at the pictures when a test ends in another menu.
+- Test: five cases in `brought_test.py`, four planted mistakes.
+
+## 30 December 2026: HDR for a scene with floats that is cut off at white, and signs that lie over it
+Written by an AI (Claude). Needed by Army of Two (2008); found in two recorded frames of it. Nothing changes for a game that does not ask for it, except the two points marked "every game".
+- **`gpu::scene_cut`** (`gpu.h`), said before main begins: like `scene_graded`, but the game's last draw has no L / (1 + L) and no 3D table. It cuts the light off with `clamp(x, 0, 1)`, puts it through curves and looks it up in a picture one line high. `cut_light` (`shaders.cpp`) reads the translated program, keeps what each cut takes away up to the first logarithm, and brightens the finished colour by it. Where the program takes colour out and lays one over (a wounded player's grey), the light goes the same way. The game's own picture stays the same to the pixel.
+- **`gpu::signs_copied`** (`gpu.h`): a game may draw its scene and its signs into one picture and then take that to the display with a draw. That draw was taken for a filter of the scene, and everything over the scene was missing in HDR: menus, subtitles, the HUD. A game that says this has the signs handed on, when the draw covers the whole target, only copies one texture (`plain_copy`) and something was drawn over the scene before (`hdr_signed`). Seen as 47 % of a menu's picture missing before, 0.00 % after. The game has to say it, because the kit does not look at where the corners of that draw lie: with a moved or enlarged picture the light would stay behind.
+- **Signs that multiply the picture (every game with HDR):** blood on a menu, a dark tint: alpha is one number and cannot say what such a sign leaves of three colours, so the scene stood there undarkened and the sign was missing. What is darker in the finished picture than in the scene before the signs now darkens the light alike (`over_scene`, `hdr_show.frag`). A picture without signs stays as it was.
+- **No white above the brightest light (every game with HDR):** `paper_white()` and `menus_white()` end at `peak()`.
+- Split screen: two scenes in one picture are not handed on as one (`two`, `hdr_window.h`). Written from reading the code, not tried.
+- `replay --hdr cut` draws a recorded frame that way. Tests: `steps` ("cut ...", `plain_copy`, `over_scene`), `tests/hdr` with two more planted mistakes. The planted mistakes for `shaders.cpp` are written, not run: they may hang the graphics card.
+- Known: a scene that the game blurs in 8 bits first (a menu's background, aiming) reaches paper white only. Not seen on a real HDR display.
+
+## 30 December 2026: HDR for a scene in 8 bits that the game hands on from picture to picture
+Written by an AI (Claude). Nothing changes for a game that does not ask for it. Not seen on a real HDR display.
+- **`gpu::scene_follow`** (`gpu.h`), said before main begins, with the scene's size: the scene has 8 bits and two samples a pixel and is stored with the curve of sRGB. Glow is added to it, a second draw exposes it and cuts it off at white, a third copies it into one of two pictures, and the interface draws that one onto the screen a picture later, blended. None of the other kinds (`scene_curve`, `scene_graded`, `scene_place`) gets light through that.
+- Every picture of 1280x720 or of the scene's size that takes the scene on gets a twin with floats, and the draw is repeated from twin to twin (`follow_too`, `rsx.cpp`; the end of `light_scene.inc`). In the repeated draw a colour that the program cuts off at white (`_sat` on xyz, `MIN` with a constant 1) goes on (`above_white`, `shaders.cpp`). A twin counts until something else is written into its picture, by the chip or by the CPU.
+- What the game draws with stays its own. It is not bit for bit the same: where something transparent lies over light that is brighter than white, the scene is mixed with floats. In one recorded frame 0.1 % of the pixels were off by more than 8 of 255, all along a bright horizon.
+- With HDR off a recorded frame is byte for byte what it was before the change.
+- Test: `follow`, a scene made in the test, no game file; also with the general shaders. `--mutate follow`: 11 of 11 planted mistakes noticed.
+- `replay --follow WxH` draws a recorded frame that way. Known: `replay` ends with an access violation at the second of several frames, with and without this change (the renderer keeps a pointer to the first one's memory).
+- `run.py --mutate` can plant a mistake in an `.inc` or `.h` that `surfaces.cpp` takes in.
+
+## 30 December 2026: HDR for a scene that has floats already, and in both halves of a split screen
+Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008. Nothing of it runs unless a game asks for it.
+- **`gpu::scene_tone`** (`gpu.h`, `light_scene.inc`, `rsx.cpp`, `shaders.cpp`): for a game that draws its scene into a picture of 1280x720 with 16-bit floats and brings it into the 8-bit picture for the screen by one last draw without blending (exposure, contrast, colours, grain). What is brighter than white gets lost in that draw's program, by `_sat`. With HDR the draw is made a second time into floats, with the clamps of whole colours (`xyz`) open; those of fewer components are shares or distances and stay, and so does alpha. Up to white both are the same; the signs come behind it. The game sets it before main begins (`game.cpp`).
+- **Is a game of this kind?** Three things in a recording: a target of format B, a draw from it into format 8 with blending off, and `_sat` in that draw's program. A recording can hold a later program at that address (programs may lie in a ring), so take the program from a running game.
+- **The general programs know nothing of the open clamps**, so this one draw waits for its own pipeline the first time.
+- **Split-screen by a second copy** (`second.h`): `hdr_tell`, `hdr_take`. Player 2's half follows player 1's HDR settings at once, also while both play.
+- **A row of a menu for numbers needs `pc::set_choices`** before `pc::keep` takes values that the kit's own rows do not have. Paper white of a game with one slider goes to `hdr_scene` and `hdr_menus`.
+- **Lines and rectangles in the game's own Flash films:** a film player of that time may know no drawing by script (`moveTo`, `beginFill` do nothing and say nothing). A shape of one colour and a clip with an exported name, put into the film as it is opened, work with `attachMovie`.
+- Tests: `tone` (gpu; the whole way through the chip's commands, plain and with the general programs), 15 planted mistakes; `secondlight` (system), six. `run.py --mutate` takes mistakes in `.inc` files. A pattern that stands twice in a file plants the mistake in the wrong place, which looks like a mistake that nobody noticed: make it long enough to be the only one.
+
+## 30 December 2026: HDR for a game that makes its whole picture in 8 bits
+- **`gpu::scene_wide[2]`** (`gpu.h`): a game that does its own tone mapping into pictures of 8 bits gives the size of its scene before main begins. With HDR each such picture, and the screen's, has a twin with floats (`wide_scene.inc`): draws between them keep the light above white, and everybody else sees the picture of 8 bits, cut at white as before. Without HDR no twin is made. 0, the default: no such game.
+- **`gpu::wide_open[2]`**: codes of fragment programs whose own saturate would cut the light at the end, for example the one that enlarges the scene to the screen; with HDR they only cut below 0. `replay --program N` prints a program's code.
+- `tests/gpu/replay.cpp --wide WxH[,CODE]` draws a recorded frame that way. `surfaces_test` with `WIDE=1 TMX_HDR_PRETEND=1`: every picture has a twin, and the game's memory has to come out the same.
+- After a change in `runtime/src/shaders`, run `shaders/make.py` (its first lines say how): the renderer uses the compiled copy in `surfaces_shaders.h`. Forgotten once here: the brightest light a player had set was not kept, and only a picture measured for several displays (`TMX_HDR_PEAK`) showed it.
+
+## 30 December 2026: the last line of the log says why
+Written by an AI (Claude).
+- **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.
+- Test: `failures` compares the last line with the reason, with one planted mistake.
+
+## 30 December 2026: HDR for a scene with floats that ends in a colour table
+Written by an AI (Claude). Needed by Army of Two: The 40th Day; found in a recorded frame of it. Nothing changes for a game that does not ask for it.
+- **`gpu::scene_graded`** (`gpu.h`), said before main begins: the scene is a picture with floats, and the last draw in front of the signs brings it into 8 bits. That program cuts the light off at a limit, bends it with L / (1 + L), and takes it through a 3D colour table. For HDR the same draw is made a second time into a picture with floats (`graded_too`, `rsx.cpp`; `light_grade_due`, `light_scene.inc`). The colours stay the game's own; what the curve had pressed together above a knee, or the limit had cut off, is as bright as the scene says (`grade_light`, `shaders.cpp`). The knee follows `hdr_look`.
+- `grade_light` reads the translated program, not a list of programs: a cut, a weight, the exposure, a division. A program that is not built like that is shown as it is, without light above white.
+- The game's own picture stays bit for bit the same.
+- `replay --hdr table` draws a recorded frame that way. Tests: `steps` ("graded"). The planted mistakes for it in `shaders.mutants.py` are written, not run yet.
+- Not seen on a real HDR display. Two views in one picture (split screen) are written for, not tried.
+
+## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
+Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
+- **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.
+- **What such a game mixes with its picture is cut off at white first** (`fill_fragment`, `fog.w`), as the console does. Without it clouds of dust whose colour lies far above white covered the picture with light. The general shaders keep alpha in range there too, and threads that prepare pipelines go by the list, not by what is being drawn (`only_the_list`). Test: `bare`.
+- **The states for a scene in floats** are made in the background when HDR is first wanted, kept every 20 seconds meanwhile, and the log says when they are there. The file is written again only when it has grown.
+- **`hdr::one_white`:** a game with one slider for white: the menus are as bright as the scene. Test: `tests/hdr`.
+- **A row of HDR changed while the game runs** reaches the renderer at once (`connect.cpp`), also in a game without the kit's own calibration page.
+- `tests/gpu/replay`: `TMX_SCENE_PLACE=OFFSET:PITCH,OFFSET:PITCH`.
+- Known: `direct`, `refuse` and `window` fail on an Intel Arc B390 without an HDR display, with and without this change.
+
+## 30 December 2026: draws with a user clip plane no longer wait, whichever side they keep
+Written by an AI (Claude). In an action game of 2010 the first scene of a level, never seen before, stood still for 1.35 s: 25 pipelines were made while their draws waited, although all their programs were known at the start. `TMX_LATE_PIPES=1` said "vertex program not known" for each.
+- **The reason:** register 0x1478 says for every user clip plane whether what is below it (1) or above it (2) stays. General vertex parts were made for "off" and for 1 only and looked up by the register's value, so a game that uses 2 never found one. 68 of that game's 421 known states use 2.
+- **General vertex shaders read the side now** (`VertexBlock::clip_modes`), and a part is looked up by how many planes can cut something (`clip_planes`). One part serves both sides, none more has to be prepared. A plane that is on while the program writes no distance for it takes the part without planes. The exact shaders still have the side in their text.
+- A program that writes the distance with the scalar half of an instruction gets the part too (`clip_outputs`).
+- A PC that was prepared before does the step once more if one of the game's programs writes such a distance: the parts have a new text, and the mark (`stamp`) now looks at one of them.
+- Measured in one short hidden run each at 1920x1080, as if no scene had ever been seen (`TMX_PIPES=unlisted`): the longest picture of the first scene 1348 ms before, 112 after; pipelines that a draw waited for in it 25 before, none after. The picture looks the same.
+- Still waiting: draws whose program needs the second or a later plane, two-sided light, fog, flat shading, sprites and vertex textures.
+- Tests: `opened` (both sides, the scalar half, a plane without a distance; the third plane still waits), `shader --general` ("clip planes", all sides). Without the change `opened` fails.
+
+## 30 December 2026: where the time of an SPU goes
+Written by an AI (Claude).
+- **`TMX_SPU_WHERE=SECONDS`** (`spu_threads.cpp`): from then on each SPU's time from one transfer command to the next is added up by the address and kind of the first, and the log lists the 24 dearest places of each SPU at its end: share, how often, microseconds each. The same place 130 million times at 0.1 us is a wait; 700,000 times at 17 us is work. An SPU that is "100 % busy" can be either, and samples of functions did not tell them apart. Off, it costs one comparison a command. It counts from command to command, so a wait without any transfer is added to the command before it.
+- **More SPUs for a library that shares its work out**: a game may ask for two only because the console's others were taken. Where its library is made for more, the number can be changed with `instead` in `patches.txt` (the number of SPURS threads, of workers, their labels and the room for their rings belong together). In the game measured, a short drive at 1280x720 on a PC with 16 processors that was 85 to 95 % busy: 14.3 ms a picture with 2, 10.2 with 4, 11.6 with 6. With the reader of the graphics commands from before 28 December it was the other way round (27.7, 72, 121): bring that change in first.
+- Test: `spuwhere`, with three planted mistakes.
+
+## 29 December 2026: split-screen for a game that only knows two consoles
+Written by an AI (Claude). For the action game of 2008, whose campaign takes a second player over the network: the program runs twice on one PC and the two copies play together. For the player it is one window.
+- **`second.h`**: starts the second copy without a window, puts its picture over one half of the first one's when the port says so, follows every move of the first window, and ends it: at the player's wish, with the first copy (also when that one is killed), or when it never got into the game. Nothing of the first copy's settings, saves, log or launcher gets into the second one.
+- **`input_second.h`**: only the first copy opens controllers. It lends one to the second copy through shared memory. Two copies cannot tell two equal controllers apart, and some can be opened by one program only. A controller that another program shows twice does not become player 2.
+- **"Two controllers, or one shown twice?"** A press on one that the other does not show proves two, but only once both have been there for a quarter of a second: one that has just come cannot show a button that went down before.
+- **Both controllers gone, player 1's back first:** its START is player 1's, not a new player 2's. Tested in both orders.
+- **While the game sees one player, whoever is used is player 1.** A controller at a later place would be dead, and so would the keyboard with "Keyboard plays as: player 2".
+- **A lesson for ports with `signals_a_second`:** a game can have a second clock for playing with somebody else, which asks for ONE signal per picture. With four short signals for a picture it then ran at 143 pictures a second instead of 60, in every co-op game, and all it counts by pictures ran more than twice as fast. Single-player tests never showed it. Measure pictures a second with a second player in the game. The cure has two halves: wait for as many signals as a picture has, and hand over the real time if the measured one leaves that wait out (else the game crawls). Leave loading screens alone: this game loads a piece in each picture.
+- `TMX_PLUG=@FILE` (tests): the file may grow while the program runs, and its lines plug controllers in and out and press their buttons.
+- `TMX_INSTALLED`: the second copy finds what the first one has installed, but writes only to its own folder.
+- Tests: `lent`, `borrowed` (controllers), `secondtold`, `secondhalves`, `secondfiles` (system), with their planted mistakes.
+
+## 29 December 2026: a hook that the translation does not know
+Written by an AI (Claude). Seven addresses were added to `hooks.txt` and the game was built, but not translated again. The build was good, the log counted the functions as taken over, and not one of them was ever called: direct calls went past them.
+- **`build_game.py` stops** when an address of the list is not in the translated code, and names it. `built_with.unhooked`.
+- Test: three more cases in `built_with_test.py`.
+
+## 29 December 2026: stutters from other programs, and card programs in files of many pieces
+Written by an AI (Claude). A player of an action game of 2010 reported stutters; the log had them. Measured in short hidden runs at 1920x1080 and 60 on one laptop (16 processors, built-in graphics), other programs at work too.
+- **The game that somebody looks at goes before ordinary programs** (`goes_first`, `threads.cpp`; every port on Windows with more than 8 processors, `TMX_ABOVE=0` turns it off; the threads that prepare shaders stay behind ordinary programs). Its pictures had come after 35 to 109 ms for seconds, always waiting for the game's own first thread, while two hidden tests of another port ran, raised above it by `TMX_ABOVE=1`. With 16 busy programs beside it, twice in one run: 13 and 6 pictures a second as before, the longest after 520 ms; 42 and 42 when the game goes first, the longest after 96.
+- **A test that nobody sees (`TMX_HIDDEN_WINDOW`, `TMX_WINDOW=0`, `TMX_NULL_GPU`) is not raised while it runs, not even with `TMX_ABOVE=1`**: it pushed the game aside that was being played. `TMX_ABOVE=2` does it all the same, for measuring speed on a busy PC. Scripts that set 1 for hidden runs have to be changed if their numbers count on it.
+- **`[pictures] packed` also reads files of many streams of zlib** one behind the other, behind a table of up to 256 KB. That game keeps nearly all its card programs in one file of 1,125 pieces. Before, 129 of 421 known states could be prepared, now all; from an empty store to the first mission no draw waited for a pipeline. The step before the first start takes longer for it (4,895 parts, 115 s on a busy PC), and the game's own start has them ready after 1.8 s. A PC on which the step was done with the older reader does it again (`programs_2`).
+- **The log says who was slow**: a late picture's line also has how long the game's first thread had a processor, how busy the PC was and how much of that was this program (not on Linux). `TMX_PICTURES` has the same three numbers at the end of each line. The line "shaders: ... are ready" tells how many states of the list have programs that were found nowhere: this was silent, and hid the fault above.
+- Tests: `tests/small/packed_test.py` (four new files, eleven more planted mistakes), system test `first` (five).
+
+## 29 December 2026: vertex programs that branch on register 0x1FF8 no longer wait
+Written by an AI (Claude). In an action game of 2008 the first look at a new place stopped the picture for up to 485 ms, although its card programs were handed over at the start.
+- **The reason:** `BRB` and `CLB` ask a bit of register 0x1FF8 (transform branch bits). The kit wrote the answer into the shader's text, so every value of the register made another shader, and draws that set it were kept out of the general parts altogether. Such a pipeline was compiled while its draw waited.
+- **General vertex shaders read the register now** (`VertexBlock::branches`), and such draws are joined out of general parts like all others. The exact shaders still have the answer in their text. In that game: first visit to two levels with nothing kept, 0 pipelines waited, the longest picture 57 and 36 ms.
+- Tests: `opened` (a program with such a branch, both ways, neither waits), `shader` (24 cases, "branch bits"; the reference knows both instructions now). With the change taken out both fail.
+
+## 29 December 2026: a question before the first drawing can be seen
+Written by an AI (Claude). A game asked "install?" on its first start, over pictures that it had only flipped and never drawn on. The window stayed empty and the question took no key and no button: the game looked frozen.
+- **Every flip now says which memory the picture lies in** (`memory_of`, before `show`). Before, the renderer learned it from the first draw or texture and showed nothing until then, nor what lies over the game.
+- **Rule: try the first start in an empty folder once without `TMX_YES`,** and answer every question by hand or through the window's messages. With `TMX_YES` nobody notices that a question cannot be seen.
+- Tests: `holes` (case 0), `rsx`; one planted mistake, noticed.
+
+## 29 December 2026: friends and invitations between PCs
+Written by an AI (Claude). For the same action game of 2008: its friends' lobby lists the copies that were found, a player can invite one of them from the pause menu, and the other one accepts in the main menu or while playing. Seen between two copies on one PC, in short runs.
+- **`net_friends(names)`**: who is there now. The game hears of everybody who comes and goes. **`net_invite`**: the port's function for an invitation by the player. **`net_invited(from, data)`**, **`net_uninvited(from)`**: one from another player, and its end. The console's two windows (choose a friend, look at the invitations) are plain questions here, one for each name.
+- **News is counted.** A game is called once for each piece of news and fetches one with `sceNpBasicGetEvent` for each call. "These were all the friends" (6) has nothing to fetch; the kit used to leave it in the queue, and every later piece came one too late.
+- **A window always ends with its event:** 13 after inviting, 14 after looking at invitations, also when nobody was chosen, nobody is there or the player has just gone offline. A game may darken its menu until then. An invitation arrives as event 16; this game did not listen to 5.
+- **For the port that answers the servers:** friends come before the login or after it, never in the middle, for a game may ask for their numbers just once. Everything a neighbour says of itself can be a lie: its number belongs to it only as long as it is there, an invitation carries a secret that must come back, popups are limited for all senders together, and names or places that nobody uses are given up again. A program that is closed says no goodbye, so an old invitation must end by itself.
+- `copies::random()`: numbers that nobody can guess. A neighbour's address in the game's network is never given out twice.
+- RPCS3's sources served as documentation for the event numbers. No code of it was taken.
+- Tests: `onlinefriends`; 23 more planted mistakes, all noticed. Four were not at first.
+
+## 29 December 2026: a reader for the scripts of Flash menus
+Written by an AI (Claude).
+- **`tools/film_read.py`** turns the ActionScript in a film (`GFX`, `CFX`, `FWS`, `CWS`) back into lines that a person can follow, class by class. `film_script.py` goes the other way; until now the reading half was missing, and each port wrote its own. It is for reading only: jumps stay jumps.
+- Test: `tests/film_read_test.py`, on films made up there. Twelve planted mistakes in `film_read.mutants.py`, all noticed; three were not at first, so jumps back, their exact places and a second register filled by Flash were added.
+
+## 29 December 2026: the brightness curve of a texture has four bits, not one
+Written by an AI (Claude). In a game that lights in linear space everything lay behind a milky veil; nothing on the screen was darker than about 47, 83, 100.
+- **Each of red, green, blue and alpha is curved by its own bit** (bits 20 to 23 of the texture's address word). The kit took any of the colour bits as "all three colours" and never looked at the one of alpha. The game's fog ramp asks for all four: its alpha of 0.19 right before the camera means 0.03, so the fog was six times too thick there. 994 draws of the same frame ask for red alone and had green and blue curved too.
+- `TextureKind::gamma` is a mask now (1 red, 2 green, 4 blue, 8 alpha), what Vulkan's own sRGB format cannot do is left to the shader (`curved`). The lists of learned pipelines stay valid: the old byte still means the three colours.
+- Tests: `decode` (random masks, three cases by hand), `steps` (red alone, alpha alone, all four), `keys` (four masks), two more planted mistakes.
+
+## 29 December 2026: two players on two PCs
+Written by an AI (Claude). For an action game of 2008 whose co-op went over the publisher's servers and the PlayStation Network; both are gone. Two copies on one PC found each other, joined, drove in one boat, and noticed when the other one was gone. Not yet tried: two real PCs, and the internet.
+- **How it is put together:** nothing outside is asked, and the game never gets a real socket. The port answers the publisher's protocols itself, inside its own program (`net_wire.h`: servers that exist only in memory). One UDP socket of the PC (`copies.h`) finds other copies on the local network, or at an address the player typed, and carries two things: short messages between the two ports ("may I come in?") and the game's own packets. To the game the others are at 10.88.x.x.
+- **Off, nothing changes:** without `net_online` the console has no cable and nobody is signed in, as before.
+- **`net_online(true, name)`** gives the console a cable, an address and a signed-in player: status, name, a ticket (which only the port's own servers can read), no friends. Two things a game may wait for: the ticket comes as news (event FF), and after the friends' handler is registered event 6 says that all friends have been told. Without event 6 the login took 10 seconds longer, a time limit in the game.
+- **Lessons for the next game.** Look for the publisher's protocol in the program first: its names stand there as text. Let two readers read it, then answer the first message and see what the game asks next; most answers can be nearly empty. A connection on which nobody speaks for minutes is normal in play: look for the game's limit of silence (here 240 s) and test it with a small number. The host is a guest of its own game. The one who joins needs the numbers and the key that the host's game got.
+- **The link does not believe anybody.** A neighbour counts only once it has given back a token made of its address, so nobody can take its place or make this PC send to somebody else; strangers get at most 64 short answers a second and leave nothing behind. What is said is not encrypted.
+- `sceNpCommerceCreateCtx`, `DestroyCtx`, `SetDataFlagStart`, `SetDataFlagFinish` (the shop of the first firmwares) answer: there is no shop.
+- Tests: `onlinenet`, `onlineplayer`, `onlinelink` (a plain socket plays the other copy), 36 planted mistakes.
+
+## 29 December 2026: the mouse knows the game's own dead zone
+Written by an AI (Claude). Found in an action game of 2008.
+- **How it showed:** the camera did not turn at all while the mouse moved slowly, and jumped once it moved faster. The mouse pushes the right stick, and the kit reckoned with the dead zone of its first game, 28.9 % of the way, and with a camera that is fastest at the stop. Measured here: the camera begins at 35.5 % and is fastest from about 70 %.
+- **`input::own_look(begins, fastest)`** (`before_settings`): a game says its own two numbers, and the mouse uses just the way between them. A game that does not call it feels the same mouse as before. How to measure them stands in INTERFACE.md, `before_settings`.
+- Not changed: the option "Stick response: direct" for controllers still reckons with 28.9 %.
+- Tests: `input mouse`, four planted mistakes. One of them is an earlier form of this change, which turned the camera a little faster to the right than to the left.
+
+## 29 December 2026: the reader's place is told before "the flip is done"
+Written by an AI (Claude). Found in an action game of 2008 that writes its pictures into two buffers in turn (`reader_leaves`).
+- **What happened:** two of about forty short runs stood still for good, both while the PC was busy with other builds: the main thread waited for a flip, the reader for commands, `put` and `get` at the same place.
+- **Why:** behind a flip the reader said "the flip is done" first and stored its new place a moment later. When Windows took its thread off the processor between the two, the game believed the flip, looked at the old place, took the reader for gone and released two pictures more. The end of the queue was then the very place where the reader stood.
+- **Rule:** publish the state first and the news about it afterwards. With a pause of 60 ms planted between the two, the old order stood still at the third picture.
+- **A second way to the same end,** found by reading, never seen in a run: a game that counts its pictures by a label behind the flip can believe picture N before the reader has read the jump behind it. `reader_leaves` took "far from that place" for "gone"; now the reader itself says when it goes through. Test `readerthrough`.
+- Test `flipplace` (`tests/system/flip_place.cpp`): 400 flips; the moment one is told, the place must be the new one. Games that don't look at the reader's place notice nothing.
+
+## 29 December 2026: the window offset
+Written by an AI (Claude). Found in an action game of 2008 that draws a picture of 704 lines into the middle of 720.
+- **How it showed:** a white band along the lower edge after the pause menu was closed. The game copies its scene with a rectangle from line 0 to 704, a surface clip that begins at line 8 and the window offset (register 0x2B8, across | down << 16) at 8 down. The kit only logged the offset: the picture stood 8 lines too high and lost its first 8, and lines 704 to 711 were never drawn. What the menu had left there went into the glow. The sign of it without any glow: the picture ends 8 lines too early, and between it and the black bar below stand 8 lines of something old, often black too.
+- Now positions, scissor and viewport rectangle are counted from the window's corner; the surface's clip is not. Read in the game's own passes, and Mesa's nv30 driver uses the register in the same way. A game that leaves the register at 0 sees no difference.
+- **Not settled:** whether the pixel's position, as a fragment program reads it, counts from the target's corner or the window's. It counts from the target's, as before; RPCS3 counts from the window's. In the three recorded pictures no draw with an offset reads it. RPCS3 also takes only the size of the surface's clip and not where it begins: for a game whose offset lies outside its clip the log now has a line (`leaves nothing of a draw`).
+- Tests: `rsx` and `decode`, seven planted mistakes noticed.
+
+## 29 December 2026: signals that come before the start, and a bell that always rings with the same number
+Written by an AI (Claude). An engine with a job manager of its own stopped five seconds after its first jobs, for two reasons.
+- **A signal that is sent to an SPU thread before its group starts is kept.** SPURS lets a thread of high priority start the group; on the console it comes at once, here the game's own thread can be faster. The runtime emptied signals and mailboxes at the start; now it does so when a thread is made and when its group has ended. Whether the console does it at the same moments was not measured. Test `spuearly`.
+- **Not cured in the kit: a store that writes the same value again.** On the console every store ends another processor's reservation. The runtime compares the 128 bytes, so an SPU that waits for "reservation lost" misses a store that changes nothing. Sign: an SPU `waits for events` while the game's queue holds one job more than were done. The game rang with AAAAAAAA each time; a line in `patches.txt` that writes the number of the job in its place (`ori r3,r8,0`) cured it, since the SPU never reads the value.
+- **The function for the list of saved games may answer 2** (the last answer, nothing to be shown), as the one for the files could already. It was taken for a wrong value: at the first start, with nothing saved, the player read "The saved game could not be loaded." Test `quietlist`.
+- `TMX_PLACES=ADDRESS,ADDRESS` (hexadecimal): a stop also shows the memory at these places. `TMX_WATCH` shows the place that is watched, not the one that was reached: give each line of 128 bytes its own entry.
+- `savepick` checks the value of the game's own that `cellSaveDataUserListSave` passes on.
+
+## 29 December 2026: games between players, for a console where nobody is signed in
+Written by an AI (Claude). 59 functions that a game of 2011 imports and the kit did not have. It starts the transport between players at its own start, before any menu.
+- **`rooms.cpp`**: `sceNpMatching2` (24 functions) and `cellRudp` (15) start and stop; a context for the rooms is refused, since the name for it comes from the sign-in; a connection to another PC is refused at once. No callback comes.
+- Beside it: the rest of the voice chat, the parts of a certificate, the terms of use, `cellHttpUtilEscapeUri`, `cellFsGetBlockSize`, `cellSaveDataUserListSave` and `...Load`, `cellUserInfoEnableOverlay`, `sceNpSignalingTerminateConnection`.
+- 23 functions got their names (`tools/nid/names.txt`), each checked against its number. The numbers of the errors and the order of the arguments are from memory, not checked.
+- Tests `roomcalls`, `rudpcalls`, `besiderooms`, and `savepick` asks the form with a user in turn. Planted mistakes in `room_calls.mutants.py`.
+
 ## 29 December 2026: setjmp behind a stub that names the whole address; a game on the hard disk
 Written by an AI (Claude). Found in an action game of 2008 with three TOCs.
 - **A longjmp "which this thread has not set", in a program with several TOCs.** The linker writes two kinds of stub for calls into code with another TOC. The kit knew the one that ends with `b setjmp`. The other names the whole address: `std r2, 0x28(r1); addis r2; addi r2; lis r11; addi r11; mtctr r11; bctr`. Who called setjmp over it kept no place to come back to. Here that was the error handling of Lua, and the first level ended while it was loaded. `analyze.cpp` now knows both; the first lines of `translate_game.py` say how many `stubs to setjmp` there are, and `NOT UNDERSTOOD` names a jump to setjmp of any other kind.
 - A search for the callers of a function by hand has to know these stubs too: this program has more than two thousand, and "nobody calls it" was wrong once because of them.
 - `cellHddGameCheck` (`services.cpp`): the same five values as `cellGameDataCheckCreate2`, for a whole game on the hard disk. The game reads only the fields +4 and +427 and ignores the answer; the error numbers are those of the game data and not checked. The game that imports it has not reached it yet.
 - Tests: `tests/ppu/setjmp_test.py` (needs no game; six planted mistakes noticed), `gamedatacheck` (one planted mistake noticed). The translated main programs of twelve other games are byte for byte the same as before.
+
+## 29 December 2026: the SPU programs of Sony's WWS job manager
+Written by an AI (Claude). Found in an action game of 2011, whose texts name the job manager (`WwsJob_`): 169 of its 206 SPU programs were listed as unknown.
+- **`spu_programs.py` reads the header of these images** (eight halfwords behind the signature, in words of four bytes) and translates them. Two forms: jobs that run anywhere (141 there), and whole programs linked for 100 (27). What each number means was concluded from how the numbers fit each other, in all of them; the comment above `wws` says it.
+- The game names them by tables between its constants, or puts their addresses together in code. The search looks for pointers in the data only, so "no pointer in the data" says nothing about them.
+- A policy module no longer takes in such images that stand behind it and that no pointer names.
+- `tests/scan/spu_programs_test.py`: images of both forms, and 17 whose numbers do not fit; twenty planted mistakes noticed. Seen with one game only. That the second form really runs at 100 is concluded from its own addresses, not yet seen in a running game.
 
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
@@ -89,6 +282,31 @@ Written by an AI (Claude). Found while a shooter of 2008 was ported. What was se
 - **`setjmp` over the linker's stub** (`analyze.cpp`, `emit.cpp`, `scratch.cpp`): in a program with several TOCs most callers reach it that way. Their marks were lost, and the first `longjmp` (an error that leads back to the menu) stopped the program. Seen in a run, and gone since. A game with one TOC is translated as before; one with several has to be translated again. Test: `t_farjumps` in `tests/ppu/programs`, wrong with the old translator.
 - **`cellMicOpenEx`**: no microphone, like `cellMicOpen`. Test `oldrest`.
 - **More in the log when the commands of the graphics chip make no sense**: the reader's last 32 jumps, calls and returns, and the words around the last two of them. With `TMX_SPU_PUTS=1` also which of the last 262144 pieces that SPUs wrote touched the place. The record of each SPU holds 256 commands, and an idle SPU that polls fills it in a fraction of a millisecond.
+
+## 29 December 2026: jobs with a "Ver12" head, plug-ins of FMOD Ex, voice chat
+Written by an AI (Claude). Needed by a racing game of 2009 (SDK of its time, SPURS jobs, FMOD Ex on the SPUs, Bink); it rides on open ground with this at an even 30.
+- **`JOBCRT Ver12`** (`tools/scan/spu_programs.py`): jobs of that SDK are built like those of Ver13 and 14 and are translated now. The info block is looked for where the head says it is: the words `%SPURS JOB INFO%` also stood in the data of a job, and the search took those.
+- **FMOD Ex plug-ins** (names `PS3_dsp_..`, `PS3_codec_..`, linked for an address below 0x200) are loaded anywhere by the mixer. They are translated so that they run at every place. Before, the interpreter ran them: 384 of 4,479 blocks of sound came too late in 40 s, afterwards none.
+- **A job that changes its own head** (`runtime/src/spu_threads.cpp`, test `spujobs`): at its first run a job may add the place where it stands to the two words behind `JOBCRT`. Run again without a new transfer it was "a job that nobody knows" and went to the interpreter for good. Those two words are left out of the comparison, for jobs with that head only.
+- **Calls:** `cellSysutilAvc2` (8), `cellAudioIn` (4), `cellMicOpenEx`, `sceNpBasicSendMessage`, `sceNpSignaling` (6), `cellGameUnregisterDiscChangeCallback`, `sys_prx_unregister_library`: nobody is signed in and nothing is plugged in (test `chatcalls`). The numbers of the `Avc2` errors are from memory.
+- **`cellGameDataCheck` with kind 1** (the disc) and no folder read address 0. Test `gamedatacheck`.
+- **`scan_eboot.py` needs `python -I`:** a file `dis.py` beside it takes the place of Python's own, and a new numpy (seen with 2.5) then does not start. The commands in the texts say so now.
+
+## 29 December 2026: a flip that does not hold the chip (`flips_behind`)
+Written by an AI (Claude). Needed by a shooter of 2007 with three screens. Off unless a game sets it (`game.h`).
+- **What happened:** the mission ran at 25 pictures a second, with a graphics card that worked 2 ms a picture. The game's drawing thread used a whole core, so it looked too slow. Samples of it said something else: 86 to 93 % of its time was `usleep` in a loop, waiting for the chip's answers whether a thing is seen.
+- **Why:** here a flip kept the reader of the graphics commands until the display's signal, up to 16 ms. The console's chip only notes the flip and goes on; a game that must not go on says so itself (`cellGcmSetWaitFlip`). This one waits for the flip BEFORE, and the answers it needs stand behind the flip.
+- **`flips_behind = true`** (33.4 ms a picture in every measured stretch of the same scripted run, 34 to 44 before): the flip is noted, label 1 is not 0 until the display's signal, and the signal tells the game before it calls the game's function. A second flip waits for the first. Test `flipsbehind`.
+- **How to see that a game may have it:** three screens in the log (`flip 1, 2, 3` name three numbers) and `cellGcmSetWaitFlip` in front of `cellGcmSetFlip`. A game with two screens that never waits would draw into the picture that is seen.
+- **Rule:** a thread that uses a whole core may be asleep: a short `usleep` is waited for awake here. Take samples before making code faster.
+
+## 29 December 2026: a game on Sony's OpenGL (PSGL)
+Written by an AI (Claude). Needed by a shooter of 2007, the first game here that draws through PSGL instead of calling the graphics library itself. "Seen" is seen in a run, the rest is marked.
+- **PSGL starts with five private calls, `_cellGcmFunc1`, `2`, `3`, `12` and `13`.** What they return was read in the console's own library, the code is ours: the chip's version, the library's context, the system's names for BEEF.... objects, the reports, the notices. The chip writes its notice (`0x104` with `0x66604200`) to the place that `_cellGcmFunc13` gives. Test `openglcalls`.
+- **PSGL copies with a raw SPU of its own.** It hands `sys_raw_spu_create` an attribute of one word, 0, which is no wish at all; anything else still stops the program. It waits for its copies with `Prxy_QueryType` (43204) and `MFC_QStatus` (43104), which are new. Tests `rawspu`, `rawstops`.
+- **The display's signal shows the waiting picture first and calls the game's function after that**, at most 3 ms later. PSGL holds 30 pictures a second by looking there whether the flip is done; called at the same moment, it lost a signal for each picture: 20 a second (seen, and in test `signalorder`: 0.98 s for 30 pictures; three signals each would be 1.5 s).
+- **PSGL has a function that is told of every error, and in a released game it is empty** (a lone `blr`, called with the GL error in r3). Take it over with `hooks.txt` and let it write r3 and lr into the log: it named the cause of a crash at the first attempt.
+- **A lesson: loading that is too fast.** What happened: the game stopped behind its logos, in 3 of 3 runs that got there. Why: PSGL gets 5 MB of main memory for buffers from the game, a film of 1280x720 takes 2.6 MB, and three were open at once, because the menu was loaded while the logos still played; `glBufferData` said 505, the game did not look, and drew from a record that was never filled. That the slow disc hides this on the console is a guess. Rule: when a game stops where one film follows another, look for what is still open there, before looking for a wrong instruction. The cure is the game's own: more memory in the options of `psglInitEx` (r3 + 1C).
 
 ## 29 December 2026: 120 pictures a second in a game made for up to 60
 Written by an AI (Claude). Notes only, no code. Found while an open-world game of 2008 got 120 pictures a second with `rate_by_signal`. "Measured" and "only read" are marked.
@@ -187,6 +405,15 @@ Written by an AI (Claude). Asked for by the owner of this copy. Found while a fi
 - **HDR rows work at once from `pc::keep`** (`connect.cpp`), and `fps` can be changed by a test's tour.
 - **recomplauncher.json leaves out a setting with one choice, and the sound devices** (`make_manifest.py`): the list of sound devices is that of the PC that packs. With one device RecompLauncher refused the whole package; with more, their names went into it. Test `launcher/tests/manifest_test.py`.
 - 48 more names of system functions (online, store, `cellKey2Char`). `patch_test.py` finds its places in the program of whatever game it runs for; it had those of one game in it.
+
+## 28 December 2026: system files that are not encrypted, and SPU code that writes itself
+Written by an AI (Claude). Found while a game of 2008 was ported and set up in an empty folder for the first time.
+- **The setup stood still at a file of the system software that is not encrypted** (`[data]` with `from = system ...`: the console's fonts, `launcher/src/prepare.cpp`). It was given to RPCS3, which never answers for one. Now it is only copied, as an ELF was already. A fault of this kind is not seen on the PC where the port was made, because the files are there already: **try the setup in an empty folder early.** Test: `unpack_test EMPTY_FOLDER RPCS3.EXE decrypt DISC UPDATE DEV_FLASH` in a game with such a file.
+- **Code that an SPU program writes for itself, to save and bring back registers** (`moves_at_once`, `runtime/src/spu_run.cpp`; test `spuowncode`): eight or more `lqa` or `stqa` in a row at a place that belongs to no known program, and the plain `bi` behind them, are done in one go and no longer one by one. The handler of interrupts of a geometry library of 2008 saves 76 registers that way and brings them back, 16,000 times a second. `interpreted` in the log counts them still; the list of `TMX_SPU_STEPS` does not.
+- **Look at `TMX_SPU_STEPS=1` early.** At the end of the log it lists where the interpreter had to begin. Here it was 1.38 billion instructions in 225 s: the handler itself, to which the program writes a jump at address 0, the place where it goes on, and the starts of jobs. Lines `entry` in `natives.txt` and the change above left 3.7 million.
+- **An `entry` in `natives.txt` that fits nothing ends the translation** (`translate.py`, test `tests/spu/entries_test.py`): another program, or an address without code. Before, the line did nothing and only the speed showed it.
+- **`as_made` for a row of the settings** (`options.h`, test in `pc_settings_test.cpp`): the first start and "defaults" take the original value, whatever the PC could do. For a game that reads its picture back (photos that are judged), until a larger picture was tried in the whole game.
+- **Measure speed on a quiet PC.** `LoadPercentage` of the processor beside every number: other work on the same PC made 33 ms a picture into 56.
 
 ## 28 December 2026: the console's photo album, a web page that is not there, and every game under its own name
 Written by an AI (Claude). Found while a game of 2008 with photographs was ported. Nothing changes for a game that uses none of it.

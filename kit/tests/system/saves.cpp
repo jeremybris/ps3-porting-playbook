@@ -132,6 +132,13 @@ static void t_savesplace(Ppu& c) {
     for (const char* p : { "/dev_hdd0/home/00000002/a", "/dev_hdd0/home/000000011/a", "/dev_hdd0/game/X/a" }) CHECK(at(p) == (h.dir.generic_string() + p)); CHECK(!at("/dev_hdd1/home/00000001/a").starts_with(to.generic_string()));      // where that drive lies was settled at its first use, perhaps by another test
 }
 static Test t_savesplace_("savesplace", t_savesplace);
+// The older form without a user: the game's own word is the sixth value, not the seventh
+static void t_savelistdelete(Ppu& c) {
+    Home h; const std::string one = game_file().title_id + "-A"; const u32 li = native_descriptor(list_back), back = native_descriptor(gone_back), list = mem(16); memset(g + list, 0, 16); st32(g + list + 8, str("*")); G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, one.c_str()) == 0);
+    auto ask = [&](Answer a) { P = { 1, nullptr, { one.c_str() }, 0, 99, 0 }; gone_calls = 0; gone_result = 0; const u32 b = set_buffer(8, 2, 48 * 8); return player_says({ a }, [&] { return L(cellSaveDataListDelete, list, b, li, back, ~0u, 4242, 7); }); };
+    CHECK(ask(Answer::NO) == 1 && P.seen == 1 && !gone_calls && fs::exists(h.save(one.c_str()))); CHECK(ask(Answer::YES) == 0 && gone_calls == 1 && gone_user == 4242 && gone_name == one && !fs::exists(h.save(one.c_str())));
+}
+static Test t_savelistdelete_("savelistdelete", t_savelistdelete);
 static void t_savedelete(Ppu& c) {
     Home h; const std::string id = game_file().title_id, one = id + "-A", two = id + "-B"; static u32 li = native_descriptor(list_back), back = native_descriptor(gone_back); u32 list = mem(16); memset(g + list, 0, 16);
     auto make = [&](const std::string& n, int hours) { G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "hello" } }; CHECK(with(c, true, [] {}, n.c_str()) == 0); fs::last_write_time(h.save(n.c_str()), fs::file_time_type::clock::now() - std::chrono::hours(hours)); }; make(one, 9); make(two, 6); make("OTHER-GAME", 3);
@@ -193,7 +200,7 @@ static void t_savepick(Ppu& c) {
         fill(); P = { mark, named, of, 0, 0, 0 }; F = { where, fresh }; again(); G.steps = { { 1, 0, "SYS-DATA", 0, 5, 5, "later" } }; said.clear(); const u32 b = set_buffer(4, 2, 256); std::atomic<bool> over{ false }; player_decides = !answers.empty();
         std::thread player([&] { u32 last = 0; for (size_t i = 0; !over; Sleep(1)) { Dialog d; const u32 x = dialog_in_front(d); if (answers.empty() || !x || x == last || d.buttons == Buttons::NONE) continue; last = x; if (d.buttons == Buttons::OK) { dialog_answer(x, Answer::YES); continue; }
             const bool old = d.text.find("write over") != std::string::npos; CHECK(d.can_cancel && d.cursor_on_no == old && d.destroys == old && old != (d.text.find("new saved game") != std::string::npos)); said += old ? d.text.back() : 'n'; dialog_answer(x, i < answers.size() ? answers[i++] : Answer::CANCEL); } });
-        const u64 r = L(cellSaveDataListSave2, 0, list, b, li, st, fi, ~0u, 7); over = true; player.join(); player_decides = false; return r; };
+        static u32 turn = 0; const u32 own = (u32)c.r[1] + 0x70; const u64 kept = ld64(g + own); u64 r; if (!(turn++ & 1)) { st64(g + own, 7); r = L(cellSaveDataUserListSave, 0, 0, list, b, li, st, fi, ~0u); st64(g + own, kept); } else r = L(cellSaveDataListSave2, 0, list, b, li, st, fi, ~0u, 7); over = true; player.join(); player_decides = false; return r; };
     auto holds = [&](const char* a, const char* b, const char* c_, const char* n) { auto s = [&](const char* x) { return fs::exists(h.save(x)) ? slurp(h.save(x) / "SYS-DATA") : std::string(); }; return s("TEST-A") == a && s("TEST-B") == b && s("TEST-C") == c_ && s("TEST-N") == n; };
     const std::vector<const char*> all = { "TEST-A", "TEST-B", "TEST-C" }; const Answer YES = Answer::YES, NO = Answer::NO;
     // nobody is there: the new one, wherever the mark is, and nothing if there is none

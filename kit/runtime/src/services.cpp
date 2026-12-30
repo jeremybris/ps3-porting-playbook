@@ -1,4 +1,5 @@
 // Small system libraries: modules, game data and PARAM.SFO, system settings and events, the clock library.
+#include "net_wire.h"
 #include "tape.h"
 #include "game.h"
 #include "rt.h"
@@ -33,6 +34,7 @@ static std::string content;
 // (taken out, put in): what the game does when the player changes the disc. Here it is a folder that is always there, so neither is ever called
 LIB(cellDiscGameRegisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameUnregisterDiscChangeCallback) { return OK; }
+LIB(cellGameUnregisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameGetBootDiscInfo) {
     if (!A(0)) return 0xFFFFFFFF8002BD03ull;                          // CELL_DISCGAME_ERROR_PARAM, as the game's own text names it
     std::map<std::string, std::string> t; std::map<std::string, u32> n; load_sfo(paths.disc + "/PS3_GAME/PARAM.SFO", t, n); memset(m + A(0), 0, 32); put_text(m, A(0), t["TITLE_ID"], 10); st32(m + A(0) + 12, n["PARENTAL_LEVEL"]); return OK;
@@ -48,8 +50,8 @@ static void write_sfo(const std::string& dir) {
     u32 at = 20 + (u32)all.size() * 16, head[5] = { 0x46535000, 0x101, at, at + (u32)keys.size(), (u32)all.size() }; std::wstring w; if (host_path(dir + "/PARAM.SFO", true, w)) return; FILE* f = _wfopen(w.c_str(), L"wb"); if (!f) { log("%s/PARAM.SFO cannot be written", dir.c_str()); return; }
     fwrite(head, 4, 5, f); fwrite(index.data(), 4, index.size(), f); fwrite(keys.data(), 1, keys.size(), f); fwrite(data.data(), 1, data.size(), f); fclose(f);
 }
-LIB(cellGameDataCheck) {  // (kind, folder, sizes*): 0 = there, 2 = not there
-    std::string dir = string_at(A(1)); put_size(m, A(2)); std::wstring w; content = A(0) == 1 ? "/dev_bdvd/PS3_GAME" : "/dev_hdd0/game/" + dir; bool have = !host_path(content + "/PARAM.SFO", false, w) && GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES;
+LIB(cellGameDataCheck) {  // (kind, folder, sizes*): 0 = there, 2 = not there. Kind 1, the disc, has no folder: a game may give 0 there
+    std::string dir = A(1) ? string_at(A(1)) : ""; put_size(m, A(2)); std::wstring w; content = A(0) == 1 ? "/dev_bdvd/PS3_GAME" : "/dev_hdd0/game/" + dir; bool have = !host_path(content + "/PARAM.SFO", false, w) && GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES;
     creating = false; nothing_there = !have; wanted = content; log("cellGameDataCheck %u \"%s\": %s", A(0), dir.c_str(), have ? "there" : "not there"); return have ? OK : 2;
 }
 LIB(cellGameCreateGameData) {  // ({ title[128], number[10], -, version[6] }, content folder*, data folder*)
@@ -130,6 +132,7 @@ static u32 area_of_console() { const std::string& t = game_file().title_id; swit
 LIB(cellSysutilGetSystemParamInt) {
     if (A(0) == 0x122) { st32(m + A(1), area_of_console()); return OK; }
     static const std::map<u32, u32> k{ { 0x111, game.language ? game.language() : 1 }, { 0x112, 1 }, { 0x114, 2 }, { 0x115, 0 }, { 0x116, 0 }, { 0x117, 0 }, { 0x121, 0 }, { 0x123, 0 }, { 0x141, 0 }, { 0x151, 4 }, { 0x152, 1 }, { 0x154, 0 }, { 0x155, 0 }, { 0x156, 0 }, { 0x157, 0 }, { 0x158, 0 } };
+    if (A(0) == 0x141 && net_is_online() && A(1)) { st32(m + A(1), 1); return OK; }      // the user of the console has an account
     auto i = k.find(A(0)); if (i == k.end()) stop("cellSysutilGetSystemParamInt: setting %X is not known", A(0)); st32(m + A(1), i->second); return OK;   // US English, French or Spanish, cross confirms, month/day/year, no parental lock, vibration on
 }
 LIB(cellSysutilGetSystemParamString) { if (A(0) != 0x113 && A(0) != 0x131) stop("cellSysutilGetSystemParamString: setting %X is not known", A(0)); put_text(m, A(1), "Player", A(2)); return OK; }

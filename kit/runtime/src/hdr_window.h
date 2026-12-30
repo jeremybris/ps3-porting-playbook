@@ -1,11 +1,12 @@
 // The part of hdr.h that needs the images: only surfaces.cpp takes it in, behind draw_cover.
 static VkDescriptorSetLayout hdr_set; static VkPipelineLayout hdr_layout; static std::unordered_map<u32, VkPipeline> hdr_pipelines; static VkPipeline hdr_alpha, hdr_large; static Image hdr_black{}; static Kept hdr_black_kept;
-static struct { Surface* where = nullptr; Image before{}; Kept before_kept; Surface light[2]{}; u32 at = 0; Surface* from = nullptr; bool lit = false, shown = false; Surface* copy = nullptr; float start[2]{}, pace[2]{}; } hdr_scene;      // where: the surface that shows the scene now, null: none. copy: another one that the game has copied it to with the signs on it (hdr_copied). before: its colours where the scene lies, before the signs, else 0. light[at]: the light picture in the same places (lit: it is there). from: where the scene was before the game drew it anew through a filter of its own (hdr_filter), its light in light[at ^ 1]. shown: it was shown: the next picture needs a new scene
+static struct { Surface* where = nullptr; Image before{}; Kept before_kept; Surface light[2]{}; u32 at = 0; Surface* from = nullptr; bool lit = false, shown = false; Surface* copy = nullptr; float start[2]{}, pace[2]{}; bool two = false, sign = false; } hdr_scene;      // sign: something was drawn onto the scene since it is there. two: a second view came after the first had gone through the filter: the light pictures cannot hold both, this picture goes without
+      // where: the surface that shows the scene now, null: none. copy: another one that the game has copied it to with the signs on it (hdr_copied). before: its colours where the scene lies, before the signs, else 0. light[at]: the light picture in the same places (lit: it is there). from: where the scene was before the game drew it anew through a filter of its own (hdr_filter), its light in light[at ^ 1]. shown: it was shown: the next picture needs a new scene
 static bool hdr_image(Image& i, Kept& k, VkFormat f, u32 w, u32 h) {
     if (i.image && i.format == f && i.width == w && i.height == h) return true; if (i.image) retire(i, k); i = {}; k = {}; VkImageCreateInfo c{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = f; c.extent = { w, h, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = VK_SAMPLE_COUNT_1_BIT; c.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (!make_image(i, k, c)) { i = {}; return false; } i.view = make_view(i, VK_IMAGE_ASPECT_COLOR_BIT, {}, VK_IMAGE_VIEW_TYPE_2D, i.format); return true;
 }
-static void hdr_drop(bool all) { hdr_scene.where = hdr_scene.copy = hdr_scene.from = nullptr; hdr_scene.lit = false; if (!all) return; if (hdr_scene.before.image) retire(hdr_scene.before, hdr_scene.before_kept); hdr_scene.before = {}; hdr_scene.before_kept = {}; for (Surface& l : hdr_scene.light) { if (l.image) retire(l, l.kept); l = {}; } }
+static void hdr_drop(bool all) { hdr_scene.where = hdr_scene.copy = hdr_scene.from = nullptr; hdr_scene.lit = hdr_scene.sign = false; if (!all) return; if (hdr_scene.before.image) retire(hdr_scene.before, hdr_scene.before_kept); hdr_scene.before = {}; hdr_scene.before_kept = {}; for (Surface& l : hdr_scene.light) { if (l.image) retire(l, l.kept); l = {}; } }
 static void hdr_stop(bool pipelines) {
     if (!pipelines) { hdr_drop(true); if (hdr_black.image) retire(hdr_black, hdr_black_kept); hdr_black = {}; hdr_black_kept = {}; return; }
     for (auto& [k, p] : hdr_pipelines) vkDestroyPipeline(device.device, p, nullptr); hdr_pipelines.clear(); for (VkPipeline* p : { &hdr_alpha, &hdr_large }) { if (*p) vkDestroyPipeline(device.device, *p, nullptr); *p = VK_NULL_HANDLE; } if (hdr_layout) vkDestroyPipelineLayout(device.device, hdr_layout, nullptr); if (hdr_set) vkDestroyDescriptorSetLayout(device.device, hdr_set, nullptr); hdr_layout = VK_NULL_HANDLE; hdr_set = VK_NULL_HANDLE;
@@ -30,7 +31,9 @@ static void hdr_target(Image& i) { to_layout(i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPT
 static void hdr_empty(Image& i) { hdr_target(i); render_end(); VkClearColorValue none{}; VkImageSubresourceRange a{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }; vkCmdClearColorImage(cb(), i.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &a); hdr_target(i); }
 static bool hdr_light(u32 k, const Surface& like) { Surface& l = hdr_scene.light[k]; (Place&)l = like; l.scale = like.scale; l.form = like.form; l.aa_x = like.aa_x; l.aa_y = like.aa_y; return hdr_image(l, l.kept, VK_FORMAT_R16G16B16A16_SFLOAT, like.width, like.height); }
 void hdr_scene_here(const ImagePart& p, VkImageView light, VkImage light_image, u32 w, u32 h, const u32 (*parts)[8], u32 count) {
-    if (!hdr::active) { hdr_drop(true); return; } Surface& s = *static_cast<Surface*>(p.image); const VkRect2D at = p.part; const bool more = hdr_scene.where == &s && !hdr_scene.shown && !hdr_scene.from && hdr_scene.lit == (light != VK_NULL_HANDLE);      // more: the second view of two
+    if (!hdr::active) { hdr_drop(true); return; } if (hdr_scene.shown) hdr_scene.two = false; if (hdr_scene.two) return; Surface& s = *static_cast<Surface*>(p.image);
+    if (hdr_scene.where && hdr_scene.from == &s && !hdr_scene.shown) { hdr_rest(nullptr); hdr_drop(false); hdr_scene.two = true; static bool told; if (!std::exchange(told, true)) log("graphics: two views, each through a filter of its own: shown without lights above white"); return; }
+    const VkRect2D at = p.part; const bool more = hdr_scene.where == &s && !hdr_scene.shown && !hdr_scene.from && hdr_scene.lit == (light != VK_NULL_HANDLE);      // more: the second view of two
     if (!more) {
         hdr_drop(false); if (!hdr_image(hdr_scene.before, hdr_scene.before_kept, s.format, s.width, s.height)) return; hdr_empty(hdr_scene.before); if (light && hdr_light(0, s)) { hdr_scene.at = 0; hdr_scene.lit = true; if (at.extent.width != s.width || at.extent.height != s.height) hdr_empty(hdr_scene.light[0]); }
         if (at.extent.width != s.width || at.extent.height != s.height) hdr_alpha_is(s, { {}, { s.width, s.height } }, false);
@@ -44,6 +47,18 @@ void hdr_scene_here(const ImagePart& p, VkImageView light, VkImage light_image, 
         VkDescriptorImageInfo i{ stretch_samplers[1], light, VK_IMAGE_LAYOUT_GENERAL }; draw_into(hdr_scene.light[0], { { x[0], x[1] }, { a[6], a[7] } }, false, hdr_large, &i, 1); VkCommandBuffer b = cb(); vkCmdPushConstants(b, stretch_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof e, &e); vkCmdDraw(b, 3, 1, 0, 0); vkCmdEndRendering(b);
     }
     hdr_alpha_is(s, at, true); hdr_scene.where = &s; hdr_scene.shown = false;      // all of the scene is to be seen
+}
+// The game takes the finished picture, with its signs, to the place it is shown from, with a draw that only copies. Taken for a filter the signs would be part of the scene from there on, and nobody would see them: `before` would hold them too.
+// So it is a copy like those of hdr_copied; a draw does not bring our alpha along (hdr_swizzle), that is done here
+void hdr_sign_drawn(const Image* on) { if (hdr_scene.where == on && !hdr_scene.shown) hdr_scene.sign = true; }
+bool hdr_signed(const Bound& b, VkImageView looked_at) {
+    Surface* a = hdr_scene.where; if (!hdr_scene.sign || !a || hdr_scene.shown || !b.colour[0] || b.colour[1] || b.colour[2] || b.colour[3] || b.colour[0] == a) return false; const Surface& d = *static_cast<Surface*>(b.colour[0]);
+    if (d.space != LOCAL || d.width != a->width || d.height != a->height || d.format != a->format) return false; for (const Look& l : a->kept.looks) if (l.view == looked_at) return true; return false;
+}
+void hdr_signed_copy(const Bound& b) {                                // hdr_signed was true, and the draw is made
+    Surface &a = *hdr_scene.where, &d = *static_cast<Surface*>(b.colour[0]); for_shaders(a); VkDescriptorImageInfo i{ stretch_samplers[0], look_at(a, a.kept, {}, VK_IMAGE_VIEW_TYPE_2D, a.format), a.layout };
+    draw_into(d, { {}, { d.width, d.height } }, false, hdr_alpha, &i, 1); const float w = (float)d.width, h = (float)d.height; Stretch e{ {}, { 1, 1 }, {}, { w, h }, { w, h } }; VkCommandBuffer c = cb(); vkCmdPushConstants(c, stretch_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof e, &e); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
+    hdr_copied(a, d, { 0, 0 }, { 1, 1 }); state_count++;
 }
 // The game may draw the finished picture once more through a filter of its own before the signs (a shaking, blurred view after a hit), from one place to another. rsx.cpp says after every draw what it has looked at. If that was the
 // scene, the scene is where the draw went from now on, and rsx.cpp makes the same draw a second time, from `light` into `target`, so that the light goes through the same filter. false: it has not looked at the scene
@@ -64,14 +79,14 @@ static void hdr_show(Surface* s, const Rect& r, Image& to, const Cover* v, bool 
     if (fresh) { to_layout(black, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT); render_end(); VkClearColorValue none{}; VkImageSubresourceRange a{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }; vkCmdClearColorImage(cb(), black.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &a); } for_shaders(black);
     VkDescriptorImageInfo i[4]; for (auto& x : i) x = { stretch_samplers[1], look_at(black, black_kept, {}, VK_IMAGE_VIEW_TYPE_2D, black.format), black.layout };
     if (s) {
-        const Stretch e = fit_screen(*s, r, to); memcpy(p.start, &e, 32); for_shaders(*s); i[0].imageView = look_at(*s, s->kept, {}, VK_IMAGE_VIEW_TYPE_2D, s->format); i[0].imageLayout = s->layout;
+        const Stretch e = fit_screen(*s, r, to); memcpy(p.start, &e, 32); if (Surface* w = wide_look(*s)) { s = w; p.kind |= 16; p.none[0] = hdr::wish.look == hdr::FAITHFUL ? 0.6f : hdr::wish.look == hdr::STRONG ? 1.8f : 1; }      /* light above white is in it already (wide_scene.inc) */ for_shaders(*s); i[0].imageView = look_at(*s, s->kept, {}, VK_IMAGE_VIEW_TYPE_2D, s->format); i[0].imageLayout = s->layout;
         if (hdr_has(s)) {
             p.step[0] = p.step[1] = 1; if (hdr_scene.copy == s) for (u32 n = 0; n < 2; n++) p.part[n] = hdr_scene.start[n], p.step[n] = hdr_scene.pace[n]; p.part_size[0] = (float)hdr_scene.before.width; p.part_size[1] = (float)hdr_scene.before.height; for_shaders(hdr_scene.before); i[1].imageView = look_at(hdr_scene.before, hdr_scene.before_kept, {}, VK_IMAGE_VIEW_TYPE_2D, hdr_scene.before.format); i[1].imageLayout = hdr_scene.before.layout;
             if (hdr_scene.lit) { Surface& l = hdr_scene.light[hdr_scene.at]; for_shaders(l); i[2].imageView = l.view; i[2].imageLayout = l.layout; p.kind |= 4; }
         }
     }
     if (v && fill_cover(*v)) { for_shaders(cover_image); i[3].imageView = look_at(cover_image, cover_kept, {}, VK_IMAGE_VIEW_TYPE_2D, cover_image.format); i[3].imageLayout = cover_image.layout; p.cover[0] = (float)v->x; p.cover[1] = (float)v->y; p.kind |= 2; } if (scrgb) p.kind |= 1; if (hdr::bare) p.kind |= 8;
-    p.nits[0] = hdr::paper_white(); p.nits[1] = hdr::wish.menus; p.nits[2] = hdr::peak(); p.nits[3] = hdr::wish.black; if (const int k = hdr::pattern) { int q[4]; const auto at = hdr::pattern_at.load(); if (at && at(q)) { p.pattern = k; for (u32 n = 0; n < 4; n++) p.field[n] = (float)q[n]; } }
+    p.nits[0] = hdr::paper_white(); p.nits[1] = hdr::menus_white(); p.nits[2] = hdr::peak(); p.nits[3] = hdr::wish.black; if (const int k = hdr::pattern) { int q[4]; const auto at = hdr::pattern_at.load(); if (at && at(q)) { p.pattern = k; for (u32 n = 0; n < 4; n++) p.field[n] = (float)q[n]; } }
     draw_into(to, { {}, { to.width, to.height } }, true, l, i, 4, hdr_layout); VkCommandBuffer c = cb(); vkCmdPushConstants(c, hdr_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
 }
 // The format of the window's pictures, when the player wants HDR and it is there. HDR10 first: half as many bytes as scRGB, and a window without exclusive full screen goes to the display without another turn

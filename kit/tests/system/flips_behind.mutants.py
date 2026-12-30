@@ -1,0 +1,1 @@
+[('gcm', '} st32(g + labels + 0x10, 1); _ReadWriteBarrier(); flip_due = true; }', '} flip_due = true; }', 'flipsbehind'), ('gcm', 'if (!prepared && flips_behind) {', 'if (false) {', 'flipsbehind'), ('gcm', 'if (due && flips_behind) return behind_shown()', 'if (false) return behind_shown()', 'flipsbehind')]

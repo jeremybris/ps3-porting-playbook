@@ -119,7 +119,7 @@ struct Chip {
     VkQueryPool queries; u32 next_slot, ready_chunk = ~0u; s32 active = -1; std::vector<u32> span; u64 span_number; std::unordered_map<u32, Report> reports; enum { ALWAYS, NEVER, ASK } condition; u32 condition_slot; VkBuffer condition_buffer; VkDeviceMemory condition_memory; struct Asked { u32 report, where; }; std::vector<Asked> asked;
     PFN_vkCmdBeginConditionalRenderingEXT begin_condition; PFN_vkCmdEndConditionalRenderingEXT end_condition;
     // transfers
-    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; std::vector<std::pair<Space, u32>> pixels; std::vector<Region> fences; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told. pixels: see glance. fences: see fence_pixels
+    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; std::vector<std::pair<Space, u32>> pixels; std::vector<Region> fences; struct Alone { u32 offset, bytes; u64 drawn, spots[64]; }; std::vector<Alone> alone; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told. pixels: see glance. fences: see fence_pixels
     VkImage none_image[2]; VkImageView none_view[4]; VkDeviceMemory none_memory[2]; VkSampler none_sampler, none_compare; bool none_ready;
 };
 static_assert(kTextures + kVertexTextures <= 32);
@@ -177,10 +177,11 @@ static void pipe_key(Chip& c, const State& s, PipeKey& k) {
 
 // ---- dynamic state
 static bool has_stencil(const Chip& c) { return c.bound.depth && c.bound.depth->aspects & VK_IMAGE_ASPECT_STENCIL_BIT; }
-static void scissor(const Chip& c, const State& s, bool drawing, s32 (&to)[4]) {   // the chip never draws outside its scissor, its viewport rectangle (clears do) and the surface
+static void scissor(const Chip& c, const State& s, bool drawing, s32 (&to)[4]) {   // the chip never draws outside its scissor, its viewport rectangle (clears do) and the surface. The first two are counted from the window's corner (0x2B8), the surface's clip from the target's
     s32 x0 = 0, y0 = 0, x1 = (s32)c.bound.width, y1 = (s32)c.bound.height;
-    for (u32 m : { 0x200u, 0x8C0u, 0xA00u }) { if (m == 0xA00 && !drawing) break; s32 x = s(m) & 0xFFFF, w = s(m) >> 16, y = s(m + 4) & 0xFFFF, h = s(m + 4) >> 16; x0 = std::max(x0, x); y0 = std::max(y0, y); x1 = std::min(x1, x + w); y1 = std::min(y1, y + h); }
-    if (s(0x2BC)) ONCE("rsx: window clip rectangles (0x2BC = %X) are not used", s(0x2BC)); if (s(0x2B8)) ONCE("rsx: a window offset (%X) is not used", s(0x2B8));
+    for (u32 m : { 0x200u, 0x8C0u, 0xA00u }) { if (m == 0xA00 && !drawing) break; s32 x = s(m) & 0xFFFF, w = s(m) >> 16, y = s(m + 4) & 0xFFFF, h = s(m + 4) >> 16; if (m != 0x200) { x += s(0x2B8) & 0xFFFF; y += s(0x2B8) >> 16; } x0 = std::max(x0, x); y0 = std::max(y0, y); x1 = std::min(x1, x + w); y1 = std::min(y1, y + h); }
+    if (s(0x2BC)) ONCE("rsx: window clip rectangles (0x2BC = %X) are not used", s(0x2BC));
+    if (s(0x2B8) && (x1 <= x0 || y1 <= y0)) ONCE("rsx: a window offset (%X) leaves nothing of a draw or clear inside the surface's clip (%X, %X)", s(0x2B8), s(0x200), s(0x204));
     float sx = c.scale[0], sy = c.scale[1]; x1 = std::max(x0, x1); y1 = std::max(y0, y1);
     auto last = [](s32 v, float k, u32 all) { return std::min((s32)std::ceil((float)v * k), std::max(1, (s32)std::ceil((float)all * k - 0.5f))); };      // not behind the last pixel of the image, whose size is rounded (grown in surfaces.cpp): at 829 of 828.2 lines a clear went one line too far
     to[0] = (s32)std::floor(x0 * sx); to[1] = (s32)std::floor(y0 * sy); to[2] = std::max(0, last(x1, sx, c.bound.width) - to[0]); to[3] = std::max(0, last(y1, sy, c.bound.height) - to[1]);
@@ -277,6 +278,18 @@ static bool targets(Chip& c, const State& s, bool depth, bool colour, u32 anew =
 static bool named(const u32 (&list)[4], bool off, u32 offset) { return offset && !off && !pixels_waited && std::find(std::begin(list), std::end(list), offset) != std::end(list); }
 static bool pixel_may_be_late(u32 offset) { static const bool off = [] { const char* e = getenv("TMX_LATE_PIXELS"); return e && !atoi(e); }(); return named(late_pixels, off, offset); }
 static bool pixel_is_fence(u32 offset) { static const bool off = [] { const char* e = getenv("TMX_FENCE_PIXELS"); return e && !atoi(e); }(); return named(fence_pixels, off, offset); }
+// chip_alone (gpu.h)
+static u64 clock_now() { return (u64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static void spots(Chip& c, u32 offset, u32 bytes, u64 (&to)[64]) { for (u32 k = 0; k < 64; k++) { to[k] = 0; const u32 n = std::min(bytes, 8u); c.s->memory->read(MAIN, offset + (u32)((u64)(bytes - n) * k / 63), &to[k], n); } }
+static bool stays(Chip& c, u32 offset, u32 bytes) {                    // target A was drawn on: true if it does not go to memory at the next label
+    static const bool off = [] { const char* e = getenv("TMX_CHIP_ALONE"); return e && !atoi(e); }(); const State& s = *c.s; if (off || !chip_alone || !chip_alone(s(0x208) & 31, s(0x20C) & 0xFFFF, s(0x200) >> 16, s(0x204) >> 16)) return false;
+    for (auto& x : c.alone) if (x.offset == offset && x.bytes == bytes) { x.drawn = clock_now(); return true; } Chip::Alone x{ offset, bytes, clock_now(), {} }; spots(c, offset, bytes, x.spots); c.alone.push_back(x); return true;
+}
+static void changed_outside(Chip& c);
+static void alone_look(Chip& c) {                                     // before a label: has the processor written there, or has nobody drawn there for a while?
+    for (size_t i = c.alone.size(); i-- > 0;) { const Chip::Alone x = c.alone[i]; u64 now[64]; spots(c, x.offset, x.bytes, now); const bool news = memcmp(now, x.spots, sizeof now) != 0; if (!news && clock_now() - x.drawn < CHIP_ALONE_REST) continue;
+        c.alone.erase(c.alone.begin() + i); if (news) { end_query(c); render_end(); changed_by_cpu(MAIN, x.offset, x.bytes); changed_outside(c); } else to_cpu(c, x.offset, x.bytes); }
+}
 static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bits 0..3 colour targets, 4 depth and stencil, 5 and of these only the stencil. area: the scissor
     if (!what) return; drawn(c.bound, what, area); const auto& first = c.range[0]; auto keep = [&](Space space, u32 at) { const std::pair<Space, u32> x{ space, at }; if (std::find(c.pixels.begin(), c.pixels.end(), x) == c.pixels.end()) c.pixels.push_back(x); };
     const bool alone = what & 1 && first.space == MAIN && first.end > first.begin && (*c.s)(0x200) == 1 << 16 && (*c.s)(0x204) == 1 << 16 && !((*c.s)(0x208) >> 12 & 15);      // really one pixel of main memory, at the very beginning and with one sample
@@ -284,7 +297,7 @@ static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bi
     if (fence && std::none_of(c.fences.begin(), c.fences.end(), [&](auto& f) { return f.offset == first.begin; })) c.fences.push_back({ first.begin, (u32)(first.end - first.begin) });
     if (what & 1 && (*c.s)(0x200) >> 16 == 1 && (*c.s)(0x204) >> 16 == 1) {      // a target of one pixel: see glance. With target B alone the first output goes there
         const auto& r = c.range[(*c.s)(0x220) == 2 ? 1 : 0]; if (r.space == LOCAL) keep(LOCAL, r.begin); }
-    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin && !((late || fence) && &r == &first)) to_cpu(c, r.begin, r.end - r.begin);
+    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin && !((late || fence) && &r == &first) && !(&r == &first && what & 1 && stays(c, r.begin, r.end - r.begin))) to_cpu(c, r.begin, r.end - r.begin);
     for (u32 m = c.unit_bound & ~c.unit_apart; m; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); const Unit& u = c.unit[i]; bool apart = true; if (u.on) for (auto& r : c.range) if (u.info.space == r.space && u.info.offset < r.end && r.begin < u.info.offset + u.info.bytes) { apart = false; c.unit_bound &= ~(1u << i); } if (apart) c.unit_apart |= 1u << i; }      // it reads what it draws on: the next draw must see what this one did
 }
 static void changed_outside(Chip& c) { c.dirty |= TARGETS; c.unit_bound = 0; }          // memory or images may have changed: ask surfaces.cpp again about everything
@@ -372,7 +385,8 @@ static u32 fill_fragment(Chip& c, const State& s) {                   // returns
     for (u32 a = 0; a < kAttributes; a++) c.vblock.attribute[a][3] = c.formats[a];
     u32 w = s(0x1D88); bool bottom = w >> 12 & 1; float whole = w >> 16 & 1 ? 0.5f : 0.0f; f.position_scale[0] = 1 / sx; f.position_scale[1] = (bottom ? -1 : 1) / sy; f.position_scale[2] = -whole; f.position_scale[3] = (bottom ? (float)(w & 0xFFF) : 0) - whole;   // height, where row 0 is, whether pixels sit at whole numbers
     f.fog[0] = (float)s(0x8CC); f.fog[1] = s.f(0x8D0); f.fog[2] = s.f(0x8D4); u32 a = s(0x30C), t = s(0x208) & 31; f.alpha_reference = t == 11 ? half(a & 0xFFFF) : float_target(t) ? s.f(0x30C) : (a & 0xFF) / 255.0f; if (!float_target(t)) { u32 how = s(0x308) & 7, r = a & 0xFF; if (!r && (how == 1 || how == 6)) f.alpha_reference = -1e30f; if (r == 255 && (how == 3 || how == 4)) f.alpha_reference = 1e30f; }   // such a target knows nothing below 0 or above 1
-    f.fog[3] = 0; if (scene_glow && light_target && hdr::active && s(0x310) & 1 && (s(0x318) & 0xFFFF) == 1 && (s(0x320) & 0xFFFF) == 0x8006) { const float k = hdr::wish.look == hdr::FAITHFUL ? 0.f : hdr::wish.look == hdr::STRONG ? 7.f : 3.f; f.fog[3] = (s(0x314) & 0xFFFF) == 0x302 ? -k : k; }      // light that is added
+    f.fog[3] = 0; if (scene_cut && light_target) f.fog[3] = hdr::wish.look == hdr::FAITHFUL ? 0.6f : hdr::wish.look == hdr::STRONG ? 2.f : 1.f; else if (scene_graded && light_target) f.fog[3] = hdr::wish.look == hdr::FAITHFUL ? 1.f : hdr::wish.look == hdr::STRONG ? 0.2f : 0.5f; else if (scene_glow && light_target && hdr::active && s(0x310) & 1 && (s(0x318) & 0xFFFF) == 1 && (s(0x320) & 0xFFFF) == 0x8006) { const float k = hdr::wish.look == hdr::FAITHFUL ? 0.f : hdr::wish.look == hdr::STRONG ? 7.f : 3.f; f.fog[3] = (s(0x314) & 0xFFFF) == 0x302 ? -k : k; }      // light that is added
+    else if (scene_place != ~0u && !scene_glow && light_target && s(0x310) & 1) f.fog[3] = 1;      // what is mixed with the picture is cut off at white first, as in eight bits: a cloud of dust whose colour is far above white would cover everything behind it with light. What lies on top by itself, sky, lamps, reflections, keeps it
     f.stipple = s(0x147C) & 1; return n;
 }
 // Tests: how much a faster drawing thread could bring. TMX_SLOW_DRAW=NS makes every draw so many nanoseconds longer: as the picture's time follows, so it would the other way. TMX_SKIP_DRAW=SECONDS: from then on nothing is drawn at all, the most that can be won
@@ -384,6 +398,7 @@ static void draw_test(bool& skip) {
 // The draw was a filter over the finished picture (hdr_filter in hdr_window.h): the same draw once more, for the light
 static bool draw(Chip& c, State& s, bool again = false);
 static void light_too(Chip& c, State& s, u32 used) {
+    const s32* part = c.sent.scissor; if (signs_copied && std::popcount(used & 0xFFFF) == 1 && !(s(0x310) & 1) && c.bound.colour[0] && part[0] <= 0 && part[1] <= 0 && part[0] + part[2] >= (s32)c.bound.colour[0]->width && part[1] + part[3] >= (s32)c.bound.colour[0]->height && hdr_signed(c.bound, c.unit[std::countr_zero(used & 0xFFFF)].image.imageView) && plain_copy(s, std::span<const TextureKind, kTextures>(c.kinds))) { leave_pass(c); hdr_signed_copy(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; return; }
     Image* target = nullptr; VkDescriptorImageInfo light{}; u32 which = 0; for (u32 m = used & 0xFFFF; m && !which; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); if (hdr_filter(c.bound, c.unit[i].image.imageView, target, light)) which = 1u << i; } if (!which) return; bool made = false;
     if (target) {
         const VkImageView scene = c.unit[std::countr_zero(which)].image.imageView; const Bound was = c.bound; leave_pass(c); c.bound.colour[0] = target; for (u32 m = used & 0xFFFF; m; m &= m - 1) if (VkDescriptorImageInfo& u = c.unit[std::countr_zero(m)].image; u.imageView == scene) { u.imageView = light.imageView; u.imageLayout = light.imageLayout; }
@@ -397,6 +412,25 @@ static void scene_light_too(Chip& c, State& s, u32 used) {
     const VkImageView scene = c.unit[which].image.imageView; const Bound was = c.bound; const u32 what = c.what; leave_pass(c); c.bound.colour[0] = target; if (other) for (u32 m = used & 0xFFFF; m; m &= m - 1) if (VkDescriptorImageInfo& u = c.unit[std::countr_zero(m)].image; u.imageView == scene) { u.imageView = light.imageView; u.imageLayout = light.imageLayout; }
     c.new_pictures = true; c.dirty |= STATE; const bool made = draw(c, s, true); leave_pass(c); c.bound = was; c.what = what; light_stepped(step, c.bound, made); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE;
 }
+// The draw has brought a scene with floats into 8 bits through a colour table (scene_graded): the same draw once more, for its light
+static void graded_too(Chip& c, State& s, u32 used) {
+    bool table = false; VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) { const u32 at = (u32)std::countr_zero(m); const Unit& u = c.unit[at]; if (scene_cut ? (s(0x1A18 + at * 32) & 0xFFFF) == 1 : u.kind.type == VK_IMAGE_VIEW_TYPE_3D) table = true; else v[n++] = u.image.imageView; } Image* target = nullptr; if (!table || s(0x310) & 1 || !light_grade_due(c.bound, v, n, target)) return;
+    const Bound was = c.bound; const u32 what = c.what; s32 part[4]; memcpy(part, c.sent.scissor, sizeof part); bool made = false; leave_pass(c); if (target) { c.bound.colour[0] = target; light_target = true; c.new_pictures = true; c.values_old = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); light_target = false; c.values_old = true; c.bound = was; c.what = what; }
+    light_graded(c.bound, part, made); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
+// The same for a game with scene_tone. That it goes into light stands in the state for as long, not in light_target: threads that prepare shaders look at that one, too
+static void scene_tone_too(Chip& c, State& s, u32 used) {
+    if (s(0x310) & 1 || (s(0x324) & 0x10101) != 0x10101) return; bool due = false; for (u32 m = used & 0xFFFF; m && !due; m &= m - 1) due = light_tone_due(c.bound, c.unit[std::countr_zero(m)].image.imageView); if (!due) return;
+    const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; if (Image* target = light_tone_target(was)) { c.bound.colour[0] = target; s.reg[0x1FEC >> 2] = curve | 0x10000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); }
+    s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; light_tone_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
+// A draw took the scene on in a game with scene_follow: once more, from twin to twin. That it goes into light stands in the state for as long: light_target is for what is drawn into `side`
+static void follow_too(Chip& c, State& s, u32 used) {
+    const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; for (u32 m = used & 0xFFFF; m; m &= m - 1) follow_source(c.unit[std::countr_zero(m)].image.imageView, c.unit[std::countr_zero(m)].image);
+    c.unit_bound |= used; for (u32 m = used; m; m &= m - 1) c.unit_components[std::countr_zero(m)] = 15;      // or textures() would take the game's own pictures again
+    c.bound.colour[0] = follow_target(); s.reg[0x1FEC >> 2] = curve | 0x30000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c);
+    s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; follow_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
 static bool draw(Chip& c, State& s, bool again) {
     static const bool test = getenv("TMX_SLOW_DRAW") || getenv("TMX_SKIP_DRAW"); if (test) { bool skip = false; draw_test(skip); if (skip) { chip_stats.draws++; return true; } }
     if (c.parts.empty() && c.inline_data.empty() && c.inline_indices.empty()) return false; chip_stats.draws++; if (c.condition == Chip::NEVER) { chip_stats.skipped++; return false; }
@@ -409,6 +443,7 @@ static bool draw(Chip& c, State& s, bool again) {
         return false; } if (!c.geo.count) { chip_stats.empty++; return false; }
     for (auto& p : c.geo.pieces) if (!s.memory->at(p.space, p.offset, 1) || (p.bytes && !s.memory->at(p.space, p.offset + p.bytes - 1, 1))) ONCE("rsx: vertices (attributes %X) lie at %X (%X bytes) of %s, where not everywhere is memory: what is missing is read as zero", p.attributes, p.offset, p.bytes, p.space ? "main memory" : "graphics memory");
     u32 used = units_used(c); textures(c, s, used); if ((scene_two_samples || scene_marked) && !again && light_due(c.bound.colour[0])) { bool glow = false; for (u32 m = scene_marked ? 0 : used & 0xFFFF; m; m &= m - 1) glow |= light_glow(c.unit[std::countr_zero(m)].image.imageView); if (!glow) { leave_pass(c); light_finish(); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } } if (s(0x17CC) & 1) room_for_query(c);
+    bool follows = false; if (scene_follow[0] && hdr::active && !again && !light_target && !(s(0xA74) & 1) && (s(0x324) & 0x10101) == 0x10101) { VkImageView v[kTextures]; u32 k = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[k++] = c.unit[std::countr_zero(m)].image.imageView; if (follow_due(c.bound, v, k)) { leave_pass(c); follows = follow_begin(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= STATE; } }
     fill_vertex(c, s); u32 n = fill_fragment(c, s); constexpr u32 tail = sizeof(FragmentBlock) - sizeof(FragmentBlock::constants), at_tail = sizeof(FragmentBlock::constants);
 
     // Memory: the vertices, indices and blocks of this draw in one piece. A block that did not change since the last draw stays where it is, unless room() had to begin new commands.
@@ -459,9 +494,10 @@ static bool draw(Chip& c, State& s, bool again) {
         moves_note(s, c.vs->place, c.vertex_now, c.vs->info.attributes, c.indexed, c.parts, { c.vs, r.buffer, c.sent_index_buffer, c.offsets[0], (u32)c.geo.topology, c.sent.cull, c.sent.front, c.geo.count, (u32)((c.geo.ready ? c.geo.got.at : index_at) / (c.geo.as_shorts ? 2 : 4)), c.geo.as_shorts ? -(s32)c.geo.lowest : 0, (u8)c.geo.as_shorts, c.geo.indexed, c.geo.restart }, c.vblock); if (std::abs(scene_view[0]) < 0.99f || std::abs(scene_view[1]) < 0.99f) scene_halves = true; }
     else if (moves_on && scene_waits() && c.bound.width == 1280 && c.bound.height == 720 && s(0xA74) & 1 && s(0xA70) & 1 && (std::abs(c.vblock.clip_scale[0]) < 0.99f || std::abs(c.vblock.clip_scale[1]) < 0.99f)) scene_halves = true;      // two players: the next picture is not drawn small either
     if (c.condition == Chip::ASK) c.end_condition(b);
-    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (chip_watch) chip_watch(0, c.bound); if (hdr::active) {
+    if (again) return true; if (hdr::active) hdr_sign_drawn(c.bound.colour[0]);      // first: a draw that finishes the scene is no sign, hdr_scene_here takes this back
+    if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (scene_tone) scene_tone_too(c, s, used); if (follows) follow_too(c, s, used); else if (hdr::active) {
         if (scene_curve[0] && !light_target) { VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[n++] = c.unit[std::countr_zero(m)].image.imageView; if (light_put_due(c.bound, v, n)) { leave_pass(c); light_put_out(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } }
-        light_too(c, s, used); }
+        if (scene_graded || scene_cut) graded_too(c, s, used); light_too(c, s, used); }
     return true;
 }
 
@@ -474,7 +510,7 @@ static void clear_colour(const State& s, float (&to)[4]) {            // 0x1D90 
     to[0] = (x >> 16 & 255) / 255.f; to[1] = (x >> 8 & 255) / 255.f; to[2] = (x & 255) / 255.f; to[3] = (x >> 24) / 255.f;
 }
 static u32 clears_all(const State& s, u32 x) {                          // the targets of which nothing old is left after this clear: bits as for bind_targets
-    if (s(0x200) & 0xFFFF || s(0x204) & 0xFFFF || s(0x8C0) & 0xFFFF || s(0x8C4) & 0xFFFF || s(0x8C0) >> 16 < s(0x200) >> 16 || s(0x8C4) >> 16 < s(0x204) >> 16) return 0; const bool d16 = (s(0x208) >> 5 & 7) == 1;
+    if (s(0x2B8) || s(0x200) & 0xFFFF || s(0x204) & 0xFFFF || s(0x8C0) & 0xFFFF || s(0x8C4) & 0xFFFF || s(0x8C0) >> 16 < s(0x200) >> 16 || s(0x8C4) >> 16 < s(0x204) >> 16) return 0; const bool d16 = (s(0x208) >> 5 & 7) == 1;
     return ((x & 0xF0) == 0xF0 ? 15 : 0) | (x & 1 && (d16 || (x & 2 && (s(0x32C) & 0xFF) == 0xFF)) ? 16 : 0);
 }
 static void clear(Chip& c, const State& s, u32 x) {                         // 1 depth, 2 stencil, 0x10 red, 0x20 green, 0x40 blue, 0x80 alpha
@@ -667,11 +703,12 @@ void chip_waited(State&) { if (!chip) return; memory_may_have_changed(); changed
 void chip_before_label(State& s, bool counts) {
     if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](auto& x) { return glance(x.first, x.second); }); c.recorded = true; changed_outside(c); }
     if (!counts && !c.fences.empty()) { end_query(c); render_end(); for (auto& f : c.fences) if (!fence_goes(c, f.offset)) to_cpu(c, f.offset, f.bytes); c.fences.clear(); changed_outside(c); }
+    if (!counts && !c.alone.empty()) alone_look(c);
     if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();
     for (auto r : c.to_cpu) { write_back(MAIN, r.offset, r.bytes); chip_stats.written_back += r.bytes; changed_by_cpu(MAIN, r.offset, r.bytes); } reads_done(); c.to_cpu.clear(); chip_stats.syncs++; changed_outside(c);   // from here on that memory belongs to the CPU
 }
 void chip_idle(State& s) {
-    if (!chip) return; if (card_trouble.exchange(false)) wait_done(recording_number() - 1); if (!chip->fences.empty()) chip_before_label(s);      // wait_done: comes back if all is well, and otherwise says what happened, as for every wait
+    if (!chip) return; if (card_trouble.exchange(false)) wait_done(recording_number() - 1); if (!chip->fences.empty() || std::any_of(chip->alone.begin(), chip->alone.end(), [](auto& x) { return clock_now() - x.drawn >= CHIP_ALONE_REST; })) chip_before_label(s);      // wait_done: comes back if all is well, and otherwise says what happened, as for every wait
 }
 static u64 pixels_of(const Report& r) { float a = r.pixels; return r.value && a > 0 ? std::max<u64>(1, (u64)(r.value / a)) : 0; }
 void chip_report(State& s, u32 kind, u64& samples) {                  // the newest value that is there. Only the first report to a place waits, later ones are one frame behind instead of stopping everything
@@ -710,6 +747,6 @@ bool chip_asked(u32 report) { return chip && std::any_of(chip->asked.begin(), ch
 void chip_ask(u32 report, u32 where) { if (chip) chip->asked.push_back({ report, where }); }
 bool chip_scene_finished(Space space, u32 offset, u32 pitch, u32 width, u32 height) { if (!chip) return false; Chip& c = *chip; leave_pass(c); end_query(c); const bool done = scene_finished(space, offset, pitch, width, height); c.recorded = true; changed_outside(c); return done; }
 void chip_flip(State& s, const Shown& shown) {
-    if (!chip) return; Chip& c = *chip; chip_before_label(s); leave_pass(c); end_query(c); show(shown); c.recorded = false; changed_outside(c); chip_stats.frames++; moves_picture(); shelf_flip(); mirror_flip(); pipes_flip();
+    if (!chip) return; Chip& c = *chip; chip_before_label(s); leave_pass(c); end_query(c); memory_of(s); show(shown); c.recorded = false; changed_outside(c); chip_stats.frames++; moves_picture(); shelf_flip(); mirror_flip(); pipes_flip();
 }
 }

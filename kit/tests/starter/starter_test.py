@@ -14,7 +14,7 @@ def start(folder, *a, **more):                                         # from an
     while r == 0 and not f.exists() and time.time() < end: time.sleep(.05)
     return r, [tuple(l.split('=', 1)) for l in f.read_text('utf8').splitlines()] if f.exists() else []
 try:
-    shutil.copytree(K / 'template', G); t = (G / 'game.txt').read_text('utf8'); t = t.replace('title = Empty Game', 'title = Made Up: "gamé™" \\new').replace('program = Empty Game ', 'program = Made Up & Co ').replace('version = 0.0.1', 'version = 1.2.3'); (G / 'game.txt').write_text(t, 'utf8')
+    shutil.copytree(K / 'template', G); t = (G / 'game.txt').read_text('utf8'); t = t.replace('title = Empty Game', 'title = Made Up: "gamé™" \\new').replace('program = Empty Game ', 'program = Made Up & Co ').replace('version = 0.0.1', 'version = 1.2.3') + '\n[start]\nset = TMX_MADE_UP 12\nset = TMX_SIGNS a.B-c_1\n'; (G / 'game.txt').write_text(t, 'utf8')
     code, said = make(); say(code == 0 and (G / NAME).exists(), 'the program is made', said)
     if bad: sys.exit(1)
     say('without an icon' in said and 'not built yet' in said, 'a missing icon and a missing game are said', said)
@@ -31,6 +31,12 @@ try:
     r = subprocess.run([G / NAME, 'fail'], env=clean, cwd=T, timeout=30).returncode; say(r == 1, 'a game that ends at once is not passed over', r)
     at = time.time(); r = subprocess.run([G / NAME, 'stay'], env=clean, cwd=T, timeout=30).returncode; at = time.time() - at; say(r == 0 and at < 8.5, 'a game that goes on is left to itself', (r, at)); time.sleep(max(0, 10 - at))
     _, x = start(G, TMX_USER='elsewhere'); say(dict(x).get('TMX_USER') == 'elsewhere', 'what is already set stays', x); say(not dict(x).get('TMX_SAVES') and not dict(x).get('TMX_CONTENT'), "who names a folder for the user does not touch the player's saves", x); _, x = start(G, TMX_SAVES='mine'); say(dict(x).get('TMX_SAVES') == 'mine', 'another folder for the saves can be named', x)
+    say((d.get('TMX_MADE_UP'), d.get('TMX_SIGNS')) == ('12', 'a.B-c_1'), 'what [start] sets goes with it', d); _, x = start(G, TMX_MADE_UP='0'); say(dict(x).get('TMX_MADE_UP') == '0' and dict(x).get('TMX_SIGNS'), 'what is set already wins over [start]', x)
+    L = G / 'build/run/log.txt'; E = G / 'build/run/earlier'; say(not E.exists(), 'without a log there are no earlier ones')
+    for i in range(23): L.write_text(f'log {i}'); os.utime(L, (1.7e9 + i, 1.7e9 + i)); i in (0, 21, 22) and start(G) or L.exists() and L.replace((E / time.strftime('log_%Y%m%d_%H%M%S.txt', time.localtime(1.7e9 + i))))
+    e = sorted(E.iterdir()); say(len(e) == 20 and [q.read_text() for q in e] == [f'log {i}' for i in range(3, 23)] and not L.exists(), 'the logs of the last 20 starts stay', e); (E / 'mine.txt').write_text('mine'); L.write_text('held')
+    with open(L): r, x = start(G); say(r == 0 and x and L.read_text() == 'held', 'a log in use does not keep the game from starting', (r, x))
+    start(G, TMX_LOG='elsewhere.txt'); say(L.read_text() == 'held' and (E / 'mine.txt').exists(), 'who names a log keeps the others as they are')
     p = (G / NAME).read_bytes(); at = struct.unpack_from('<I', p, 60)[0]; say(struct.unpack_from('<H', p, at + 24 + 68)[0] == 2, 'a program with windows, not a console program')
     say(p.count('Made Up: "gamé™" \\new'.encode('utf-16le')) >= 2 and '1.2.3'.encode('utf-16le') in p, 'title and version of game.txt are in it')
     icon = bytes(4 * 16 * 16); i = struct.pack('<IiiHHIIiiII', 40, 16, 32, 1, 32, 0, len(icon), 0, 0, 0, 0) + icon + bytes(64); (G / 'launcher/icon').mkdir(parents=True); (G / 'launcher/icon/game.ico').write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 16, 16, 0, 0, 1, 32, len(i), 22) + i)

@@ -1,5 +1,6 @@
 // Names of keys and actions, and the options of the input layer as text.
 #include "input_inner.h"
+#include "input_second.h"
 
 namespace tmx::input {
 Config config; uint32_t config_version = 1;
@@ -80,6 +81,7 @@ static std::vector<Row>& rows() {
         { "background", "Controllers", "Controllers work in the background", "On: the game also listens to controllers while another window is in front.", "off", SWITCH(background) },
         { "nintendo_labels", "Controllers", "Nintendo buttons by letter", "Off: a button does what lies in the same place on a PlayStation controller. On: A confirms and B goes back.", "off", SWITCH(nintendo_labels) },
         { "swap_sticks", "Controllers", "Swap sticks", "The left stick does what the right one does, and the other way round.", "off", SWITCH(swap_sticks) },
+        { "swap_shoulders", "Controllers", "Swap shoulder buttons and triggers", "On: R1 does what R2 does and L1 what L2 does, and the other way round. For every controller, before [buttons].", "off", SWITCH(swap_shoulders) },
         { "stick_response", "Controllers", "Stick response", "The game ignores the first 29 % of each stick, for old controllers. Direct takes that away and steers finer.", "original", { "original", "direct" }, 0, 0, CHOICE(direct_sticks, 0) },
         { "dead_zone", "Controllers", "Stick dead zone", "Percent of the way that counts as the middle, on top of the game's own. Raise it if a stick drifts.", "0", {}, 0, 50, CHOICE(dead_zone, 0) },
         { "trigger_zone", "Controllers", "Trigger dead zone", "Percent of the way before L2 and R2 count.", "12", {}, 0, 90, CHOICE(trigger_zone, 0) },
@@ -118,7 +120,7 @@ bool set(const std::string& n, const std::string& value) {
       for (auto& r : rows()) if (same(n, r.name)) {
           if (r.choices.empty()) { char* end = nullptr; const double v = strtod(value.c_str(), &end); if (value.empty() || *end || !(v >= r.from && v <= r.to) || (r.parts == 1 && v != std::floor(v))) return false; r.write((int)std::lround(v * r.parts)); done = true; } else for (size_t i = 0; i < r.choices.size() && !done; i++) if (same(value, r.choices[i])) { r.write((int)i); done = true; } if (!done) return false; ports = !strncmp(r.name, "keyboard_", 9); }
       if (!done) { bool pad = !n.compare(0, 4, "pad."); int t = pad || !n.compare(0, 4, "key.") ? target_of(n) : -1; if (t < 0 || !used_here(t) || !list_from(value, pad ? config.pad[t] : config.key[t], pad)) return false; }
-      config_version++; for (auto& s : slots) s.fresh = true; if (ports) give_ports(); }
+      if (remote()) config.keyboard_port = -1;      /* split-screen: the keyboard is player 1's */ config_version++; for (auto& s : slots) s.fresh = true; if (ports) give_ports(); }
     devices_wake(); return true;
 }
 std::string save() { std::string s; for (auto& o : options()) if (o.value != o.standard) s += o.name + " = " + o.value + "\n"; return s; }

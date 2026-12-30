@@ -92,7 +92,7 @@ Do this before promising anything. It only reads files. Survey several candidate
 **Done when:** one page with the answers, the three greatest risks, and a yes or no.
 **Test:** a second reader confirms the counts from the raw files.
 
-**Commands:** `python kit/tools/scan/scan_eboot.py EBOOT.elf`, `spu_programs.py EBOOT.elf FOLDER` (read what it lists under UNKNOWN), `raw_spu.py EBOOT.elf`. For comparison, our first game: 3,275,160 instruction words, at least 30,250 functions, 450 imports in 33 libraries, 42 SPU programs with 337,453 instructions.
+**Commands:** `python -I kit/tools/scan/scan_eboot.py EBOOT.elf`, `spu_programs.py EBOOT.elf FOLDER` (read what it lists under UNKNOWN), `raw_spu.py EBOOT.elf`. Who uses a text or a variable: `users.py EBOOT.elf "TEXT"` or an address. For comparison, our first game: 3,275,160 instruction words, at least 30,250 functions, 450 imports in 33 libraries, 42 SPU programs with 337,453 instructions.
 
 ## 1. Set up the workplace
 
@@ -262,10 +262,12 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 | Kind | Example |
 |---|---|
 | The frame's own clock | a fixed wait for two syncs, a lower limit on the time step |
+| A clock that counts whole signals of the display | "60 a second" is a number in it: twice as fast at 120 |
 | A fixed time step handed to menus, films, timers | 1/30, 0.0333 |
 | A fixed amount per frame | angles, heights, opacity, scrolling |
 | A fixed share of the way per frame | cameras, aiming, exposure. Shared smoothing helpers are the richest find |
 | "Keeps x of its speed" per frame | grip, spin, air |
+| A solver that skips a time shorter than its step and forgets it | hanging parts that stand still at 120 |
 | Counted frames | blinking, tasks after N frames, "is it my turn, every 16th frame?" |
 | Hits once per frame while touching | beams, fire. One weapon was about 5 times too strong at 144 FPS |
 | Repeat times rounded up to whole frames | fire rates |
@@ -273,6 +275,7 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 | Things that a short frame falls through | an age of 0 stopped the game above 60 FPS |
 | The step of the physics | give it the real time, not a smoothed one |
 | Loading that waits N frames instead of for the chip | pink textures |
+| Loading that does one piece per frame | a limit of 30 in a game that runs at up to 60: the start took 42 s instead of 15. Lift the limit while the game loads, and time the start at every rate you offer |
 | Memory used again after N frames while a job may still read it | a rare freeze |
 | Recorded input or movement, one entry per frame | a scripted scene that is over after a quarter of the time |
 

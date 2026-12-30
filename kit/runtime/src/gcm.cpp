@@ -16,6 +16,7 @@
 #include "tiles.h"
 #include "upscale.h"
 #include "game.h"
+#include "stutter.h"
 #include <algorithm>
 #include <thread>
 #include <string>
@@ -30,7 +31,7 @@ namespace tmx::host { bool written_runs(void* at, size_t size, const std::functi
 
 namespace tmx::rt {
 static const u32 kLocal = 0xC0000000, kLocalSize = 0x0F900000; static const u64 GCM_FAILURE = 0xFFFFFFFF802100FFull;
-static u32 area, config, control, labels, device, reports, first_context; static SRWLOCK map_lock = SRWLOCK_INIT; static u16 ea_of_io[0x200], io_of_ea[0x1000];  // in megabytes, 0xFFFF = nothing
+static u32 area, config, control, labels, device, reports, notices, first_context; static SRWLOCK map_lock = SRWLOCK_INIT; static u16 ea_of_io[0x200], io_of_ea[0x1000];  // in megabytes, 0xFFFF = nothing
 // The game asks up to 25000 times with usleep(40) between (688398), then takes the chip for hung and stops itself. Our usleep is exact, so that is one second, and one long picture (new pipelines, a busy disk, a PC that
 // was asleep) would end the game. After a tenth of a second every question therefore takes a millisecond: a chip that really hangs is still noticed, after about half a minute.
 struct FlipStatus {
@@ -38,7 +39,7 @@ struct FlipStatus {
     void operator=(u32 x) { u64 now = micros(); if (x) since = now; else if (is && now - since > 1000000) log("the game waited %.1f s for a picture", (now - since) / 1e6); is = x; }
     operator u32() { if (is && micros() - since > 100000) sleep_micros(1000); return is; }
 }; static FlipStatus flip_status;
-static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
+static std::atomic<u32> vblank_handler{ 0 }, second_handler{ 0 }, second_frequency{ 1 }, user_handler{ 0 }, queue_handler{ 0 }, flip_mode{ 2 }, flips{ 0 }, vblanks{ 0 }; struct Screen { u32 offset, pitch, width, height; }; static Screen screens[8];
 u32 pictures_so_far() { return flips; }
 static HANDLE vblank_event;
 // A flip is done for the game only when the reader has read on behind it. The console's chip queues a flip and reads on at once, so when the game sees it done, the rest of that picture's commands (a label, the jump to
@@ -47,7 +48,7 @@ static HANDLE vblank_event;
 static std::atomic<u32> flip_handler{ 0 }; static std::atomic<u64> last_flip{ 0 }, last_second{ 0 }; static SRWLOCK interrupt_lock = SRWLOCK_INIT; static CONDITION_VARIABLE interrupt_news = CONDITION_VARIABLE_INIT; static std::deque<std::pair<u32, u32>> interrupts;      // function, its number
 static void interrupt(u32 f, u32 x) { AcquireSRWLockExclusive(&interrupt_lock); interrupts.push_back({ f, x }); ReleaseSRWLockExclusive(&interrupt_lock); WakeConditionVariable(&interrupt_news); }
 static void run_interrupts(Thread& t) { for (;;) { AcquireSRWLockExclusive(&interrupt_lock); while (interrupts.empty()) SleepConditionVariableSRW(&interrupt_news, &interrupt_lock, INFINITE, 0); auto [f, x] = interrupts.front(); interrupts.pop_front(); ReleaseSRWLockExclusive(&interrupt_lock); guest_call(t.cpu, f, { x }); } }
-static bool flip_unsaid; static void say_flipped() { if (flip_unsaid) { flip_unsaid = false; flip_status = 0; last_flip = micros(); if (u32 f = flip_handler) interrupt(f, 1); } }                                      // only the reader's thread
+static std::atomic<bool> flip_due{ false }; static bool flip_unsaid; static void say_flipped() { if (flip_unsaid) { flip_unsaid = false; flip_status = 0; last_flip = micros(); flip_due = false; if (u32 f = flip_handler) interrupt(f, 1); } }                                      // only the reader's thread
 
 static u32 io_address(u32 offset) { u32 p = offset >> 20; if (p >= 0x200) return 0; u16 e = *(volatile u16*)&ea_of_io[p]; return e == 0xFFFF ? 0 : (u32)e << 20 | (offset & 0xFFFFF); }
 static u64 map_io(u32 ea, u32 io, u32 size) {
@@ -153,13 +154,31 @@ static void statistics(u32 n) {
 static std::atomic<bool> match_seen; static void look_for_match() { if (!match_seen && somebody_in_match()) { match_seen = true; log("the first match begins to load: somebody has a vehicle"); } }      // tests and the scripts that play look for these words
 static void spot_flip() { static const u32 spot = [] { const char* e = getenv("TMX_SPOT"); return e ? (u32)strtoul(e, nullptr, 16) : 0; }(); if (!spot) return; static u64 was[2]; u64 now[2]; memcpy(now, g + kLocal + spot, 16); if (memcmp(now, was, 16)) { log("SPOT at flip %u: %016llX %016llX, before %016llX", flips + 1, _byteswap_uint64(now[0]), _byteswap_uint64(now[1]), _byteswap_uint64(was[0])); memcpy(was, now, 16); } }
 // Pictures that came late are always in the log, with what the draws waited for: a player says "it stuttered", and here stands when and why. The first of a run and long pauses (loading) are no stutter.
-// Late: 1.4 times what the rate allows, a line from twice as long on, 400 lines at most. Above 60 a second it is measured as if it were 60
-static void look_for_stutter() {
+// Late: 1.4 times what the rate allows; a line from twice as long on, if it is also half as long again as the middle one of the 15 before (stutter.h). Above 60 a second it is measured as if it were 60
+// 400 lines at most. A film of 30 pictures a second in a menu of 60 once used them all up before the game was played: what is steadily slow is told every 30 s in one line, with the slowest ones
+// TMX_PICTURES=FILE: a line for every picture, for measuring
+#ifndef __linux__
+// Was the game slow, or did other programs keep it waiting? Since the picture before: milliseconds in which the game's first thread had a processor; how busy the PC was, and how much of that was this program (Windows counts these two in steps of some 16 ms for each processor)
+u64 first_thread_ticks();
+struct Busy { double first, pc, own; };
+static Busy busy_since(u64 ticks_a_ms) {
+    static u64 was[4]; auto n = [](FILETIME f) { return (u64)f.dwHighDateTime << 32 | f.dwLowDateTime; }; FILETIME i{}, k{}, u{}, a, b, pk{}, pu{}; GetSystemTimes(&i, &k, &u); GetProcessTimes(GetCurrentProcess(), &a, &b, &pk, &pu); const u64 now[4]{ first_thread_ticks(), n(i), n(k) + n(u), n(pk) + n(pu) };
+    const double all = (double)(now[2] - was[2]); Busy r{ ticks_a_ms ? (now[0] - was[0]) / (double)ticks_a_ms : 0, all > 0 ? 100 - (now[1] - was[1]) * 100. / all : 0, all > 0 ? (now[3] - was[3]) * 100. / all : 0 }; memcpy(was, now, sizeof was); return r;
+}
+#else
+struct Busy { double first, pc, own; }; static Busy busy_since(u64) { return {}; }
+#endif
+static void look_for_stutter() { static Pace pace;
     static u64 before, making, translating, ticks, lines, pipelines, draws, stood[3], own; const u64 mine = own_time(), now = micros(), t = __rdtsc(), took = now - before, step = 1000000 / (rate_now() ? std::min(rate_now(), 60u) : 60); const gpu::ChipStats& x = gpu::chip_stats; const double ms = before ? (double)(t - ticks) / (took / 1000.0) : 1;
-    if (before && took > step * 7 / 5 && took < 2000000) { late_pictures++; late_longest = std::max(late_longest, took); if (took > step * 2 && lines++ < 400) log("picture %u came after %.0f ms: waited %.0f for the game's labels, %.0f for its commands, %.0f for the screen; %llu draws, this thread worked %.0f ms; %llu pipelines took %.0f, new shaders %.0f", (u32)flips, took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making) / ms, (x.translating - translating) / ms); }
+    const Busy busy = busy_since((u64)ms); if (before && took > step * 7 / 5 && took < 2000000) { late_pictures++; late_longest = std::max(late_longest, took); if (took > step * 2 && pace.sticks_out(took) && lines++ < 400) log("picture %u came after %.0f ms: waited %.0f for the game's labels, %.0f for its commands, %.0f for the screen; %llu draws, this thread worked %.0f ms; %llu pipelines took %.0f, new shaders %.0f; the game's first thread had a processor for %.0f ms, the PC was %.0f %% busy, this program %.0f", (u32)flips, took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making) / ms, (x.translating - translating) / ms, busy.first, busy.pc, busy.own); }
+    static FILE* const file = [] { const char* e = getenv("TMX_PICTURES"); return e && *e ? fopen(e, "w") : nullptr; }(); if (before && file) { fprintf(file, "%u %.3f %.2f %.2f %.2f %.2f %llu %.2f %llu %.2f %.2f %.0f %.0f\n", (u32)flips, seconds(), took / 1000.0, (waited[ON_LABEL] - stood[ON_LABEL]) / 1000.0, (waited[ON_COMMANDS] - stood[ON_COMMANDS]) / 1000.0, (waited[ON_SCREEN] - stood[ON_SCREEN]) / 1000.0, x.draws - draws, (mine - own) / 10000.0, x.pipelines - pipelines, (x.making - making + x.translating - translating) / ms, busy.first, busy.pc, busy.own); if (!(flips % 64)) fflush(file); }
+    if (before) { static u64 told; if (!told) told = now; pace.add(took); if (now - told >= 30000000) { told = now; if (const std::string s = pace.text(); !s.empty()) log("%s", s.c_str()); } }
     before = now; ticks = t; making = x.making; translating = x.translating; pipelines = x.pipelines; draws = x.draws; memcpy(stood, waited, sizeof stood); own = mine;
 }
-static void flip(u32 id, bool prepared) { timeline_picture(); spot_flip(); look_for_stutter(); look_for_match(); say_flipped(); static const bool counted = getenv("TMX_STATS") != nullptr; { const u64 since = counted ? own_time() : 0; rate_wait(); if (counted) idled += own_time() - since; } if (flip_mode == 2 && (rate_now() == own_rate || rate_by_signal)) { u64 since = micros(); if (!prepared) { ResetEvent(vblank_event); WaitForSingleObject(vblank_event, 100); } waited[ON_SCREEN] += micros() - since; } u32 n = ++flips; if (n <= 3 || !(n % 300)) log("flip %u, screen %u (%ux%u)", n, id, screens[id].width, screens[id].height); statistics(n); if (prepared) return; for (u32 i = 0; i < 16; i += 4) st32(g + labels + 0x10 + i, 0); st32(g + device + 0x10, 0); flip_unsaid = true; }   // the library's own wait for a flip is label 1
+// With flips_behind (game.h): the flip is only noted, the reader goes on with the next picture, and the signal says that it is done. Until then label 1 is not 0, which is what cellGcmSetWaitFlip waits for. A second flip waits for the first
+static void flip_behind() { for (const u64 since = micros(); flip_due && micros() - since < 100000;) { ResetEvent(vblank_event); if (flip_due) WaitForSingleObject(vblank_event, 20); } st32(g + labels + 0x10, 1); _ReadWriteBarrier(); flip_due = true; }
+static void behind_shown() { flip_status = 0; last_flip = micros(); for (u32 i = 0; i < 16; i += 4) st32(g + labels + 0x10 + i, 0); st32(g + device + 0x10, 0); flip_due = false; if (u32 f = flip_handler) interrupt(f, 1); }      // only the display's thread
+static void flip(u32 id, bool prepared) { bool behind = false; timeline_picture(); spot_flip(); look_for_stutter(); look_for_match(); say_flipped(); static const bool counted = getenv("TMX_STATS") != nullptr; { const u64 since = counted ? own_time() : 0; rate_wait(); if (counted) idled += own_time() - since; } if (flip_mode == 2 && (rate_now() == own_rate || rate_by_signal)) { u64 since = micros(); if (!prepared && flips_behind) { flip_behind(); behind = true; } else if (!prepared) { ResetEvent(vblank_event); flip_due = true; WaitForSingleObject(vblank_event, 100); } waited[ON_SCREEN] += micros() - since; } u32 n = ++flips; if (n <= 3 || !(n % 300)) log("flip %u, screen %u (%ux%u)", n, id, screens[id].width, screens[id].height); statistics(n); if (prepared || behind) return; for (u32 i = 0; i < 16; i += 4) st32(g + labels + 0x10 + i, 0); st32(g + device + 0x10, 0); flip_unsaid = true; }   // the library's own wait for a flip is label 1
 // Recording of whole frames, as test material for the renderer: TMX_CAPTURE=folder, TMX_CAPTURE_AT=flip,flip,... Everything as the chip sees it, in the host's byte order,
 // memory in the console's. "TMXF", version, number of commands; registers, vertex program, constants at the frame's start; { method, value }...; screens; { address space, offset, size }, bytes... until space = ~0; then the vertex program from 512 on
 // TMX_CAPTURE_KEY=1: F9 in the game's window (player.cpp) records the next two frames and a picture, for a fault that only a player gets to. Five times at most: a frame is some hundred MB
@@ -205,7 +224,7 @@ static void method(Thread& t, u32 at, u32 x) {
     case 0x0100: if (auto* p = photo::hooks.load(); p && x == photo::kFlat) { p->flat(chip); } break;
     case 0x0050: before_label(); _ReadWriteBarrier(); st32(g + control + 8, x); break;
     case 0x0068: { u32 a = semaphore_place(chip(0x60), chip(0x64)); t.on = a; Passed& p = passed[passed_count++ & 63]; p = { a, x, (u32)(__rdtsc() >> 12), 0, 0 }; Waiting w{ ON_LABEL }; for (u32 i = 0; rd(a) != x; i++, p.looks++) { if (i == 1) t.doing = "label"; w.a_little(a, [&] { return rd(a) == x; }); } p.went = (u32)(__rdtsc() >> 12); t.doing = nullptr; if (behind_at != ~0u && !counts_anew()) { if (p.looks) anew = released(behind_at, behind_back); else { const bool was = gate_ahead; anew = released(behind_at, behind_back, kNear); if (anew == kNear) anew = ~0u, gate_ahead = was; } } if (drawing) { gpu::Ticks k{ spent[3] }; gpu::chip_waited(chip); } break; }      // counted before the look: a gate that was opened until now is covered by it. Where the label was there already only the next 1024 commands are looked through for a gate: a game had 25 such labels in a picture, and all of it was counted at each. A gate further on is missed if the game has written it over commands that were released, as many as before, and opens it before the reader comes
-    case 0x0104: before_label(); if ((chip(0x180) & ~7u) == 0x66604208) { u32 a = io_address(0x0F100000 + ((chip(0x180) & 7) ^ 7) * 0x40); if (!a) { log("a notification, but its place is not mapped"); break; } st64(g + a, micros() * 1000); _ReadWriteBarrier(); st64(g + a + 8, 0); } break;   // { time, 0 = done }
+    case 0x0104: before_label(); if ((chip(0x180) & ~7u) == 0x66604208) { u32 a = io_address(0x0F100000 + ((chip(0x180) & 7) ^ 7) * 0x40); if (!a) { log("a notification, but its place is not mapped"); break; } st64(g + a, micros() * 1000); _ReadWriteBarrier(); st64(g + a + 8, 0); } else if (chip(0x180) == 0x66604200) { st64(g + notices, micros() * 1000); _ReadWriteBarrier(); st64(g + notices + 8, 0); } break;   // { time, 0 = done }
     case 0x006C: before_label(); st32(g + semaphore_place(chip(0x60), chip(0x64)), x); break;
     case 0x1D70: before_label(gpu::counting_label && chip(0x1D6C) == gpu::counting_label); st32(g + semaphore_place(0, chip(0x1D6C)), (x & 0xFF00FF00) | (x & 0xFF) << 16 | (x >> 16 & 0xFF)); break;
     case 0x1D74: before_label(); st32(g + semaphore_place(0, chip(0x1D6C)), x); break;
@@ -213,7 +232,7 @@ static void method(Thread& t, u32 at, u32 x) {
         // The other two places give the newest value that is there, a picture old: right for a game that asks about the same thing at the same place every time. One that takes the next places round and round gets the answer for another
         // thing, and what stands in plain sight is left out, a patch here and a patch there. Such a game sets TMX_EXACT_REPORTS=1 ([start]): its questions are noted too, and one wait answers all of them
         static const char* exact = [] { const char* e = getenv("TMX_EXACT_REPORTS"); return e ? e : exact_counts ? "1" : nullptr; }(); if (drawing && report_noted(to, exact)) { if (game.asked) game.asked(a); gpu::chip_ask(x, a); break; } before_label(); u64 samples = 0; gpu::chip_report(chip, x >> 24, samples); write_report(a, samples); break; }
-    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); close_when_asked(); break; }
+    case 0xE920: case 0xE924: case 0xE940: { if (x > 7) stop("flip to screen %u", x); answer_reports(); gpu::Shown s{ gpu::LOCAL, screens[x].offset, screens[x].pitch, screens[x].width, screens[x].height }; { gpu::Ticks t{ spent[2] }; if (auto* p = photo::hooks.load()) { gpu::chip_tell(0x100); gpu::light_end(); p->flip(s); } gpu::show_moment = rate_moment(flips_shown + 1); gpu::hold_picture = rate_hold; gpu::chip_flip(chip, s); } tour(); shots(s); capture_flip(x); while (gpu::window_hooks.held && gpu::window_hooks.held()) { gpu::game_held++; close_when_asked(); Sleep(2); } flip(x, at == 0xE940); if (u32 f = at == 0xE940 ? queue_handler.load() : 0) interrupt(f, 1); close_when_asked(); break; }
     case 0xEB00: before_label(); if (u32 f = user_handler) interrupt(f, x); break;
     }
 }
@@ -245,14 +264,17 @@ static u32 released(u32 at, u32 back, u32 most) {                               
     gpu::statistics.counted += n; return n;
 }
 // Something that is no command where the reader is: what stands there and before it, and around the call it came in by. For the log, before the stop. Then a second look: words that are others now were being written at that moment
+static struct Turn { u32 from, to, when; } turns[32]; static u32 turn_count, straight = ~0u;      // the reader's last jumps, calls and returns, for lost_way
 void (*lost_more)();                                                  // tests: what a game's part has to say about it
 static void lost_way(u32 get, u32 back) {
     if (lost_more) lost_more();
+    { const u32 now = (u32)(__rdtsc() >> 12); for (u32 i = turn_count > 32 ? turn_count - 32 : 0; i < turn_count; i++) log("  the reader went from %X to %X, %d steps ago", turns[i & 31].from, turns[i & 31].to, (int)(now - turns[i & 31].when));  for (u32 k = 1; k <= 2 && k <= turn_count; k++) { const u32 from = turns[(turn_count - k) & 31].from; const u32 e = io_address(from); if (!e) continue; std::string b; char w[12]; for (int i = -24; i < 16; i++) { const u32 a = io_address(from + i * 4); snprintf(w, sizeof w, i ? " %08X" : " [%08X]", a ? rd(a) : 0); b += w; } log("  around %X (memory %08X):%s", from, e, b.c_str()); spu_moved_near(e - 0x40, e + 0x20); } }
     static u32 was[2][160]; const u32 from[2] = { get - 0x100, back - 0x240 }; for (int k = 0; k < 2; k++) for (u32 i = 0; i < 160; i++) { const u32 a = io_address(from[k] + i * 4); was[k][i] = a ? rd(a) : 0; }
     { const u32 now = (u32)(__rdtsc() >> 12); for (u32 i = passed_count > 24 ? passed_count - 24 : 0; i < passed_count; i++) { const Passed& p = passed[i & 63]; log("  the reader waited for label %X to be %X: came %d steps ago, went on after %d, looked %u times", p.place - labels, p.value, (int)(now - p.came), (int)(p.went - p.came), p.looks); } spu_moved_near(labels, labels + 0x1000); }
     log("what the SPUs have moved there last, a step is about 1 us:"); if (const u32 a = io_address(get)) spu_moved_near(a - 0x100, a + 0x100); log("and where the call is:"); if (const u32 a = io_address(back)) spu_moved_near(a - 0x40, a + 0x10);
     Sleep(20); log("graphics commands: the reader is at %X, came by a call before %X, put %X, flips %u", get, back, rd(control), (u32)flips); for (int k = 0; k < (back ? 2 : 1); k++) for (u32 i = 0; i < 160; i += 8) { char b[200]; int n = snprintf(b, sizeof b, "  %8X:", from[k] + i * 4); for (u32 j = 0; j < 8; j++) { const u32 a = io_address(from[k] + (i + j) * 4), now = a ? rd(a) : 0; n += snprintf(b + n, sizeof b - (size_t)n, now == was[k][i + j] ? " %08X" : " %08X!", was[k][i + j]); } log("%s", b); }
 }
+static std::atomic<u32> pass_by{ ~0u };                                 // the place that the reader must have gone through before the game may release more (reader_leaves); ~0: it has, or nobody asks
 static std::atomic<u64> reader_at{ 0 };                                // where the reader is and, inside a called list, where it will go on afterwards (0: nowhere): in one piece, for next_segment
 // The jump right behind a flip, read before the flip is done. The console's flip takes no time, ours waits for the screen. A game whose own label stands before the flip takes that label as the end of the picture and
 // writes the next one over the jump meanwhile: read afterwards, it is the middle of some new command. 0: no jump, not handed over yet, or a gate, which is to be read when it opens
@@ -281,16 +303,21 @@ static void run_queue(Thread& t) {
     // the reader's work (25 labels: 470000 commands counted a picture, a sixth of the thread's time). Without them the count only finds the gates: it goes on, and is made anew wherever the reader had to wait. A game that is seen to write over
     // commands it has released (words taken along are others in memory by now, or the count does not end where the commands do) is counted for exactly from then on
     count_anew = gpu::shelf_wanted() || gpu::mirror_wanted(); reader_ready = true;
+    // Where the reader is, for the game. It must be told before "the flip is done" is: a game that believes the flip looks at the place next, and with the old one it takes the reader for gone, releases two pictures more, and the end of the queue
+    // is the very place where the reader stands. It then sleeps for ever. Seen on a busy PC, where Windows took the thread off its processor between the two
+    const auto stands = [&] { _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); };
     for (;;) {
         if (get == rd(control)) { if (ahead) { written_over(get); ahead = 0; } t.doing = "graphics commands"; Waiting w{ ON_COMMANDS }; while (get == rd(control)) w.a_little(control, [&] { return get != rd(control); }); t.doing = nullptr; }
+        if (get == pass_by.load(std::memory_order_relaxed)) pass_by = ~0u;      // it reads on from here, whatever PUT becomes now
+        if (get != straight) { turns[turn_count++ & 31] = { straight, get, (u32)(__rdtsc() >> 12) }; straight = get; }
         const bool own = kept.has(get); if (!own && kept.i != kept.n) kept.i = kept.n = 0; if (own && count_anew || kept.gate == get) ahead = 0;
         if (own && !kept.told) { kept.told = true; gpu::memory_doubt(); } if (own && (gate_ahead && !ahead || kept.gate == get)) { gate_ahead = false; if (kept.gate == get) kept.gate = ~0u; gpu::chip_gate(chip); }
         u32 taken = 0; if (!capture.on && ahead && !own) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
-            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { get += k; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
+            const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { if (pass_by.load(std::memory_order_relaxed) - get < k) pass_by = ~0u; get += k; straight = get; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
         }
         if (ahead) ahead--; else if (!own) { const bool gate = gate_ahead || kept.gate == get; kept.gate = ~0u; ahead = released(get, back); if (gate && (ahead || !gate_ahead)) gpu::chip_gate(chip); if (ahead) ahead--; gpu::memory_doubt(); }      // new commands came into sight. The next draw looks
         static u32 before, now_at; before = now_at; now_at = get; u32 a = io_address(get); _mm_prefetch((const char*)g + a + 512, _MM_HINT_T0); _mm_prefetch((const char*)g + a + 576, _MM_HINT_T0); if (!a) lost_way(before, back), stop("the graphics commands go on at offset %X, which is not mapped (put %X)", get, rd(control)); u32 h = own ? kept.list[kept.i++].word : rd(a);
-        if ((h & 0xE0000003) == 0x20000000) { u32 to = h & 0x1FFFFFFC; if (to == get) { if (ahead) written_over(get); t.doing = "a gate in the graphics commands"; Waiting w{ ON_COMMANDS }; while (rd(a) == h) w.a_little(a, [&] { return rd(a) != h; }); t.doing = nullptr; ahead = 0; gate_ahead = true; continue; } get = to; say_flipped(); } else if ((h & 3) == 1) get = h & 0xFFFFFFFC; else if ((h & 3) == 2) { if (back) lost_way(get, back), stop("a second call inside graphics commands at %X", get); back = get + 4; get = h & 0xFFFFFFFC; }
+        if ((h & 0xE0000003) == 0x20000000) { u32 to = h & 0x1FFFFFFC; if (to == get) { if (ahead) written_over(get); t.doing = "a gate in the graphics commands"; Waiting w{ ON_COMMANDS }; while (rd(a) == h) w.a_little(a, [&] { return rd(a) != h; }); t.doing = nullptr; ahead = 0; gate_ahead = true; continue; } get = to; stands(); say_flipped(); } else if ((h & 3) == 1) get = h & 0xFFFFFFFC; else if ((h & 3) == 2) { if (back) lost_way(get, back), stop("a second call inside graphics commands at %X", get); back = get + 4; get = h & 0xFFFFFFFC; }
         else if ((h & 0xFFFF0003) == 0x00020000) { if (!back) lost_way(get, 0), stop("a return without a call in graphics commands at %X", get); get = back; back = 0; }
         else if (h & 0xA0030003) lost_way(get, back), stop("graphics command %08X at %X is not one", h, get);
         else {
@@ -300,15 +327,22 @@ static void run_queue(Thread& t) {
             const u32 p = !n || capture.on || words ? 0 : (get & 0xFFFFC) != 0xFFFFC ? a + 4 : io_address(get + 4);
             if (p && (p & 0xFFFFF) + n * 4 <= 0x100000) for (; i < n; i++, at += step) { const u32 k = gpu::chip_values(chip, at, step, g + p + i * 4, n - i); i += k; at += k * step; if (i == n) break; method(t, at & 0xFFFC, rd(p + i * 4)); }
             else if (words) for (; i < n; i++, at += step) method(t, at & 0xFFFC, words[i]);
-            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = after; if (anew != ~0u) { ahead = anew; anew = ~0u; } if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
+            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = straight = after; if (anew != ~0u) { ahead = anew; anew = ~0u; } if (onward) { get = onward; if (ahead) ahead--; stands(); say_flipped(); }
         }
-        _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get);
+        stands();
     }
 }
 // The "second V" is a signal of its own beside the display's, by default at 59.94 a second (1); 2: with the display's lines, which here is the same; 3: none. Its function gets the number 1 like the other
 static void second_v(Thread& t) { if (second_frequency == 3) return; last_second = micros(); if (u32 f = second_handler) guest_call(t.cpu, f, { 1 }); }
+u32 signal_step(u32 rate, u32 told) { return !rate_by_signal ? 16683 : told ? 1000000 / told : signal_period(rate, own_rate); }      // microseconds from one signal of the display to the next
+// A picture that waits for the signal is shown first, and only then is the game's function called: it may look whether the flip is done (Sony's OpenGL counts its signals from there, and loses one for each picture otherwise: 20 a second instead of 30)
+static void signal_comes() {
+    const bool due = flip_due; vblanks++; if (due && flips_behind) return behind_shown(), (void)SetEvent(vblank_event); SetEvent(vblank_event); if (due && (vblank_handler || second_handler)) for (const u64 since = micros(); flip_due && micros() - since < 3000;) SwitchToThread();
+}
+// This thread woke up late. A game that counts many short signals for each picture takes them for time: those that are missing follow at once, or its world goes slower than the clock on a busy PC. After a long stop they are forgotten
+bool signal_made_up(u64 late, u32 told) { return rate_by_signal && told && late < 50000; }
 static void run_vblank(Thread& t) {
-    u64 next = micros(); for (;;) { next += rate_by_signal && rate_now() > 60 ? 1000000 / rate_now() : 16683; u64 now = micros(); if (next > now) sleep_micros(next - now); else next = now; vblanks++; SetEvent(vblank_event); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
+    u64 next = micros(); for (;;) { const u32 told = signals_a_second; next += signal_step(rate_now(), told); u64 now = micros(); if (next > now) sleep_micros(next - now); else if (!signal_made_up(now - next, told)) next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
 }
 
 // ---- writing commands: { begin, end, current, function for a full buffer }
@@ -328,7 +362,7 @@ static void keep_present(u32 at, u32 size) {
 }
 LIB(_cellGcmInitBody) {
     u32 size = A(1), io_size = A(2), io = A(3); if (area) return OK; memset(ea_of_io, 0xFF, sizeof ea_of_io); memset(io_of_ea, 0xFF, sizeof io_of_ea); if (!commit(kLocal, kLocalSize)) stop("Windows has no memory left for graphics"); keep_present(kLocal, kLocalSize);
-    area = library_memory.take(0x20000, 0x1000); config = area; control = area + 0x1040; labels = area + 0x2000; device = area + 0x3000; reports = area + 0x8000; first_context = area + 0x100; vblank_event = CreateEventW(nullptr, TRUE, FALSE, nullptr); if (u64 r = map_io(io, 0, io_size)) return r;
+    area = library_memory.take(0x20000, 0x1000); config = area; control = area + 0x1040; labels = area + 0x2000; device = area + 0x3000; reports = area + 0x8000; notices = area + 0x10000; first_context = area + 0x100; vblank_event = CreateEventW(nullptr, TRUE, FALSE, nullptr); if (u64 r = map_io(io, 0, io_size)) return r;
     st32(m + config, kLocal); st32(m + config + 4, io); st32(m + config + 8, kLocalSize); st32(m + config + 12, io_size); st32(m + config + 16, 650000000); st32(m + config + 20, 500000000); for (u32 i = 0; i < 0x1000; i += 4) st32(m + labels + i, 0x1337C0D3); st32(m + labels + 0x10, 0);      // label 1 is the library's own: 0 = no flip is under way, and none is before the first
     for (u32 i = 0; i < 2048 * 16; i += 16) { st64(m + reports + i, ~0ull); st32(m + reports + i + 8, 0); st32(m + reports + i + 12, ~0u); }
     buffer = io; buffer_size = size; segment = 0x8000; static u32 f = native_descriptor(next_segment); st32(m + first_context, io + 0x1000); st32(m + first_context + 4, io + segment - 4); st32(m + first_context + 8, io + 0x1000); st32(m + first_context + 12, f); st32(m + A(0), first_context); st32(m + control, 0x1000); st32(m + control + 4, 0x1000); st32(m + control + 8, 0);
@@ -338,15 +372,31 @@ LIB(_cellGcmInitBody) {
 }
 LIB(cellGcmGetConfiguration) { memcpy(m + A(0), m + config, 24); return OK; }
 LIB(cellGcmGetControlRegister) { return control; }
+// Private calls of an older library that Sony's OpenGL (PSGL) starts with; what they return is read in the console's own library, the code is ours.
+// 1: the chip's version. 2: the number of the library's context. 12: the answers of the chip (reports). 13: the notices, 16 bytes each, that the chip writes when it is behind a "notify"
+// 3: the name that the console's system has for an object which the old library calls BEEF.... or BBBB....; 0: there is none
+LIB(_cellGcmFunc1) { return 0x5C; }
+LIB(_cellGcmFunc2) { return 0x55555555; }
+LIB(_cellGcmFunc12) { return reports; }
+LIB(_cellGcmFunc13) { return notices; }
+u32 object_name(u32 old) {
+    static const u32 names[][2] = { { 0xBBBB0000, 0x31337303 }, { 0xBBBB0001, 0x3137C0DE }, { 0xBBBB1000, 0x31337808 }, { 0xBBBB1001, 0x3137AF00 }, { 0xBBBB2000, 0x313371C3 }, { 0xBBBB2001, 0x31337A73 }, { 0xBEEF2000, 0x66604200 }, { 0xBEEF2002, 0xFEED0000 }, { 0xBEEF2004, 0x66626660 },
+        { 0xBEEF2005, 0xFEED0001 }, { 0xBEEF2006, 0x66606660 }, { 0xBEEF2007, 0x66616661 }, { 0xBEEF2008, 0x56616660 }, { 0xBEEF2009, 0x56616661 }, { 0xBEEF4097, 0x31337000 }, { 0xCCCC0001, 0xCAFEBABE } };
+    for (auto& n : names) if (n[0] == old) return n[1]; return 0;
+}
+LIB(_cellGcmFunc3) { return object_name(A(0)); }
 LIB(cellGcmGetLabelAddress) { return labels + (A(0) & 0xFF) * 16; }
 LIB(cellGcmGetReportDataLocation) { u32 k = A(0); if (A(1) == 1) { u32 a = io_address(0x0E000000 + k * 16); return a ? ld32(m + a + 8) : 0; } return ld32(m + reports + (k & 0x7FF) * 16 + 8); }
 LIB(cellGcmGetNotifyDataAddress) { u32 a = io_address(0x0F100000); return a ? a + A(0) * 0x40 : 0; }
 // For a game that writes its pictures into two buffers in turn, and each ends with a jump into the other (GameFunctions::reader_leaves knows the place). It has just released picture N and now starts N+1 in the buffer of N-1. After a long picture the reader sleeps at the
 // end of N-1, where that jump is. The console's reader is gone within a microsecond; ours takes up to a millisecond to wake, the game had written over the jump by then, and the reader ran on into half of picture N+1:
 // the flip of N was never carried out (the game waited for ever), or the reader met something that is no command. So the game waits here until the reader has left.
+// "Far from that place" alone can also mean "not there yet": a game that counts its pictures by a label behind the flip can believe picture N before the reader has read the jump behind it. So the reader says when it goes through the place.
 static void reader_leaves() {
-    static u32 end; u32 last = end; end = rd(control); auto left = [&] { u32 get = rd(control + 4); return last - get > 0x100; }; if (!last || last == end || left()) return;   // last == end: nothing new was released, so the reader has nothing to read
-    u64 since = micros(); for (u32 i = 0; !left(); i++) { if (micros() - since > 10000000) { log("the reader of the graphics commands does not leave %X (it is at %X): the game goes on", last, rd(control + 4)); return; } wait_a_little(i, control + 4, left); }
+    static u32 end; const u32 last = end; end = rd(control); if (last == end) return;                       // nothing new was released, so the reader has nothing to read
+    auto left = [&] { return pass_by == ~0u && last - rd(control + 4) > 0x100; };
+    u32 round = 0; if (last) for (const u64 since = micros(); !left(); round++) { if (micros() - since > 10000000) { log("the reader of the graphics commands does not leave %X (it is at %X): the game goes on", last, rd(control + 4)); break; } wait_a_little(round, control + 4, left); }
+    pass_by = end;                                                    // it cannot be through already: this is the end of what is released, until the game goes on
 }
 LIB(cellGcmGetReportDataAddressLocation) { u32 k = A(0); if (A(1) == 1) { if (k >= 0x100000) return 0; return io_address(0x0E000000 + k * 16); } return k < 0x800 ? reports + k * 16 : 0; }      // (number, 0 = the chip's memory, 1 = main memory at E000000)
 LIB(cellGcmAddressToOffset) { u32 o; if (u64 r = to_offset(A(0), o)) return r; if (game.reader_leaves && game.reader_leaves(c)) reader_leaves(); st32(m + A(1), o); return OK; }
@@ -381,6 +431,7 @@ LIB(cellGcmMapMainMemory) {  // (address, bytes, offset*): the first free piece 
     for (u32 p = 0, run = 0; p < 0xE0; p++) { run = ea_of_io[p] == 0xFFFF ? run + 1 : 0; if (run == n) { u32 io = (p + 1 - n) << 20; if (u64 r = map_io(ea, io, A(1))) return r; st32(m + A(2), io); return OK; } } return GCM_FAILURE;
 }
 LIB(cellGcmSetUserHandler) { user_handler = A(0); return OK; }
+LIB(cellGcmSetQueueHandler) { queue_handler = A(0); return OK; }      // called when the chip has taken a picture into its row (cellGcmSetQueueCommand), with the number of the screen output, 1
 // Tiles of graphics memory only change how fast the console's chip is; in main memory the processors see their order (tiles.h). (number, place 0 or 1, offset, bytes, bytes of a line, kind of packing, first tag, bank)
 LIB(cellGcmSetTileInfo) { log("tile %u: %s memory at %X, %X bytes, %u bytes a line, bank %u", A(0), A(1) ? "main" : "graphics", A(2), A(3), A(4), A(7)); tiles.set(A(0), A(1) == 1, A(2), A(3), A(4), A(7) & 3); return OK; }
 LIB(cellGcmBindTile) { tiles.bind(A(0), true); return OK; }

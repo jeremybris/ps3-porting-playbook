@@ -29,6 +29,8 @@
  ('decode.cpp', 'else if (f->floats) low = 0xE4;', '', 'decode'),
  ('decode.cpp', 'remap >> 8 & 0xFF; bool', '0xAA; bool', 'decode'),
  ('decode.cpp', 'm == 0 ? (u8)VK_COMPONENT_SWIZZLE_ZERO', 'm == 3 ? (u8)VK_COMPONENT_SWIZZLE_ZERO', 'decode'),
+ ('decode.cpp', '== ONE) gamma &= 7;', '== ONE) gamma &= 15;', 'decode'),
+ ('decode.cpp', 'o.format = f->srgb; o.kind.gamma &= 8;', 'o.format = f->srgb; o.kind.gamma = 0;', 'decode'),
  ('decode.cpp', 'filter >> 28, gamma', 'filter >> 27, gamma', 'decode'),
  ('decode.cpp', 'if (minus == used) o.format = f->snorm;', 'if (minus) o.format = f->snorm;', 'decode'),
  ('decode.cpp', 'rgb &= to[k] != A;', ';', 'decode'),
@@ -123,4 +125,6 @@
  ('decode.cpp', 'h = 0xFFFF - least(', 'h = 0xFFFE - least(', 'decode'),
  ('decode.cpp', 'if (!plain_list) o.indices.clear();', '', 'decode'),
  ('decode.cpp', '_mm256_set1_epi32(0xF0)', '_mm256_set1_epi32(0x70)', 'decode'),
+ ('decode.cpp', '(s.f(0xA20) + (s(0x2B8) & 0xFFFF))', '(s.f(0xA20))', 'decode'),
+ ('decode.cpp', '(s.f(0xA24) + (s(0x2B8) >> 16))', '(s.f(0xA24))', 'decode'),
 ]

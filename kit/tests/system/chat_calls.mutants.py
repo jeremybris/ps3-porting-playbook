@@ -1,0 +1,2 @@
+[('avc2', 'LIB(cellSysutilAvc2LoadAsync) { return AVC2_NOT_SUPPORTED; }', 'LIB(cellSysutilAvc2LoadAsync) { return OK; }', 'chatcalls'), ('mic', 'LIB(cellMicOpenEx) { return mic_on ? MIC_NO_DEVICE : MIC_NOT_INIT; }', 'LIB(cellMicOpenEx) { return OK; }', 'chatcalls'),
+ ('np', 'LIB(sceNpSignalingCreateCtx) { NpLock l; return np_on ? NP_OFFLINE : NP_NOT_INITIALIZED; }', 'LIB(sceNpSignalingCreateCtx) { NpLock l; return OK; }', 'chatcalls')]

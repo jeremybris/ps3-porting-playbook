@@ -25,7 +25,7 @@ template <u32 N> struct FrontTable { SpuFn* at[128]{}; constexpr FrontTable() { 
 static SpuProgram job_three{ "job three", 1, 0, 0x200, 0, true, 0, 0x200, kJobThree.at, 0, 1, kFront }, job_four{ "job four", 1, 0, 0x200, 0, true, 0, 0x200, kJobFour.at, 0, 1, kFront };
 static const FrontTable<5> kJobFive; static SpuProgram job_five{ "job five", 1, 0, 0x200, 0, true, 0, 0x200, kJobFive.at, 0, 1, kFront };      // its first 0x180 bytes are one word again and again: nothing in them tells a place, only the whole job does
 static const FrontTable<6> kJobSix; static const SpuRepair kWrongAtFront[] = { { 0x40, 0x56000040, 0x57000040 } }; static SpuProgram job_six{ "job six", 1, 0, 0x200, 0, true, 0, 0x200, kJobSix.at, 0, 1, kFront, 0, nullptr, 1, kWrongAtFront };      // with a mistake near its beginning that is put right
-namespace tmx { extern bool (*spu_recognise)(Spu&, const u8*, u32); extern const SpuProgram* const kSpuList[] = { &program, &overlay, &second, &raw_first, &raw_second, &large, &twin, &other_twin, &absent, &job_one, &job_two, &job_three, &job_four, &job_five, &job_six, &apart }; extern const u32 kSpuProgramCount = 16; u32 spu_step(Spu& c, u8*, u32 pc) { if (may_step) { job_steps++; const u32 to = job_next ? job_next : kJobEnds; job_next = 0; return to; } spu_bad(c, pc, "nothing to interpret"); } }
+namespace tmx { extern bool spu_moves_at_once; extern bool (*spu_recognise)(Spu&, const u8*, u32); extern const SpuProgram* const kSpuList[] = { &program, &overlay, &second, &raw_first, &raw_second, &large, &twin, &other_twin, &absent, &job_one, &job_two, &job_three, &job_four, &job_five, &job_six, &apart }; extern const u32 kSpuProgramCount = 16; u32 spu_step(Spu& c, u8*, u32 pc) { if (may_step) { job_steps++; const u32 to = job_next ? job_next : kJobEnds; job_next = 0; return to; } spu_bad(c, pc, "nothing to interpret"); } }
 #ifdef TMX_SPU_MFC                                                   // what translated code does itself, and the way through the runtime, by turns
 static u32 in(Spu& c, u32 k) { c.at = 0x1000; return ++c.clock & 1 ? spu_in(c, c.ls, k) : spu_read_channel(c, c.ls, k); } static void out(Spu& c, u32 k, u32 x) { c.at = 0x1000; if (++c.clock % 3) spu_out(c, c.ls, k, x); else spu_write_channel(c, c.ls, k, x); }
 #else
@@ -186,10 +186,40 @@ static void spu_jobs(Ppu& c) {
         // a copy that the game made before a mistake near the beginning was put right, and one made afterwards: both are that job, also when a job that nobody knows comes before them
         for (int old = 0; old < 2; old++) for (int k = 0; k < 2; k++) {
             put(H, job_six); if (old) st32(ls + H + 0x40, 0x56000040); CHECK(begin(H) == 6); CHECK(known(H, job_six) == 0x200); get(D, job_three.guest, 0x200); for (u32 i = 0; i < 0x200; i += 4) st32(ls + D + i, 0x5F000000 + i); CHECK(begin(D) == 100); CHECK(known(H, job_six) == 0x200); }
+        // a job with JOBCRT in its head adds its own place to the two words behind it at its first run: run again without a new transfer it is still that job. Any other word that differs, or the same words in a job without that head, makes another job of it
+        const u32 J = 0x2C000; std::string head((const char*)g + job_three.guest + 0x30, 0x18);
+        for (int named = 0; named < 2; named++) {
+            if (named) memcpy(g + job_three.guest + 0x30, "JOBCRT Ver12", 12); auto fresh_job = [&] { put(J, job_three); CHECK(begin(J) == 3); };
+            get(J, job_three.guest, 0x200); CHECK(begin(J) == 3); for (u32 at : { 0x3Cu, 0x40u }) st32(ls + J + at, (u32)ld32(ls + J + at) + J); CHECK(begin(J) == (named ? 3 : 100)); CHECK(known(J, job_three) == (named ? 0x200u : 0u));
+            for (u32 at : { 0x20u, 0x38u, 0x44u, 0x58u }) { fresh_job(); ls[J + at] ^= 1; CHECK(begin(J) == 100); CHECK(!known(J, job_three)); } fresh_job(); }
+        memcpy(g + job_three.guest + 0x30, head.data(), head.size());
         // the same before a program in several segments, which don't stand side by side in the file as they do here: what is still there stays known, what has changed does not
         for (int changed = 0; changed < 2; changed++) {
             get(0x3A000, FIRST, 0x200); get(0x3A300, SECOND, 0x400); get(D, job_three.guest, 0x200); CHECK(known(0, apart) == 0x600); for (u32 i = 0; i < 0x200; i += 4) st32(ls + D + i, 0x5F000000 + i);
             if (changed) ls[0x3A500] ^= 1; CHECK(begin(D) == 100); CHECK(!known(D, job_three)); CHECK(known(0, apart) == (changed ? 0x200u : 0x600u)); }
+    });
+}
+// Code that a program writes for itself to save and bring back registers: many loads and stores of fixed places in a row and a branch back. Done in one go, each word read when its turn comes; anything else goes on step by step
+static void spu_own_code(Ppu& c) {
+    run_group(c, 1, [&](Spu& c, u8* ls, u32) {
+        const u32 M = 0x2C000, T = 0x2D000; auto op = [](bool store, u32 at, u32 r) { return (store ? 0x41u : 0x61u) << 23 | (at >> 2 & 0xFFFF) << 7 | r; }; auto fill = [&](u32 r, u32 v) { c.r[r] = _mm_set_epi32((int)v, (int)v + 1, (int)v + 2, (int)v + 3); };
+        auto begin = [&](u32 pc, u32 next) { job_ran = job_steps = 0; job_next = next; may_step = true; CHECK(spu_run(c, ls, pc, kJobEnds) == kJobEnds); may_step = false; return job_steps; };
+        for (u32 i = 0; i < 40; i++) { st32(ls + M + 4 * i, op(true, T + 16 * i, i + 2)); fill(i + 2, 0x100 * i); } st32(ls + M + 160, 0x35000000 | 79 << 7); c.r[79] = _mm_set1_epi32((int)kJobEnds);
+        CHECK(begin(M, kJobEnds) == 0); for (u32 i = 0; i < 40; i++) for (u32 k = 0; k < 4; k++) CHECK(ld32(ls + T + 16 * i + 4 * k) == 0x100 * i + k);      // saved, and back through the register
+        for (u32 i = 0; i < 40; i++) { st32(ls + M + 4 * i, op(false, T + 16 * (39 - i), i + 2)); } CHECK(begin(M, kJobEnds) == 0); for (u32 i = 0; i < 40; i++) CHECK((u32)_mm_extract_epi32(c.r[i + 2], 3) == 0x100 * (39 - i) && (u32)_mm_cvtsi128_si32(c.r[i + 2]) == 0x100 * (39 - i) + 3);      // brought back
+        // a store that changes a word further on in the row: the new word counts
+        for (u32 i = 0; i < 12; i++) st32(ls + M + 4 * i, op(true, T + 16 * i, 2)); st32(ls + M + 48, 0x35000000 | 79 << 7); fill(2, 7); for (u32 k = 0; k < 4; k++) { ((u32*)&c.r[3])[3 - k] = op(true, T + 0x800 + 16 * k, 2); } st32(ls + M, op(true, M + 16, 3)); memset(ls + T, 0, 0x1000);
+        CHECK(begin(M, kJobEnds) == 0); CHECK(ld32(ls + T + 16 * 3) == 7 && ld32(ls + T + 16 * 4) == 0 && ld32(ls + T + 16 * 7) == 0 && ld32(ls + T + 16 * 8) == 7); for (u32 k = 0; k < 4; k++) CHECK(ld32(ls + T + 0x800 + 16 * k) == 7);
+        // fewer than eight, interrupts allowed, or a branch that changes them: step by step
+        st32(ls + M + 28, 0x5F000000); CHECK(begin(M, kJobEnds) == 1); for (u32 i = 0; i < 8; i++) st32(ls + M + 4 * i, op(true, T, 2)); for (u32 e : { 0x20u, 0x10u }) { st32(ls + M + 32, 0x35000000 | e << 14 | 79 << 7); CHECK(begin(M, kJobEnds) == 1); }
+        st32(ls + M + 32, 0x35000000 | 79 << 7); c.int_enabled = true; CHECK(begin(M, kJobEnds) == 1); c.int_enabled = false; spu_moves_at_once = false; CHECK(begin(M, kJobEnds) == 1); spu_moves_at_once = true; CHECK(begin(M, kJobEnds) == 0);
+        // it stops where a known program begins, and where a caller waits, the nearest or one further out
+        const u32 L = M + 0x1C0, W = M + 0x200; for (u32 i = 0; i < 32; i++) st32(ls + L + 4 * i, op(true, T + 16 * i, 2)); fill(2, 7); mfc(c, 0x40, W, job_three.guest, 0x200); wait_tags(c, 1); memset(ls + T, 0, 0x200); CHECK(begin(L, 0) == 0 && job_ran == 3); CHECK(ld32(ls + T + 0xF0) == 7 && ld32(ls + T + 0x100) == 0);
+        mfc(c, 0x40, 0x5000, overlay.guest, 0x400); wait_tags(c, 1); for (u32 i = 0; i < 20; i++) st32(ls + 0x4FC0 + 4 * i, op(true, T + 16 * i, 2)); memset(ls + T, 0, 0x200); CHECK(begin(0x4FC0, kJobEnds) == 1); CHECK(ld32(ls + T + 0xF0) == 7 && ld32(ls + T + 0x100) == 0);      // that one begins with stores too: they are its own
+        auto row = [&](u32 at, u32 n) { for (u32 i = 0; i < n; i++) st32(ls + at + 4 * i, op(true, T + 16 * i, 2)); memset(ls + T, 0, 0x400); }; auto did = [&](u32 n) { for (u32 i = 0; i < 40; i++) if ((ld32(ls + T + 16 * i) == 7) != (i < n)) return false; return true; };
+        const u32 R = 0x2E000; row(R, 32); CHECK(spu_run(c, ls, R, R + 80) == R + 80); CHECK(did(20)); row(R, 32); { SpuUntil outer{ R + 48, c.until }; c.until = &outer; const u32 at = spu_run(c, ls, R, R + 80); c.until = outer.outer; CHECK(at == R + 48); } CHECK(did(12));
+        // the end of local store: the branch in the last word of it, and a row that goes on at 0
+        const u32 Z = 0x40000 - 48; row(Z, 11); st32(ls + 0x3FFFC, 0x35000000 | 79 << 7); u64 n = c.interpreted; CHECK(begin(Z, kJobEnds) == 0 && did(11)); CHECK(c.interpreted - n == 12 && c.interpreted_at == 0x3FFFC); row(Z, 12); const u32 zero = ld32(ls); st32(ls, 0x5F000000); CHECK(begin(Z, kJobEnds) == 1 && did(12)); st32(ls, zero);
     });
 }
 // Code in several segments: each is known when it arrives, only up to its own end, and by its bytes when nobody saw it come
@@ -381,4 +411,25 @@ static void spu_news(Ppu& c) {
     std::sort(told.begin(), told.end()); std::sort(untold.begin(), untold.end()); printf("  a store into the table: conditional %llu us, plain %llu us, the word beside it %llu us\n", told[32], untold[32], ended); CHECK(told[32] < 300); CHECK(untold[32] < 5000); CHECK(!line_sleepers);
     std::vector<u32> id; const u32 r = mem(16); st32(g + also, 1); spu_body = body; const u32 o = group(c, 1, &id); CHECK(!S(173, o)); Sleep(30); const u64 t = micros(); CHECK(!S(177, o, 9)); CHECK(!S(178, o, r, r + 4)); CHECK(micros() - t < 1000000); CHECK(!line_sleepers); CHECK(!S(171, o));      // stopped while it waits
 }
-static Test all_[] = { { "spunews", spu_news }, { "spupolls", spu_polls }, { "sputwo", spu_sleeps_on_two }, { "spulost", spu_lost }, { "spuholds", spu_holds }, { "spuarrivals", spu_arrivals }, { "spujobs", spu_jobs }, { "flags", event_flags }, { "spumoves", spu_moves }, { "spulines", spu_lines }, { "spuwhole", spu_whole }, { "spuwake", spu_wake<CONDITIONAL> }, { "spuplain", spu_wake<ALONE> }, { "spulooked", spu_wake<LOOKED> }, { "spuevents", spu_events }, { "spugroups", spu_groups }, { "spunumbers", spu_numbers }, { "spusignals", spu_signals }, { "spucopied", spu_copied }, { "spucode", spu_code }, { "spuparts", spu_parts }, { "spuinterrupts", spu_interrupts }, { "spucomputes", spu_computes }, { "shortwaits", short_waits }, { "mailboxes", mailboxes }, { "spukeeps", spu_keeps }, { "places", places } };
+static void spu_early(Ppu& c) {                                      // a signal and a letter from before the start of a group are there when its program asks; what the last run left over is not
+    std::vector<u32> t; std::atomic<u32> got{ 0 }, had{ 0 }, looks{ 0 }; const u32 r = mem(16); auto looked = [&](u32 n) { for (int i = 0; i < 5000 && looks != n; i++) Sleep(1); CHECK(looks == n); };
+    spu_body = [&](Spu& c, u8*, u32) { had = count(c, 3) | count(c, 4) << 1; if (had & 1) got = in(c, 3); }; const u32 o = group(c, 1, &t);
+    CHECK(!S(184, t[0], 0, 0x1234)); CHECK(!S(173, o)); CHECK(!S(178, o, r, r + 4)); CHECK(had == 1); CHECK(got == 0x1234);
+    spu_body = [&](Spu& c, u8*, u32) { had = count(c, 3) | count(c, 4) << 1; looks++; in(c, 29); }; CHECK(!S(173, o)); looked(1); CHECK(!S(184, t[0], 1, 5)); CHECK(!S(190, t[0], 1)); CHECK(!S(178, o, r, r + 4)); CHECK(!had);      // the second signal is never read
+    CHECK(!S(173, o)); looked(2); CHECK(!had); CHECK(!S(184, t[0], 0, 6)); CHECK(!S(190, t[0], 1)); CHECK(!S(178, o, r, r + 4)); CHECK(!had); CHECK(!S(184, t[0], 0, 7)); CHECK(!S(171, o));
+    std::vector<u32> n; const u32 p = group(c, 1, &n); CHECK(!S(173, p)); looked(3); CHECK(!S(190, n[0], 1)); CHECK(!S(178, p, r, r + 4)); CHECK(!had); CHECK(!S(171, p));      // the next group gets the same thread of the runtime
+}
+namespace tmx::rt { extern double spu_where_from; void spu_where_report(FILE* f); }
+static void spu_where(Ppu& c) {                                       // TMX_SPU_WHERE: the time after a command counts for that command, by its address and kind, and for each SPU by itself
+    const u32 a = mem(128); spu_where_from = 1e-9;
+    for (u32 round = 0; round < 2; round++) run_group(c, 1, [&](Spu& c, u8*, u32) { for (u32 i = 0; i < 50; i++) { mfc(c, 0x40, 0x4000, a, 16); wait_tags(c, 1); } mfc(c, 0x20, 0x4000, a, 16); sleep_micros(60000); mfc(c, 0x40, 0x4000, a, 16); });
+    spu_where_from = 0; char p[MAX_PATH], dir[MAX_PATH]; GetTempPathA(MAX_PATH, dir); CHECK(GetTempFileNameA(dir, "tmx", 0, p)); FILE* f = fopen(p, "w+b"); CHECK(f); spu_where_report(f); rewind(f);
+    char l[300]; u32 heads = 0, puts = 0, gets = 0; bool first = false; while (fgets(l, sizeof l, f)) { u32 at, op; double share, each; unsigned long long n; if (strstr(l, "s: address")) heads++, first = true; else if (sscanf(l, " where %x %x %lf %% %llu %lf", &at, &op, &share, &n, &each) == 5) {
+        CHECK(at == 0x1000); if (op == 0x20) { puts++; CHECK(first); CHECK(share > 80); CHECK(n == 1); CHECK(each > 55000); } else { gets++; CHECK(op == 0x40); CHECK(n == 51); CHECK(each < 1000); } first = false; } }
+    fclose(f); DeleteFileA(p); CHECK(heads == 2); CHECK(puts == 2); CHECK(gets == 2);      // two groups one after the other: each has its own list
+    // more places than the list holds (1024): the time after one without a line counts for nobody. The last that has one is 1023 * 4
+    spu_where_from = 1e-9; run_group(c, 1, [&](Spu& c, u8*, u32) { for (u32 i = 0; i < 1025; i++) { c.at = i * 4; spu_command(c, c.ls, 0xCC); } sleep_micros(60000); c.at = 0; spu_command(c, c.ls, 0xCC); });
+    spu_where_from = 0; CHECK(GetTempFileNameA(dir, "tmx", 0, p)); f = fopen(p, "w+b"); CHECK(f); spu_where_report(f); rewind(f); heads = 0; while (fgets(l, sizeof l, f)) { double all; if (char* k = strstr(l, " s: address")) { *k = 0; k = strrchr(l, ','); CHECK(k); CHECK(sscanf(k, ", %lf", &all) == 1); if (++heads == 3) CHECK(all < 0.05); } }
+    fclose(f); DeleteFileA(p); CHECK(heads == 3);
+}
+static Test all_[] = { { "spuwhere", spu_where }, { "spuearly", spu_early }, { "spunews", spu_news }, { "spupolls", spu_polls }, { "sputwo", spu_sleeps_on_two }, { "spulost", spu_lost }, { "spuholds", spu_holds }, { "spuarrivals", spu_arrivals }, { "spujobs", spu_jobs }, { "spuowncode", spu_own_code }, { "flags", event_flags }, { "spumoves", spu_moves }, { "spulines", spu_lines }, { "spuwhole", spu_whole }, { "spuwake", spu_wake<CONDITIONAL> }, { "spuplain", spu_wake<ALONE> }, { "spulooked", spu_wake<LOOKED> }, { "spuevents", spu_events }, { "spugroups", spu_groups }, { "spunumbers", spu_numbers }, { "spusignals", spu_signals }, { "spucopied", spu_copied }, { "spucode", spu_code }, { "spuparts", spu_parts }, { "spuinterrupts", spu_interrupts }, { "spucomputes", spu_computes }, { "shortwaits", short_waits }, { "mailboxes", mailboxes }, { "spukeeps", spu_keeps }, { "places", places } };

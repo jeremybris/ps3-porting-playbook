@@ -169,7 +169,7 @@ static u64 choose(Ppu& c, Request& q, const Paper& result) {          // the gam
     for (auto& n : names()) for (size_t i = 0, e; (e = p.find('|', i)) != std::string::npos; i = e + 1) if (e > i && n.starts_with(p.substr(i, e - i))) { Save s(n, false); if (s.held) { log("saved game %s is in use by another program", n.c_str()); Save::unread().insert(n); q.left_out = true; } else if (s.damaged) { log("saved game %s is damaged", n.c_str()); q.left_out = true; } if (s.exists) v.push_back(std::move(s)); break; }   // several beginnings are separated by |
     std::stable_sort(v.begin(), v.end(), [&](const Save& a, const Save& b) { const Save &x = up ? a : b, &y = up ? b : a; return kind ? get(x.sfo, "SUB_TITLE") < get(y.sfo, "SUB_TITLE") : x.written < y.written; });
     u32 n = std::min((u32)v.size(), room); if (n && !to) return E_PARAM; for (u32 i = 0; i < n; i++) { memset(g + to + 48 * i, 0, 48); put_text(to + 48 * i, v[i].name, 32); put_text(to + 48 * i + 32, get(v[i].sfo, "SAVEDATA_LIST_PARAM"), 8); }
-    Paper in(76), out(24); memset(g + in.at, 0, 76); memset(g + out.at, 0, 24); if (q.player || (q.away && !q.named)) st32(g + out.at, 1); st32(g + in.at, v.size()); st32(g + in.at + 4, n); st32(g + in.at + 8, to); guest_call(c, q.fixed, { result.at, in.at, out.at }); s32 r = (s32)ld32(g + result.at); if (r < INVALID || r > LAST) return E_PARAM; if (r < 0) return E_CBRESULT;
+    Paper in(76), out(24); memset(g + in.at, 0, 76); memset(g + out.at, 0, 24); if (q.player || (q.away && !q.named)) st32(g + out.at, 1); st32(g + in.at, v.size()); st32(g + in.at + 4, n); st32(g + in.at + 8, to); guest_call(c, q.fixed, { result.at, in.at, out.at }); s32 r = (s32)ld32(g + result.at); if (r == LAST_QUIET) r = LAST; if (r < INVALID || r > LAST) return E_PARAM; if (r < 0) return E_CBRESULT;
     if (q.away || q.player) return r == LAST ? CANCELLED | 1ull << 32 : q.named ? named_to_delete(q, v, out.at) : q.save ? pick_to_save(q, v, out.at) : pick(q, v, out.at);
     if (r == LAST && q.automatic) return CANCELLED | 1ull << 32;      // a quiet list: the game wanted to know what is there and nothing more
     u32 name = (u32)ld32(g + out.at), option = (u32)ld32(g + out.at + 8); q.dir = name ? string_at(name, 32) : ""; if (!good_name(q.dir, 32) || option > 1) return E_PARAM; if (r == LAST) return CANCELLED | 1ull << 32;
@@ -229,6 +229,8 @@ LIB(cellSaveDataListLoad2) { return start(c, { "load", false, false, "", A(1), 1
 LIB(cellSaveDataListSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7), false, false, true }); }
 LIB(cellSaveDataFixedSave2) { return start(c, { "save", true, false, "", A(1), 1, A(2), A(3), A(4), A(5), A(7) }); }
 // The quiet forms with a list: the game picks the folder itself, and nobody is asked. (version, errors, list*, buffer*, fixed, stat, file, container; on the stack: the game's own), and with a user as the second value
+LIB(cellSaveDataUserListLoad) { return start(c, { "load", false, false, "", A(2), 1, A(3), A(4), A(5), A(6), on_stack(c, 0), false, false, true }); }      // the two above for a named user: (version, user, list*, buffer*, list function, stat, file, container; the game's own)
+LIB(cellSaveDataUserListSave) { return start(c, { "save", true, false, "", A(2), 1, A(3), A(4), A(5), A(6), on_stack(c, 0), false, false, true }); }
 LIB(cellSaveDataListAutoLoad) { return start(c, { "load", false, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataListAutoSave) { return start(c, { "save", true, true, "", A(2), A(1), A(3), A(4), A(5), A(6), on_stack(c, 0) }); }
 LIB(cellSaveDataUserListAutoLoad) { return start(c, { "load", false, true, "", A(3), A(2), A(4), A(5), A(6), A(7), on_stack(c, 1) }); }      // (version, user, errors, list*, buffer*, fixed, stat, file; container, the game's own)
@@ -262,6 +264,9 @@ static u64 one_goes(Ppu& c, Request q, u32 done) {
 LIB(cellSaveDataUserListDelete) {  // (user, list*, buffer*, list function, done function, container, the game's own): the player picks one, and it is deleted. The console shows its list again afterwards; here one deletion ends the call
     Request q{ "delete", false, false, "", A(1), 1, A(2), A(3) }; q.user = A(6); return one_goes(c, q, A(4));
 }
+LIB(cellSaveDataListDelete) {      // the same without a user: (list*, buffer*, list function, done function, container, the game's own)
+    Request q{ "delete", false, false, "", A(0), 1, A(1), A(2) }; q.user = A(5); return one_goes(c, q, A(3));
+}
 LIB(cellSaveDataFixedDelete) {     // (list*, buffer*, the function that names one, done function, container, the game's own)
     Request q{ "delete", false, false, "", A(0), 1, A(1), A(2) }; q.user = A(5); q.named = true; return one_goes(c, q, A(3));
 }
@@ -269,6 +274,7 @@ LIB(cellSaveDataFixedDelete) {     // (list*, buffer*, the function that names o
 // ---- cellUserInfo: one user, number 1
 static const u64 USER_BUSY = 0xFFFFFFFF8002C301ull, USER_PARAM = 0xFFFFFFFF8002C303ull; static const u32 NO_USER = 0x8002C304;
 LIB(cellUserInfoGetList) { if (!A(0) && (A(1) || !A(2))) return USER_PARAM; if (A(0)) st32(m + A(0), 1); if (A(1)) { memset(m + A(1), 0, 64); st32(m + A(1), 1); } if (A(2)) st32(m + A(2), 1); return OK; }
+LIB(cellUserInfoEnableOverlay) { return OK; }                         // whether the window lies over the game's picture: ours always does
 LIB(cellUserInfoGetStat) { if (A(0) > 1) return (u64)(s64)(s32)NO_USER; if (A(1)) { st32(m + A(1), 1); put_text(A(1) + 4, "Player", 64); } return OK; }      // (number, 0 = who is signed in; { number, name[64] }*)
 LIB(cellUserInfoSelectUser_SetList) {  // ({ title*, cursor, count, users*, 0 }, callback, container, the game's own): the callback gets result and { number, name[64] }
     static std::atomic<u32> open; static u32 chosen; u32 s = A(0), f = A(1), user = A(3); if (!s || !f) return USER_PARAM; u32 n = std::min((u32)ld32(m + s + 8), 16u), list = (u32)ld32(m + s + 12); bool known = false; for (u32 i = 0; list && i < n; i++) known |= ld32(m + list + 4 * i) == 1;

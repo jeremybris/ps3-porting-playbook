@@ -111,7 +111,7 @@ An encrypted data file of the game. Or a file of the system software that the ga
 | `file` | 1 | where the decrypted one lies. The setup looks for what RPCS3 makes under the last part of this name, and RPCS3 appends `.unedat` to the whole name: `sails.sdat` becomes `sails.sdat.unedat`, not `sails.unedat` |
 | `sha1` | 1 | of the decrypted file |
 | `bytes` | 1 | its length |
-| `from` | 1 | where the encrypted one lies |
+| `from` | 1 | where the encrypted one lies. A file of the system software that is not encrypted (its fonts) is only copied |
 
 #### [update], if the game has one
 
@@ -145,6 +145,7 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 |---|---|---|
 | `states` | 0..1 | list of pipelines, made by `tools/shader_states.py` |
 | `places` | 0..1 | where card programs lie that have no head (`CGB`) in the game's archives, made by `tools/program_places.py`. File names and numbers only. With it the setup finds them in seconds; without it only the decrypted programs of the game are searched, and the rest is met in play. A game with archives of its own that opens its programs with Cg's head can show each one before it is drawn: `gpu::program_opened(head)` (`pipes.h`), called from `code_hook` at the function that opens it (`patches.txt`, `first`) |
+| `packed` | 0..1 | endings of files, like `.ff .pack`, that are one stream of zlib behind a head of the game's own, or many of them one behind the other with anything in between (the first begins among the first 256 KB) and hold card programs with Cg's head, old or new. The setup unpacks them piece by piece and finds all programs before the first start |
 
 #### [spu]
 
@@ -173,7 +174,7 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 
 | Name | How often | What it is for |
 |---|---|---|
-| `set` | any | a variable and its value, `TMX_RING ram`: what this game is told at every start of the packed program (measured choices for speed, for example). What stands in the environment already wins, so tests can ask for something else |
+| `set` | any | a variable and its value, `TMX_RING ram`: what this game is told at every start of the packed program and of the `PROGRAM.exe` of `make_exe.py` (measured choices for speed, for example). What stands in the environment already wins, so tests can ask for something else |
 
 ## The functions
 
@@ -185,8 +186,9 @@ At the start, in this order (all on the thread that runs `main`; the settings ar
 
 | Name | When | Notes |
 |---|---|---|
+| `unheld` | for every picture above `own_rate`, on the drawing thread | true: this one is not held back, whatever the setting says. For a loading screen, where the game loads a piece per picture |
 | `rate_changed` | once at the start, **before** the memory and the program are there: it may not touch `m` | `fps`: pictures a second, 0 = as many as possible. Between two pictures if something should ever change the rate while the game runs; nothing in the kit does today, the setting counts from the next start |
-| `before_settings` | the very first, the settings are not read yet | the place for `input::own_keys` (keys by what they do in this game), `input::own_keys_at` (what they press in a car or a film instead) and `input::standard` |
+| `before_settings` | the very first, the settings are not read yet | the place for `input::own_keys` (keys by what they do in this game), `input::own_keys_at` (what they press in a car or a film instead), `input::own_look` and `input::standard`. **`own_look(begins, fastest)`** is for the mouse on the right stick: how far (0..1) the stick is pushed when this game's camera begins to turn, and from where on it turns no faster. Without it 0.289 and 1, the first game's. To measure it: `TMX_PRESS="20:rx+=30/2,23:rx+=32/2,..."`, and read the camera's direction out of the memory |
 | `code_ready` | the program is loaded and the table of its functions (`g_code`) is filled, but not yet handed to the translated code | here the game puts functions of its own into the table |
 | `start` | right after that | the table may still be changed. The line "the game brings" follows |
 | `window_start` | the window's hooks are set, just before the first thread of the game starts | `window` is false in a run without a window |
@@ -197,6 +199,7 @@ Files, the system, the network:
 |---|---|---|
 | `file` | every time a path of the console is looked up for reading (open, state of a file, `PARAM.SFO` of a data folder ...), on the thread that asks | `host` may be changed to another file. Not called for writing. It is called often, so it has to be quick |
 | `damage` | a table, not a function; `damage_count` says how long it is. Read when a file is opened for reading | 16 bytes at a place that are damaged in some copies, and the right ones. Mended only if the damaged ones stand there exactly |
+| `pieces` | a file is opened for reading, on that thread | places of it that the game reads otherwise, in memory only: a menu page that gets a line of the port, say. The list has to stay as it is from then on, without overlaps. A piece may lie behind the end of the file: a read gets there, but the size that the game is told stays the same. **A game that copies its disc to the hard disk at the first start reads through this too:** answer only for the path it plays from, or the pieces stand in the copy for good |
 | `network_started` | `sceNp2Init` has just done its work, on the thread of the game that called it | the lock of the network library is held: call nothing of it |
 | `language` | the first time the game asks for a setting of the system, on that thread. Once: the answer is kept | the console's number, 1 = English. Without it: 1 |
 
@@ -256,7 +259,7 @@ Lines in the `.txt` lists: what stands behind `;` is explanation, empty lines co
 | sizes | made: JSON | `tools/spu/translate.py` | changes the speed, never a result |
 | natives | A loop: `IMAGE SHA-1 ADDRESS FUNCTION changes REGISTERS reads REGISTERS`. A whole function: `IMAGE SHA-1 ADDRESS FUNCTION function`, with `jumps` behind it if it may go on at another place. A piece inside a function: `IMAGE SHA-1 ADDRESS FUNCTION until ADDRESS changes .. reads ..`. A place that has to be enterable: `IMAGE SHA-1 ADDRESS entry`. A program that is translated closely: `IMAGE SHA-1 closely`. What the functions look like: the head of `tools/spu/natives.py` | `tools/spu/translate.py`, and the compiler for both halves | another program with that name, or an address without a loop, is refused |
 | repairs | `IMAGE SHA-1 ADDRESS OLD NEW`: one instruction of an SPU program (ADDRESS: in local store, as it is linked) and the one that takes its place. For real mistakes of the game only, with the reason behind `;`. The translation has the new word, and the runtime puts it into the image in memory before the first SPU starts (the log says so) | `tools/spu/translate.py --repairs` | another program with that name, or another instruction at that place, is refused |
-| images | `ADDRESS BYTES SHA-1 module PLACE ENTRY` or `ADDRESS BYTES SHA-1 policy A00 A00`, hexadecimal: a raw image without a header, as the jobs of a game's own scheduler are. PLACE and ENTRY (local store) have to be read in the code that loads it | `tools/scan/spu_programs.py --images` | another image at that address, a place that makes no sense, or an image that overlaps another program, is refused |
+| images | `ADDRESS BYTES SHA-1 module PLACE ENTRY` or `ADDRESS BYTES SHA-1 policy A00 A00`, hexadecimal: a raw image without a header, as the jobs of a game's own scheduler are. `ADDRESS BYTES SHA-1 job 0 0`: a SPURS job without a JOBCRT header, which may stand anywhere (BYTES: a multiple of 10). PLACE and ENTRY (local store) have to be read in the code that loads it | `tools/scan/spu_programs.py --images` | another image at that address, a place that makes no sense, or an image that overlaps another program, is refused |
 
 Each program has its own hooks and patches. Addresses hold for one version of one program.
 
@@ -274,7 +277,7 @@ A list that is not named reads "no hooks"; an entry that is empty is named behin
 1. Copy `kit/template` to a folder beside the kit, for example `F:/games/mygame`. Copy it: the kit's own folder is never a game.
 2. Decrypt the programs of the disc (with the update, if there is one), the system's libraries and encrypted data files. Put them below `exe`. No keys in the project.
 3. Fill in `game.txt`: title, title id, for each program its start path, SHA-1 and length. Check it: `python Kit/tools/game_file.py`.
-4. Build the translator: `bash Kit/build_tools.sh`. Then a first look: `python Kit/tools/scan/scan_eboot.py`, `python Kit/tools/scan/spu_programs.py exe/game/EBOOT.elf exe/game/spu`. What stands under UNKNOWN is not translated: find out what it is before going on. Four kinds are known: ELF files, SPURS jobs, SPURS policy modules, and modules with a header that says for which place of local store they are linked. A raw image without a header gets a line in the list `images`, once you have read in the code that loads it where it belongs.
+4. Build the translator: `bash Kit/build_tools.sh`. Then a first look: `python -I Kit/tools/scan/scan_eboot.py`, `python Kit/tools/scan/spu_programs.py exe/game/EBOOT.elf exe/game/spu`. What stands under UNKNOWN is not translated: find out what it is before going on. Four kinds are known: ELF files, SPURS jobs, SPURS policy modules, and modules with a header that says for which place of local store they are linked. A raw image without a header gets a line in the list `images`, once you have read in the code that loads it where it belongs.
    `translate_game.py` also says what it left out: "not translated" instructions and "jumps out of the image".
 5. Find out which libraries of the system the program imports. Those that start SPU programs of their own are translated (`[library]`), all others have to be functions of the kit. `tools/nid/names.txt` gives the numbers their names. A program without the block of process parameters is loaded too; its SDK version is ~0 then.
 6. `python Kit/tools/translate_game.py`. It says for each list whether it is used. "unsupported" must be 0 for every program.
@@ -284,3 +287,17 @@ A list that is not named reads "no hooks"; an entry that is empty is named behin
 10. Write `tests/kit_words.txt` and run `python Kit/tests/clean.py`: nothing of the game may stand in the kit. Then the setup and the release: icon, `README.txt`, `launcher/build.py program tests`, `make_release.ps1`.
 
 A change of the kit for a new game must not change an older one: its generated code stays the same bytes, and its tests are run again.
+
+## Games between PCs
+Only for a game that brings the rest: the answers of the servers it used to talk to. Read the head of both files first.
+| File | What it gives |
+|---|---|
+| `runtime/src/net_wire.h` | `net_online(on, name)`: the console has a cable and `name` is signed in. `net_listen(port)`, `net_accept`, `net_take`, `net_give`, `net_drop`, `net_wait`: servers inside the program, which the game reaches at 127.0.0.1. `net_out` and `net_in`: the game's packets to and from other players. `net_friends(names)`: who counts as a friend and is there. `net_invite` (yours: the player invites somebody), `net_invited`, `net_uninvited` (somebody invites the player, and takes it back) |
+| `runtime/src/copies.h` | the one real socket. `copies::start({ game, name, friend_address, port })`: copies with the same `game` find each other on the local network, or at `friend_address`. `about(text)`: what the others may know, for example of a hosted game. `neighbours()`, `tell(ip, text)` (arrives once and in order), `hear`. Set `net_out = copies::packet` once |
+| `Options::only_here` | for tests: two copies on one PC, on 127.0.0.1 only, so Windows' firewall does not ask |
+
+Split-screen for such a game: `runtime/src/second.h` (the second copy of the program and its half of the window) and `runtime/src/input_second.h` (which controller is whose). The port does what belongs to the game: `one_player(true)`, `second_wanted` while somebody may join, `second::begin` when `second_state().joined`, in the second copy the way through the menus into the first one's game, `second::plays()` there, and `second::end()`, `second_end()` when it is over. Both copies use `Options::only_here`, so nothing leaves the PC. The HDR settings of the first copy go over to the second one by themselves.
+
+HDR (`hdr.h`) keeps the light above white only if the port says what kind of scene the game has, before main begins: `gpu::scene_two_samples` (8 bits, two samples a pixel), `gpu::scene_curve` (8 bits, stored with the curve of sRGB), `gpu::scene_marked` (a plain 8-bit picture whose end the game marks) or `gpu::scene_tone` (16-bit floats, brought into 8 bits by one last draw). All are explained in `gpu.h`, and only one of them goes at a time.
+
+Rules: off until the player turns it on. Everything that comes from another copy is foreign data: make numbers of numbers and check texts before the game gets them. Give every player another name, for games tell players apart by it. A number or a name proves nothing: let an invitation carry a secret (`copies::random()`) and ask for it at the door. The host's PC must be reachable over UDP for play over the internet.

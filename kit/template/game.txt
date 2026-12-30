@@ -48,6 +48,7 @@ longest_name = 100                               ; letters of the longest path o
 ; [pictures]
 ; states = states.inc
 ; places = places.inc
+; packed = .ff            ; endings of files that are one stream of zlib, or many of them, behind a head of the game's own and hold card programs with the head of Cg
 
 ; [spu]
 ; sizes = sizes.json

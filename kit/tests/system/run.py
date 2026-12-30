@@ -46,6 +46,7 @@ MUTANTS = [  # file, original, mistake, tests that should notice
     ('threads', 'bool held = c.res_size == size && c.res_addr == ea;', 'bool held = true;', 'reservations'),
     ('threads', 'stack_memory.give(t.stack); library_memory.give(t.tls);', 'stack_memory.give(t.stack);', 'threads'),
     ('threads', 'while (ld32(m + once) == 1) SleepConditionVariableSRW(&done, &lock, INFINITE, 0);', '', 'threads'),
+    ('core', 'if (!ReadProcessMemory(GetCurrentProcess(), g + p, &b, 1, &n) || n != 1) return false;', 'MEMORY_BASIC_INFORMATION i; if (!VirtualQuery(g + p, &i, sizeof i) || i.State != MEM_COMMIT || i.Protect & PAGE_NOACCESS) return false;', 'readable'), ('core', 'if (p + 0xFFFull >= (u64)at + size - 1) return true;', 'return true;', 'readable'),
     ('core', 'if (at + size <= a) break;', 'if (at + size <= a + 16) break;', 'memory'),
     ('core', 'if (page < 0x1000) memset(g + at, 0, size);', '', 'memory'),
     ('core', 'o.saved.assign(g + o.last, g + o.last + o.size); ', '', 'memory'),
@@ -90,17 +91,28 @@ def mutant(k):
     if MUTANTS[k][0].endswith('.h'): return mutant_header(k)
     f, a, b, test = MUTANTS[k]; s = (SRC / f'{f}.cpp').read_text(encoding='utf8')
     if s.count(a) != 1: return k, f'text found {s.count(a)} times', False
-    d = O / f'm{k}'; d.mkdir(exist_ok=True); src = d / f'{f}.cpp'; src.write_text(s.replace(a, b), encoding='utf8'); code, out = cc(src, d / f'{f}.obj')
+    d = O / f'm{k}'; d.mkdir(exist_ok=True); src = d / f'{f}.cpp'; src.write_text(s.replace(a, b), encoding='utf8')
+    for x in re.findall(r'(?m)^#embed "([^"]+)"', s): (d / x).write_bytes((SRC / x).read_bytes())      # what the source takes in stands beside the copy, too
+    code, out = cc(src, d / f'{f}.obj')
     if code: return k, 'does not compile: ' + out[:300], False
     code, out = link([*(O / f't_{t}.obj' for t in TESTS), *(d / f'{p}.obj' if p == f else O / f'{p}.obj' for p in PARTS), O / 'game_text.obj'], d / EXE)
     if code: return k, 'does not link', False
     try: r = subprocess.run([str((d / EXE).resolve()), test], capture_output=True, text=True, timeout=30, cwd=d if False else '.'); return k, f'exit {r.returncode}', r.returncode != 0
     except subprocess.TimeoutExpired: return k, 'stands still', True
+def alone(test):                                                       # is it right by itself, without a mistake? Three tries: some measure time
+    for _ in range(3):
+        try:
+            if not subprocess.run([str((O / EXE).resolve()), test], capture_output=True, timeout=30).returncode: return True
+        except subprocess.TimeoutExpired: pass
+    return False
 if __name__ == '__main__':
     build()
     if '--mutate' in sys.argv:                                        # further names: only mistakes in these source files
         only = [a for a in sys.argv[1:] if a != '--mutate']
-        with ThreadPoolExecutor(int(os.environ.get('TMX_JOBS', '6'))) as ex: res = list(ex.map(mutant, [k for k in range(len(MUTANTS)) if not only or MUTANTS[k][0] in only]))
+        with ThreadPoolExecutor(int(os.environ.get('TMX_JOBS', '6'))) as ex:
+            ks = [k for k in range(len(MUTANTS)) if not only or MUTANTS[k][0] in only]; names = sorted({MUTANTS[k][3] for k in ks}); wrong = {t for t, ok in zip(names, ex.map(alone, names)) if not ok}      # a test that is wrong anyway "notices" every mistake
+            for t in sorted(wrong): print(f'PROVES NOTHING {t}: wrong by itself without a mistake too, {sum(MUTANTS[k][3] == t for k in ks)} mistakes not tried')
+            res = list(ex.map(mutant, [k for k in ks if MUTANTS[k][3] not in wrong]))
         for k, why, ok in res:
             if not ok: print('NOT NOTICED', k, MUTANTS[k][0], MUTANTS[k][1][:70], '|', why)
         print(sum(ok for *_, ok in res), 'of', len(res), 'mistakes noticed')

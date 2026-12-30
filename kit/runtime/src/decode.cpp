@@ -91,10 +91,11 @@ bool texture_info(const State& s, u32 unit, bool vertex, TextureInfo& o) {
         u32 used = 0, minus = 0; for (u32 k = 0; k < 4; k++) if (f->from[k] >= R && f->from[k] <= A) { u32 bit = 1u << (f->from[k] - R); used |= bit; if (is_signed >> k & 1) minus |= bit; }
         if (minus == used) o.format = f->snorm; else if (minus && f->snorm != f->plain) { o.format = f->bytes == 4 && f->halves ? VK_FORMAT_R32G32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT; o.chip_format |= minus << kSigned; }
     } else if (f->plain == f->snorm) {}                                // a format that is always signed has no gamma
-    else if (gamma & 7 && !f->depth && !f->floats) {
+    else if (gamma && !f->depth && !f->floats) {                      // each of the four has its own bit; a constant stays what it is
+        if (to[0] == VK_COMPONENT_SWIZZLE_ZERO || to[0] == ONE) gamma &= 7; o.kind.gamma = (u8)gamma;
         bool rgb = (gamma & 7) == 7 && to[0] != R && to[0] != G && to[0] != B; for (u32 k = 1; k < 4; k++) rgb &= to[k] != A;      // Vulkan converts r, g and b of the memory, not of the result
-        if (f->convert == COPY8 && (gamma & 7) == 7) { o.format = VK_FORMAT_B8G8R8A8_SRGB; if (to[0] == R) { o.swizzle.a = VK_COMPONENT_SWIZZLE_A; } }       // few drivers have R8_SRGB: stored four times, the last one without gamma
-        else if (f->srgb && rgb) o.format = f->srgb; else o.kind.gamma = true;
+        if (f->convert == COPY8 && (gamma & 7) == 7) { o.format = VK_FORMAT_B8G8R8A8_SRGB; o.kind.gamma &= 8; if (to[0] == R) { o.swizzle.a = VK_COMPONENT_SWIZZLE_A; } }       // few drivers have R8_SRGB: stored four times, the last one without gamma
+        else if (f->srgb && rgb) { o.format = f->srgb; o.kind.gamma &= 8; }
     } else if (!vertex && (address >> 12 & 15) == 1 && !f->depth && !f->floats) o.kind.is_signed = true;
     o.kind.type = o.view; o.kind.compare = f->depth && !vertex && address >> 28 && kind != 3;
     u64 end = places(o, *f, [](const Place&) {}); if (end > 0x10000000) return false; o.bytes = (u32)end; return true;                                      // more than the chip's memory: nonsense
@@ -281,7 +282,7 @@ void write_vertices(const State& s, const Geometry& o, std::span<const u32> inli
     for (auto& p : o.pieces) if (!p.shelf) { if (const u8* from = s.memory->at(p.space, p.offset, p.bytes)) { memcpy(to + p.to, from, p.bytes); continue; }
         for (u32 i = 0; i < p.bytes;) { u32 n = std::min(p.bytes - i, 0x10000 - ((p.offset + i) & 0xFFFF)); if (!s.memory->read(p.space, p.offset + i, to + p.to + i, n)) memset(to + p.to + i, 0, n); i += n; } }
 }
-void viewport(const State& s, u32 width, u32 height, VertexBlock& o) {   // the chip: window = position / w * scale + offset, y down. Vulkan through a viewport of the target's size with its height negative: x = (X + 1) * width / 2, y = (1 - Y) * height / 2, z = Z
-    float w = 2.0f / (float)std::max(width, 1u), h = 2.0f / (float)std::max(height, 1u); o.clip_scale[0] = s.f(0xA30) * w; o.clip_offset[0] = s.f(0xA20) * w - 1; o.clip_scale[1] = -s.f(0xA34) * h; o.clip_offset[1] = 1 - s.f(0xA24) * h; o.clip_scale[2] = s.f(0xA38); o.clip_offset[2] = s.f(0xA28); o.clip_scale[3] = 1; o.clip_offset[3] = 0;
+void viewport(const State& s, u32 width, u32 height, VertexBlock& o) {   // the chip: window = position / w * scale + offset, y down; the window begins at 0x2B8 (across | down << 16) in the target. Vulkan through a viewport of the target's size with its height negative: x = (X + 1) * width / 2, y = (1 - Y) * height / 2, z = Z
+    float w = 2.0f / (float)std::max(width, 1u), h = 2.0f / (float)std::max(height, 1u); o.clip_scale[0] = s.f(0xA30) * w; o.clip_offset[0] = (s.f(0xA20) + (s(0x2B8) & 0xFFFF)) * w - 1; o.clip_scale[1] = -s.f(0xA34) * h; o.clip_offset[1] = 1 - (s.f(0xA24) + (s(0x2B8) >> 16)) * h; o.clip_scale[2] = s.f(0xA38); o.clip_offset[2] = s.f(0xA28); o.clip_scale[3] = 1; o.clip_offset[3] = 0;
 }
 }

@@ -2,6 +2,8 @@
 import os, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import built_with, game_file, where; K = where.enter().as_posix(); G = game_file.make()
+for x in G.programs:
+    if w := built_with.unhooked(x.hooks, x.code): sys.exit(f'{x.hooks}: not in the translated code of {x.code}: ' + ' '.join(f'{a:X}' for a in w) + '\nfirst: tools/translate_game.py ppu')
 O = Path(os.environ.get('TMX_GAME_OUT', 'build/game')); GO = O.as_posix(); O.mkdir(parents=True, exist_ok=True)
 flags = '-nologo -std:c++20 -O2 -arch:AVX2 -clang:-ffp-contract=off -D_CRT_SECURE_NO_WARNINGS ' + os.environ.get('TMX_FLAGS_MORE', '')      # TMX_FLAGS_MORE, TMX_GAME_OUT: a special build (tools/pgo.sh) beside the usual one
 n = f'''ninja_required_version = 1.10

@@ -1,8 +1,9 @@
 // The network of a console whose cable is not plugged in: sys_net's sockets, cellNetCtl with cellGameUpdate, cellHttp and cellSsl.
-// No socket of the PC is ever opened. What would leave the console fails at once with ENETUNREACH, because without a cable there is no address and no route;
+// No socket of the PC is ever opened here; with net_online there are other players and the port's own servers too, all in memory (net_wire.h). What would leave the console fails at once with ENETUNREACH, because without a cable there is no address and no route;
 // 127.x.x.x is the console itself and works, all in memory. The game uses sockets only through its online library, which it starts
 // when cellNetCtl says that there is an address (28AF50), so in local play none is made.
 #include "rt.h"
+#include "net_wire.h"
 #include <algorithm>
 namespace tmx::rt {
 // ---- sys_net: error numbers as in BSD (the game's own table at 73EF98 agrees), one per thread in the part of its storage that belongs to the system
@@ -35,7 +36,8 @@ Net::Net() { AcquireSRWLockExclusive(&net_lock); } Net::~Net() { ReleaseSRWLockE
 static Sock find(u32 fd) { auto i = sockets.find(fd); return i == sockets.end() ? nullptr : i->second; }
 static u32 add(Sock s) { u32 fd = 24; while (sockets.count(fd)) fd++; if (fd >= 1024) return 0; sockets[fd] = std::move(s); return fd; }   // below 1024: the game keeps them in bit fields of that size
 template <class F> static void wait_until(Ppu& c, u32 fd, u64 end, F ready) { Thread& t = self(c); t.on = fd; t.doing = "socket"; while (!ready() && !(end && micros() >= end)) SleepConditionVariableSRW(&changed, &net_lock, millis_until(end), 0); t.doing = nullptr; }
-static bool own(u32 ip) { return ip >> 24 == 127; }
+static std::atomic<bool> online; static SRWLOCK player_lock = SRWLOCK_INIT; static std::string player_name; void (*net_out)(u32, u32, u32, const char*, size_t) = nullptr; constexpr u32 SERVERS = 0x10000;      // numbers of the port's own sockets, which no game can have
+static bool own(u32 ip) { return ip >> 24 == 127 || (online && ip == NET_ME); }
 static bool taken(const Socket& s, u32 ip, u32 port) {
     for (auto& [_, o] : sockets) { if (o->port != port || o->stream() != s.stream() || o->peer || (o->ip && ip && o->ip != ip) || (o->option(REUSEPORT) && s.option(REUSEPORT)) || (s.option(REUSEADDR) && o->ip != ip)) continue; return true; } return false;
 }
@@ -50,8 +52,8 @@ static void close_socket(const Sock& s) {
     s->closed = true; if (s->peer) { s->peer->ended = true; s->peer->peer = nullptr; s->peer = nullptr; } for (auto& p : s->pending) if (p->peer) { p->peer->ended = true; p->peer->error = N_CONNRESET; p->peer->peer = nullptr; p->peer = nullptr; } s->pending.clear(); WakeAllConditionVariable(&changed);
 }
 
-LIB(sys_net_initialize_network_ex) { log("network library starts with %X bytes, no cable", (u32)ld32(m + A(0) + 4)); return OK; }   // { memory*, size, flags }
-LIB(sys_net_finalize_network) { Net hold; for (auto& [_, s] : sockets) close_socket(s); sockets.clear(); return OK; }
+LIB(sys_net_initialize_network_ex) { log("network library starts with %X bytes, %s", (u32)ld32(m + A(0) + 4), online ? "other players can be reached" : "no cable"); return OK; }   // { memory*, size, flags }
+LIB(sys_net_finalize_network) { Net hold; for (auto& [fd, s] : sockets) if (fd < SERVERS) close_socket(s); std::erase_if(sockets, [](auto& x) { return x.first < SERVERS; }); return OK; }
 LIB(sys_net_free_thread_context) { return OK; }                         // (thread, flags): what the network library keeps for one thread; here that is nothing
 LIB(sys_net_show_nameserver) { log("GAME: no name server"); return OK; }
 LIB(sys_net_show_route) { log("GAME: no route"); return OK; }
@@ -70,7 +72,7 @@ LIB(gethostbyaddr) { fail(c, N_NETUNREACH); return 0; }                 // (addr
 LIB(listen) { SOCKET(s); if (!s->stream()) return fail(c, N_OPNOTSUPP); if (s->connected) return fail(c, N_INVAL); name(*s); s->listening = true; s->backlog = std::clamp<s32>((s32)A(1), 1, 128); return OK; }
 LIB(connect) {
     u32 ip, port; SOCKET(s); if (u32 e = address(m, A(1), A(2), ip, port)) return fail(c, e); if (s->listening) return fail(c, N_OPNOTSUPP); if (s->stream() && s->connected) return fail(c, N_ISCONN);
-    if (!own(ip) || (s->kind != STREAM && s->kind != DGRAM)) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL);
+    if ((!own(ip) && !(online && s->kind == DGRAM && net_neighbour(ip))) || (s->kind != STREAM && s->kind != DGRAM)) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL);
     if (s->kind == STREAM) {
         Sock host; for (auto& [_, o] : sockets) if (o->kind == STREAM && o->listening && o->port == port && (!o->ip || o->ip == ip)) host = o; if (!host || host->pending.size() >= host->backlog) return fail(c, N_CONNREFUSED);
         name(*s); if (!s->ip) s->ip = 0x7F000001; auto n = std::make_shared<Socket>(); n->kind = STREAM; n->ip = ip; n->port = port; n->to_ip = s->ip; n->to_port = s->port; n->connected = true; n->options = host->options; n->peer = s; s->peer = n; s->bytes.clear(); s->ended = false; host->pending.push_back(n); WakeAllConditionVariable(&changed);
@@ -106,7 +108,8 @@ static u64 transmit(Ppu& c, u8* m, u32 to, u32 to_size) {             // (socket
             u32 n = (u32)std::min<size_t>(size - done, FULL - s->peer->bytes.size()); if (!s->peer->no_read) s->peer->bytes.append(text(m, A(1) + done), n); done += n; WakeAllConditionVariable(&changed); } return done;
     }
     if (to) { if (u32 e = address(m, to, to_size, ip, port)) return fail(c, e); if (s->connected) return fail(c, N_ISCONN); } else { if (!s->connected) return fail(c, N_DESTADDRREQ); ip = s->to_ip; port = s->to_port; }
-    if (size > 65507) return fail(c, N_MSGSIZE); if (ip == ~0u && !s->option(BROADCAST)) return fail(c, N_ACCES); if (!own(ip) || s->kind != DGRAM) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL); name(*s); u32 me = s->ip ? s->ip : 0x7F000001;
+    if (size > 65507) return fail(c, N_MSGSIZE); if (ip == ~0u && !s->option(BROADCAST)) return fail(c, N_ACCES); if (online && s->kind == RAW) return size;      // a ping: lost, as behind many routers
+    const bool other = online && net_out && s->kind == DGRAM && net_neighbour(ip); if ((!own(ip) && !other) || s->kind != DGRAM) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL); name(*s); if (other) { net_out(s->port, ip, port, text(m, A(1)), size); return size; } u32 me = s->ip ? s->ip : 0x7F000001;
     Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == port && (!x->ip || x->ip == ip) && (!x->connected || (x->to_ip == me && x->to_port == s->port))) o = x; if (!o) { if (s->connected) s->error = N_CONNREFUSED; return size; }   // nobody there: only a connected socket hears of it
     size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + size <= FULL && !o->no_read) o->in.push_back({ me, s->port, std::string(text(m, A(1)), size) }); WakeAllConditionVariable(&changed); return size;   // no room: lost, as on a real network
 }
@@ -168,8 +171,24 @@ constexpr u64 CTL_NOT_INIT = 0xFFFFFFFF80130101ull, CTL_INIT = 0xFFFFFFFF8013010
     SYSUTIL_BUSY = 0xFFFFFFFF8002B105ull, SYSUTIL_STATE = 0xFFFFFFFF8002B106ull, UPDATE_NOT_INIT = 0xFFFFFFFF8002CC01ull, UPDATE_INIT = 0xFFFFFFFF8002CC02ull, UPDATE_ADDRESS = 0xFFFFFFFF8002CC03ull, UPDATE_SIZE = 0xFFFFFFFF8002CC04ull, UPDATE_BUSY = 0xFFFFFFFF8002CC07ull, UPDATE_NOT_STARTED = 0xFFFFFFFF8002CC08ull;
 void system_event(u64 status, u64 param);                             // services.cpp
 // What the console tells later, inside cellSysutilCheckCallback, which calls this. Not at once: the game notes that it is waiting only after the call that started it.
+void net_online(bool yes, const std::string& player) { AcquireSRWLockExclusive(&player_lock); player_name = player.substr(0, 16); ReleaseSRWLockExclusive(&player_lock); if (online.exchange(yes) != yes) log("network: %s", yes ? "on, other players can be reached" : "off"); }
+bool net_is_online() { return online; }
+std::string net_player() { if (!online) return {}; AcquireSRWLockShared(&player_lock); std::string s = player_name; ReleaseSRWLockShared(&player_lock); return s; }
+// ---- the port's own ends of connections, and the packets of other players
+struct NetEnd { Sock s; };
+void net_listen(u32 port) { Net hold; if (find(SERVERS + port)) return; auto s = std::make_shared<Socket>(); s->kind = STREAM; s->ip = 0x7F000001; s->port = port; s->listening = true; s->backlog = 16; sockets[SERVERS + port] = s; }
+NetEndPtr net_accept(u32 port) { Net hold; Sock s = find(SERVERS + port); if (!s || s->pending.empty()) return nullptr; auto e = std::make_shared<NetEnd>(NetEnd{ s->pending.front() }); s->pending.pop_front(); return e; }
+std::string net_take(NetEndPtr& e, bool& over) { Net hold; std::string d; d.swap(e->s->bytes); over = e->s->ended || !e->s->peer; if (!d.empty()) WakeAllConditionVariable(&changed); return d; }
+void net_give(NetEndPtr& e, const std::string& d) { Net hold; if (Sock p = e->s->peer; p && !p->no_read) p->bytes += d; WakeAllConditionVariable(&changed); }
+void net_drop(NetEndPtr& e) { Net hold; if (e) close_socket(e->s); e = nullptr; }
+void net_wait(u32 ms) { Net hold; SleepConditionVariableSRW(&changed, &net_lock, ms, 0); }
+void net_wake() { WakeAllConditionVariable(&changed); }
+void net_in(u32 ip, u32 from, u32 to, const char* d, size_t n) {
+    Net hold; if (!online) return; Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == to && (!x->ip || x->ip == NET_ME) && (!x->connected || (x->to_ip == ip && x->to_port == from))) o = x; if (!o) return;
+    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + n <= FULL && !o->no_read) o->in.push_back({ ip, from, std::string(d, n) }); WakeAllConditionVariable(&changed);
+}
 static SRWLOCK later_lock = SRWLOCK_INIT; static std::deque<Later> later_list;
-static void later(u64 us, std::function<void(Ppu&)> f) { AcquireSRWLockExclusive(&later_lock); later_list.push_back({ micros() + us, std::move(f) }); ReleaseSRWLockExclusive(&later_lock); }
+void net_later(u64 us, std::function<void(Ppu&)> f) { AcquireSRWLockExclusive(&later_lock); later_list.push_back({ micros() + us, std::move(f) }); ReleaseSRWLockExclusive(&later_lock); }
 void net_callbacks(Ppu& c) {
     for (;;) { AcquireSRWLockExclusive(&later_lock); u64 now = micros(); auto i = std::find_if(later_list.begin(), later_list.end(), [&](auto& l) { return l.due <= now; }); if (i == later_list.end()) { ReleaseSRWLockExclusive(&later_lock); return; } auto f = std::move(i->f); later_list.erase(i); ReleaseSRWLockExclusive(&later_lock); f(c); }
 }
@@ -180,10 +199,18 @@ static std::atomic<u32> net_handlers;
 LIB(cellNetCtlAddHandler) { if (!ctl) return CTL_NOT_INIT; if (!A(0) || !A(2)) return CTL_ADDRESS; for (u32 i = 0; i < 4; i++) if (!(net_handlers.fetch_or(1u << i) >> i & 1)) { st32(m + A(2), i); return OK; } return CTL_FULL; }
 LIB(cellNetCtlDelHandler) { if (!ctl) return CTL_NOT_INIT; return A(0) < 4 && net_handlers.fetch_and(~(1u << A(0))) >> A(0) & 1 ? (u64)OK : CTL_NO_HANDLER; }
 LIB(cellNetCtlTerm) { ctl = false; net_handlers = 0; dialog_round++; dialog = NO_DIALOG; return OK; }   // what the dialog still had to tell is forgotten
-static void dialog_later(u64 us, u32 event, bool closes) { u32 round = dialog_round; later(us, [=](Ppu&) { if (dialog_round != round) return; if (closes) dialog = CLOSED; system_event(event, 0); }); }
-LIB(cellNetCtlGetState) { if (!ctl) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; st32(m + A(0), 0); return OK; }   // disconnected; an error here would make the thread spin without a pause
+static void dialog_later(u64 us, u32 event, bool closes) { u32 round = dialog_round; net_later(us, [=](Ppu&) { if (dialog_round != round) return; if (closes) dialog = CLOSED; system_event(event, 0); }); }
+LIB(cellNetCtlGetState) { if (!ctl && !online) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; st32(m + A(0), online ? 3 : 0); return OK; }   // 3: there is an address. Else disconnected; an error here would make the thread spin without a pause
 LIB(cellNetCtlGetInfo) {
-    if (!ctl) return CTL_NOT_INIT; if (!A(1)) return CTL_ADDRESS; u8* p = m + A(1);
+    if (!ctl && !online) return CTL_NOT_INIT; if (!A(1)) return CTL_ADDRESS; u8* p = m + A(1);
+    if (online) switch (A(0)) {                                       // the numbers of these are from RPCS3's list, from memory
+    case 4: st32(p, 1); return OK;                                    // the cable is in
+    case 5: st32(p, 6); return OK;                                    // a gigabit, both ways
+    case 13: st32(p, 1); return OK;                                   // an address by DHCP
+    case 16: memset(p, 0, 16); snprintf((char*)p, 16, "%u.%u.%u.%u", NET_ME >> 24, NET_ME >> 16 & 255, NET_ME >> 8 & 255, NET_ME & 255); return OK;
+    case 17: memset(p, 0, 16); strcpy((char*)p, "255.255.0.0"); return OK;
+    case 21: st32(p, 0); return OK;                                   // no proxy
+    }
     switch (A(0)) {
     case 1: case 4: case 5: st32(p, 0); return OK;                    // wired; no cable (the menus read this one, 28AD90 and 2A8250); speed not negotiated
     case 2: { static const u8 mac[8] = { 2, 0, 0, 0, 0, 1, 0, 0 }; memcpy(p, mac, 8); return OK; }   // not the PC's: a number kept free for such uses
@@ -192,19 +219,19 @@ LIB(cellNetCtlGetInfo) {
     default: return A(0) - 13 < 12 ? CTL_NOT_CONNECTED : CTL_CODE;    // 13 to 24: what comes with an address
     }
 }
-LIB(cellNetCtlGetNatInfo) { if (!ctl) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; u32 n = (u32)ld32(m + A(0)); return n != 16 && n != 20 ? CTL_SIZE : CTL_NOT_CONNECTED; }
+LIB(cellNetCtlGetNatInfo) { if (!ctl) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; u32 n = (u32)ld32(m + A(0)); if (n != 16 && n != 20) return CTL_SIZE; if (!online) return CTL_NOT_CONNECTED; st32(m + A(0) + 4, 1); st32(m + A(0) + 8, 1); st32(m + A(0) + 12, 2); if (n == 20) st32(m + A(0) + 16, NET_ME); return OK; }      // behind a router, type 2
 LIB(cellNetCtlNetStartDialogLoadAsync) {  // { size, kind, container }: "loaded", then the player reads that there is no network and closes it, "finished"
     if (!ctl) return CTL_NOT_INIT; u32 p = A(0); if (!p) return CTL_ADDRESS; if (ld32(m + p + 4) > 1) return CTL_TYPE; if (ld32(m + p) != 12) return CTL_SIZE; u32 none = NO_DIALOG; if (!dialog.compare_exchange_strong(none, OPENING)) return SYSUTIL_BUSY;
     dialog_later(200000, 0x801, false); dialog_later(500000, 0x802, true); return OK;
 }
 LIB(cellNetCtlNetStartDialogUnloadAsync) {  // { size, result }. The game has a message of its own for this result (2954E8)
-    if (!ctl) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; if (ld32(m + A(0)) != 8) return CTL_SIZE; u32 closed = CLOSED; if (!dialog.compare_exchange_strong(closed, NO_DIALOG)) return SYSUTIL_STATE; st32(m + A(0) + 4, (u32)CTL_NO_NETWORK); dialog_later(0, 0x803, false); return OK;
+    if (!ctl) return CTL_NOT_INIT; if (!A(0)) return CTL_ADDRESS; if (ld32(m + A(0)) != 8) return CTL_SIZE; u32 closed = CLOSED; if (!dialog.compare_exchange_strong(closed, NO_DIALOG)) return SYSUTIL_STATE; st32(m + A(0) + 4, online ? 0 : (u32)CTL_NO_NETWORK); dialog_later(0, 0x803, false); return OK;
 }
 
 // ---- cellGameUpdate: is there a newer version? The answer is the error status with "not connected". callback(status, error, the game's own)
 static SRWLOCK update_lock = SRWLOCK_INIT; enum : u32 { U_OFF, U_IDLE, U_ASKING, U_ANSWERED, U_ENDING }; static u32 update_state, update_round;
 static u64 update_step(u64 us, u32 callback, u32 user, u32 during, u32 after, u32 status, u64 error) {   // lock held
-    update_state = during; u32 round = update_round; later(us, [=](Ppu& c) { AcquireSRWLockExclusive(&update_lock); bool ok = update_round == round; if (ok) update_state = after; ReleaseSRWLockExclusive(&update_lock); if (ok && callback) guest_call(c, callback, { status, error, user }); }); return OK;
+    update_state = during; u32 round = update_round; net_later(us, [=](Ppu& c) { AcquireSRWLockExclusive(&update_lock); bool ok = update_round == round; if (ok) update_state = after; ReleaseSRWLockExclusive(&update_lock); if (ok && callback) guest_call(c, callback, { status, error, user }); }); return OK;
 }
 #define UPDATE struct Hold { Hold() { AcquireSRWLockExclusive(&update_lock); } ~Hold() { ReleaseSRWLockExclusive(&update_lock); } } hold
 LIB(cellGameUpdateInit) { UPDATE; if (update_state) return UPDATE_INIT; update_state = U_IDLE; return OK; }
@@ -220,6 +247,16 @@ static std::atomic<bool> ssl, http, https, cookies; constexpr u64 SSL_NOT_INIT =
 LIB(cellSslInit) { if (!A(0) || !A(1)) return SSL_NO_BUFFER; return ssl.exchange(true) ? SSL_INIT : OK; }
 LIB(cellSslEnd) { return ssl.exchange(false) ? OK : SSL_NOT_INIT; }
 LIB(cellSslCertificateLoader) { if (!A(1) && !A(3)) return SSL_NO_BUFFER; log("certificates %llX: none, nothing can be reached", A64(0)); if (A(3)) st32(m + A(3), 1); if (A(1) && A(2)) m[A(1)] = 0; return OK; }   // (which(64), text*, size, size needed* or 0)
+// Nothing is ever connected to, so nobody ever hands the game a certificate to look into
+#define NO_CERTIFICATE(name) LIB(name) { return ssl ? 0xFFFFFFFF80740005ull : SSL_NOT_INIT; }
+NO_CERTIFICATE(cellSslCertGetSerialNumber)
+NO_CERTIFICATE(cellSslCertGetPublicKey)
+NO_CERTIFICATE(cellSslCertGetRsaPublicKeyModulus)
+NO_CERTIFICATE(cellSslCertGetRsaPublicKeyExponent)
+NO_CERTIFICATE(cellSslCertGetSubjectName)
+NO_CERTIFICATE(cellSslCertGetIssuerName)
+NO_CERTIFICATE(cellSslCertGetNameEntryCount)
+NO_CERTIFICATE(cellSslCertGetNameEntryInfo)
 LIB(cellHttpInit) { if (!A(0) || !A(1)) return HTTP_NO_BUFFER; return http.exchange(true) ? HTTP_INIT : OK; }
 LIB(cellHttpEnd) { return http.exchange(false) ? OK : HTTP_NOT_INIT; }
 LIB(cellHttpInitCookie) { if (!A(0) || !A(1)) return HTTP_NO_BUFFER; return cookies.exchange(true) ? HTTP_INIT : OK; }
@@ -266,6 +303,10 @@ LIB(cellHttpUtilParseUri) {  // ({ scheme*, host*, user*, password*, path*, port
     if (size_t at = host.rfind('@'); at != std::string::npos) { user = host.substr(0, at); host = host.substr(at + 1); if (size_t c2 = user.find(':'); c2 != std::string::npos) { pass = user.substr(c2 + 1); user = user.substr(0, c2); } } if (size_t c2 = host.rfind(':'); c2 != std::string::npos) { port = (u32)atoi(host.c_str() + c2 + 1); host = host.substr(0, c2); } if (host.empty()) return HTTP_BAD_URI;
     const std::string* part[5] = { &scheme, &host, &user, &pass, &path }; u32 need = 0; for (auto* p : part) need += (u32)p->size() + 1; if (A(4)) st32(m + A(4), need); if (!A(2)) return A(4) ? OK : HTTP_NO_BUFFER; if (A(3) < need) return HTTP_INSUFFICIENT; if (!A(0)) return HTTP_NO_BUFFER;
     u32 to = A(2); for (u32 i = 0; i < 5; i++) { st32(m + A(0) + 4 * i, to); memcpy(m + to, part[i]->c_str(), part[i]->size() + 1); to += (u32)part[i]->size() + 1; } st32(m + A(0) + 20, port); st32(m + A(0) + 24, 0); return OK;
+}
+LIB(cellHttpUtilEscapeUri) {  // (to* or 0, its size, from*, how many bytes, size needed* or 0): everything but letters, digits and - _ . ~ becomes %XX, with a zero at the end
+    if (!A(2)) return HTTP_NO_STRING; std::string s; for (u32 i = 0; i < A(3); i++) { const u8 x = m[A(2) + i]; if ((x < 128 && isalnum(x)) || (x && strchr("-_.~", x))) s += (char)x; else { char t[4]; snprintf(t, 4, "%%%02X", x); s += t; } }
+    const u32 need = (u32)s.size() + 1; if (A(4)) st32(m + A(4), need); if (!A(0)) return A(4) ? OK : HTTP_NO_BUFFER; if (A(1) < need) return HTTP_INSUFFICIENT; memcpy(m + A(0), s.c_str(), need); return OK;
 }
 LIB(cellHttpsInit) { if (A(0) && !A(1)) return HTTP_NO_BUFFER; return https.exchange(true) ? HTTP_INIT : OK; }
 LIB(cellHttpsEnd) { return https.exchange(false) ? OK : HTTP_NOT_INIT; }

@@ -44,7 +44,7 @@ static void talk(Ppu& c, u32 line, u32 answer, u32 factor, u32 from, u32 to) {  
 }
 static void raw_spu(Ppu& c) {
     images(); u32 p = mem(16); raw_spus = 0; CHECK(S(160, p, 0) == EAGAIN_); CHECK(!S(169, 6, 2)); CHECK(!S(169, 6, 0)); CHECK(S(169, 7, 5) == EINVAL_); CHECK(S(160, 0, 0) == EFAULT_);
-    CHECK(make(c) == 0); CHECK(make(c) == 1); CHECK(S(160, p, 0) == EAGAIN_); CHECK(!S(161, 0)); CHECK(S(161, 0) == ESRCH_); CHECK(S(161, 5) == ESRCH_); CHECK(!readable(RAW, 4)); CHECK(make(c) == 0); CHECK(!readable(RAW + 0x40000, 4)); CHECK(!readable(RAW + 0x43000, 4));
+    { const u32 nothing = mem(16); st32(g + nothing, 0); CHECK(!S(160, p, nothing)); CHECK(rd(p) == 0); } CHECK(make(c) == 1); CHECK(S(160, p, 0) == EAGAIN_); CHECK(!S(161, 0)); CHECK(S(161, 0) == ESRCH_); CHECK(S(161, 5) == ESRCH_); CHECK(!readable(RAW, 4)); CHECK(make(c) == 0); CHECK(!readable(RAW + 0x40000, 4)); CHECK(!readable(RAW + 0x43000, 4));
     memset(g + RAW, 0xA5, 0x40000); halt(c, 0); CHECK(!S(161, 0)); CHECK(make(c) == 0); u8 any = 0; for (u32 i = 0; i < 0x40000; i++) any |= g[RAW + i]; CHECK(!any);      // new memory; a stop before the first start is nothing special
     u32 line = mem(128), answer = mem(128); first_body = body_of_first; begun = 0; parameters(line, answer, 3); load(c, 0, IMAGE, BYTES); CHECK(!memcmp(g + RAW + 0x60, g + IMAGE, BYTES)); for (u32 i = 0; i < 0x60; i++) any |= g[RAW + i] | g[RAW + 0x60 + BYTES + i]; CHECK(!any);
     reg(c, 0, 0x4400C, line + 3); CHECK(!begun); start(c, 0); talk(c, line, answer, 3, 1, 200); CHECK(begun == 1); CHECK(S(161, 0) == EBUSY_);      // the word came before the start
@@ -57,6 +57,8 @@ static void raw_spu(Ppu& c) {
     // a second word for the PPU, which cannot take the first: the SPU waits as on the console, and can be stopped
     second_body = [&](Spu& c, u8*) { CHECK(spu_channel_count(c, c.ls, 28) == (step == 4)); out(c, 28, 12); step = step + 1; };
     step = 4; piece(c, 0, 0x60, OTHER, 0x1030); start(c, 0); wait_for(step, 5); halt(c, 0); begun = 0; start(c, 0); wait_for(begun, 1); Sleep(20); CHECK(step == 5); halt(c, 0); CHECK(step == 5);
+    // the other way to wait for copies: the question for all tags, then until no copy waits (the sign bit)
+    piece(c, 0, 0x60, OTHER, 0x1030); reg(c, 0, 0x4321C, 1); reg(c, 0, 0x43204, 2); CHECK((s32)reg(c, 0, 0x43104) < 0); CHECK((reg(c, 0, 0x43104) & 0xFFFF) == 8); CHECK(reg(c, 0, 0x4322C) == 1);
     // five words into a mailbox of four: the last place gets the last one
     u32 got[4]{}; second_body = [&](Spu& c, u8*) { for (u32& x : got) x = in(c, 29); CHECK(!spu_channel_count(c, c.ls, 29)); step = 20; in(c, 29); }; for (u32 i = 1; i < 6; i++) reg(c, 0, 0x4400C, i); start(c, 0); wait_for(step, 20); CHECK(got[0] == 1 && got[1] == 2 && got[2] == 3 && got[3] == 5); halt(c, 0);
     // code that a plain store has changed is no longer believed to be the program's, the rest is
@@ -155,7 +157,7 @@ static std::vector<Case> cases() {
         { "twice", "raw SPU 0 is started while it runs", running(store_(0x4401C, 1)) }, { "moved", "raw SPU 0 gets an address to start at (100) while it runs", running(store_(0x44034, 0x100)) },
         { "nostart", "raw SPU 0 is started without an address", store_(0x4401C, 1) }, { "goon", "raw SPU 0 is started without an address", running([](Ppu& c) { halt(c, 0); reg(c, 0, 0x4401C, 1); }) },
         { "control", "raw SPU 0: 2 written to its run control", store_(0x4401C, 2) }, { "bits", "raw SPU 0: 91 is no address to start at", store_(0x44034, 0x91) }, { "outside", "raw SPU 0: 40000 is no address to start at", store_(0x44034, 0x40000) },
-        { "attributes", "a raw SPU with attributes", [](Ppu& c) { raw_spus = 2; S(160, mem(16), 0x1000); } },
+        { "attributes", "a raw SPU with attributes", [](Ppu& c) { raw_spus = 2; const u32 attributes = mem(16); st32(g + attributes, 1); S(160, mem(16), attributes); } },
         { "deaf", "raw SPU 0 was told to stop and goes on", [](Ppu& c) { raw_wait = 300; begun = 0; second_body = [](Spu&, u8*) { for (;;) Sleep(10); }; piece(c, 0, 0x60, OTHER, 0x1030); start(c, 0); wait_for(begun, 1); halt(c, 0); } },
         // what the SPU does
         { "code", "raw SPU 0 stops with signal 111 before 304", spu([](Spu& c, u8* ls) { spu_stop(c, ls, 0x111, 0x304); }) }, { "yield", "raw SPU 0 stops with signal 100 before 304", spu([](Spu& c, u8* ls) { spu_stop(c, ls, 0x100, 0x304); }) },
