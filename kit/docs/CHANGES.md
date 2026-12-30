@@ -5,6 +5,14 @@ Written by an AI (Claude).
 - **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.
 - Test: `failures` compares the last line with the reason, with one planted mistake.
 
+## 30 December 2026: HDR for a scene with floats that ends in a colour table
+Written by an AI (Claude). Needed by Army of Two: The 40th Day; found in a recorded frame of it. Nothing changes for a game that does not ask for it.
+- **`gpu::scene_graded`** (`gpu.h`), said before main begins: the scene is a picture with floats, and the last draw in front of the signs brings it into 8 bits. That program cuts the light off at a limit, bends it with L / (1 + L), and takes it through a 3D colour table. For HDR the same draw is made a second time into a picture with floats (`graded_too`, `rsx.cpp`; `light_grade_due`, `light_scene.inc`). The colours stay the game's own; what the curve had pressed together above a knee, or the limit had cut off, is as bright as the scene says (`grade_light`, `shaders.cpp`). The knee follows `hdr_look`.
+- `grade_light` reads the translated program, not a list of programs: a cut, a weight, the exposure, a division. A program that is not built like that is shown as it is, without light above white.
+- The game's own picture stays bit for bit the same.
+- `replay --hdr table` draws a recorded frame that way. Tests: `steps` ("graded"). The planted mistakes for it in `shaders.mutants.py` are written, not run yet.
+- Not seen on a real HDR display. Two views in one picture (split screen) are written for, not tried.
+
 ## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
 Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
 - **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.
