@@ -8,6 +8,7 @@
 #include "test.h"
 #include "net_wire.h"
 #include "copies.h"
+#include "dialogs.h"
 #undef send
 static u32 address(u32 ip, u32 port) { u32 a = mem(16); memset(g + a, 0, 16); g[a] = 16; g[a + 1] = 2; st16(g + a + 2, port); st32(g + a + 4, ip); return a; }
 static u32 number_at(u32 x) { u32 a = mem(4); st32(g + a, x); return a; }
@@ -46,9 +47,55 @@ static void signed_in(Ppu& c) {
     memset(g + p, 0xEE, 64); CHECK(!L(sceNpManagerGetNpId, p) && !memcmp(g + p, "Somebody\0\0\0\0\0\0\0\0\0", 17) && g[p + 35] == 0 && g[p + 36] == 0xEE); memset(g + p, 0xEE, 64); CHECK(!L(sceNpManagerGetOnlineId, p) && !strcmp(text(g, p), "Somebody") && g[p + 19] == 0 && g[p + 20] == 0xEE);
     CHECK(L(sceNpManagerGetTicket, p, size) != 0); CHECK(!L(sceNpManagerRegisterCallback, back, 0x77)); CHECK(!L(sceNpManagerRequestTicket, p, str("SERVICE"), 0, 0, 0)); CHECK(news.empty()); sysutil_for(c, 120000); CHECK(news.size() == 1 && news[0][0] == 0xFF && news[0][2] == 0x77); const u32 n = news.empty() ? 0 : (u32)news[0][1];
     CHECK(n && !L(sceNpManagerGetTicket, 0, size) && rd(size) == n); st32(g + size, n - 1); CHECK(L(sceNpManagerGetTicket, p, size) != 0); st32(g + size, 200); CHECK(!L(sceNpManagerGetTicket, p, size) && rd(size) == n && std::string(text(g, p), n).find("Somebody") != std::string::npos);
-    news.clear(); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, str("NPWR00000"), back, 0x99)); sysutil_for(c, 120000); CHECK(news.size() == 1 && news[0] == (std::array<u64, 4>{ 6, 0, 0, 0x99 })); CHECK(!L(sceNpBasicGetEvent, p, p + 64, p + 128, size) && rd(p) == 6 && rd(size) == 0); CHECK(L(sceNpBasicGetEvent, p, p + 64, p + 128, size) != 0);      // all friends have been told: there are none
+    news.clear(); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, str("NPWR00000"), back, 0x99)); sysutil_for(c, 120000); CHECK(news.size() == 1 && news[0] == (std::array<u64, 4>{ 6, 0, 0, 0x99 })); CHECK(L(sceNpBasicGetEvent, p, p + 64, p + 128, size) != 0);      // all friends have been told: there are none
     st32(g + p, 9); CHECK(!L(sceNpBasicGetFriendListEntryCount, p) && rd(p) == 0); st32(g + p, 9); CHECK(!L(sceNpBasicGetBlockListEntryCount, p) && rd(p) == 0); CHECK(!L(sceNpBasicUnregisterHandler));
     CHECK(L(sceNpCommerceCreateCtx, 1, p, back, 0, p) >> 31 & 1); st32(g + size, 200); net_online(false); CHECK(!L(sceNpManagerGetStatus, p) && rd(p) == ~0u); CHECK(L(sceNpManagerGetNpId, p) != 0); CHECK(L(sceNpManagerGetTicket, p, size) != 0); CHECK(!L(sceNpTerm));
+}
+
+// ---- friends and invitations
+static std::vector<std::pair<std::string, std::string>> asked; static void asks(const std::string& to, const std::string& data) { asked.push_back({ to, data }); }
+static std::string answers(Ppu& c, Answer a) { Dialog d; const u32 id = dialog_in_front(d); if (id) dialog_answer(id, a); sysutil_for(c, 60000); return id ? d.text : ""; }
+static void friends_come(Ppu& c) {
+    const u32 back = native_descriptor(hears), p = mem(0x200), who = mem(0x100), data = mem(0x200), size = mem(4), pool = mem(0x20000), id = str("NPWR00000"); const bool before = player_decides; player_decides = true; Online on("Somebody"); CHECK(!L(sceNpInit, 0x20000, pool));
+    const auto fetch = [&](s32 event, const char* from, u32 room = 0x200) { memset(g + who, 0xEE, 0x100); memset(g + data, 0xEE, 0x40); st32(g + size, room); return !L(sceNpBasicGetEvent, p, who, data, size) && (s32)rd(p) == event && !strcmp(text(g, who), from) && !strcmp(text(g, who + 36), from) && g[who + 0xD7] == 0 && g[who + 0xD8] == 0xEE; };
+    const auto none = [&] { st32(g + size, 0x200); return (u32)L(sceNpBasicGetEvent, p, who, data, size) == 0x8002A66A; }; const auto event = [&](size_t i) { return i < news.size() ? (s32)news[i][0] : -1; };
+    // the first friends come before "these were all", which has nothing to fetch; then whoever comes and goes
+    net_friends({ "Anna", "Bert_67890123456" }); news.clear(); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, id, back, 0x99)); net_friends({ "Anna", "Bert_67890123456", "Carl" }); CHECK(none()); sysutil_for(c, 120000); CHECK(news.size() == 4 && event(0) == 1 && event(1) == 1 && event(2) == 1 && event(3) == 6 && news[0][3] == 0x99);
+    CHECK(fetch(1, "Anna") && rd(size) == 0); CHECK(fetch(1, "Bert_67890123456")); CHECK(fetch(1, "Carl")); CHECK(none());
+    news.clear(); net_friends({ "Carl", "Anna", "Dora" }); CHECK(news.empty()); sysutil_for(c, 30000); CHECK(news.size() == 2 && event(0) == 0 && event(1) == 1); CHECK(fetch(0, "Bert_67890123456")); CHECK(fetch(1, "Dora")); CHECK(none()); net_friends({ "Carl", "Anna", "Dora" }); sysutil_for(c, 30000); CHECK(news.size() == 2);
+    // registered again: everything is told again, and nothing of before
+    net_friends({ "Anna" }); CHECK(!L(sceNpBasicUnregisterHandler)); news.clear(); sysutil_for(c, 30000); CHECK(news.empty()); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, id, back, 0x98)); sysutil_for(c, 120000); CHECK(news.size() == 2 && event(0) == 1 && event(1) == 6 && news[0][3] == 0x98); CHECK(fetch(1, "Anna")); CHECK(none());
+    // the player invites
+    const u32 m = mem(40), v = mem(8); memset(g + m, 0, 40); st16(g + m + 8, 3); st32(g + m + 32, v); st32(g + m + 36, 8); memcpy(g + v, "12345678", 8); net_friends({ "Anna", "Dora" }); sysutil_for(c, 30000); CHECK(fetch(1, "Dora")); news.clear(); asked.clear(); net_invite = nullptr; CHECK((u32)L(sceNpBasicSendMessageGui, m, ~0u) == 0x8002A678); net_invite = asks;
+    CHECK(!L(sceNpBasicSendMessageGui, m, ~0u)); memcpy(g + v, "????????", 8); CHECK((u32)L(sceNpBasicSendMessageGui, m, ~0u) == 0x8002A66F); CHECK((u32)L(sceNpBasicRecvMessageCustom, 3, 0, ~0u) == 0x8002A66F); CHECK(answers(c, Answer::NO).find("Anna") != std::string::npos && news.empty()); CHECK(answers(c, Answer::YES).find("Dora") != std::string::npos);
+    CHECK(asked.size() == 1 && asked[0] == std::make_pair(std::string("Dora"), std::string("12345678"))); CHECK(news.size() == 1 && event(0) == 13 && news[0][1] == 0); CHECK(fetch(13, "") && rd(size) == 0);
+    for (Answer a : { Answer::CANCEL, Answer::NO }) { news.clear(); CHECK(!L(sceNpBasicSendMessageGui, m, ~0u)); answers(c, a); if (a == Answer::NO) answers(c, a); CHECK(asked.size() == 1 && news.size() == 1 && event(0) == 13 && (u32)news[0][1] == 0x8002A671); CHECK(fetch(13, "")); }
+    st32(g + m + 36, 513); CHECK(L(sceNpBasicSendMessageGui, m, ~0u) != 0); st32(g + m + 36, 8); st16(g + m + 8, 1); CHECK((u32)L(sceNpBasicSendMessageGui, m, ~0u) == 0x8002A678); st16(g + m + 8, 3); CHECK(!dialog_in_front(*std::make_unique<Dialog>()));
+    // nobody there, no invitation: the game hears the end of its window all the same
+    net_friends({}); sysutil_for(c, 30000); CHECK(fetch(0, "Anna") && fetch(0, "Dora")); news.clear(); CHECK(!L(sceNpBasicSendMessageGui, m, ~0u)); CHECK(news.empty()); CHECK(!answers(c, Answer::YES).empty()); CHECK(news.size() == 1 && event(0) == 13 && asked.size() == 1); CHECK(fetch(13, ""));
+    news.clear(); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); CHECK(news.empty()); CHECK(!answers(c, Answer::YES).empty()); CHECK(news.size() == 1 && event(0) == 14); CHECK(fetch(14, "") && rd(size) == 0); st32(g + size, 8); CHECK((u32)L(sceNpBasicRecvMessageAttachmentLoad, 1, data, size) == 0x8002A673);
+    // invitations come; the newest is asked about first, the second of the same friend takes the place of the first
+    news.clear(); net_invited("Anna", "old....."); net_invited("Bert", "of Bert."); net_invited("Anna", "of Anna."); sysutil_for(c, 30000); CHECK(news.size() == 3 && event(0) == 16 && event(2) == 16); CHECK(fetch(16, "Anna") && fetch(16, "Bert") && fetch(16, "Anna")); news.clear();
+    CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); CHECK(answers(c, Answer::NO).find("Anna") != std::string::npos && news.empty()); CHECK(answers(c, Answer::YES).find("Bert") != std::string::npos); CHECK(news.size() == 1 && event(0) == 14 && news[0][1] == 0); CHECK(fetch(14, "Bert") && rd(size) == 32 && rd(data + 16) == 1 && rd(data + 20) == 8 && rd(data + 24) == 2);
+    memset(g + data, 0xEE, 16); st32(g + size, 8); CHECK(!L(sceNpBasicRecvMessageAttachmentLoad, 1, data, size) && rd(size) == 8 && !memcmp(g + data, "of Bert.", 8) && g[data + 8] == 0xEE); st32(g + size, 4); memset(g + data, 0xEE, 16); CHECK((u32)L(sceNpBasicRecvMessageAttachmentLoad, 1, data, size) == 0x8002A66E && g[data + 4] == 0xEE); st32(g + size, 8); CHECK((u32)L(sceNpBasicRecvMessageAttachmentLoad, 2, data, size) == 0x8002A673);
+    // the declined one is gone, the accepted one still there; closing the window keeps it; declining it says so
+    news.clear(); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); CHECK(answers(c, Answer::CANCEL).find("Bert") != std::string::npos); CHECK(news.size() == 1 && fetch(14, "") && rd(size) == 0); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); CHECK(answers(c, Answer::NO).find("Bert") != std::string::npos); CHECK(fetch(14, "Bert") && rd(size) == 32 && rd(data + 24) == 3);
+    // taken back while the question stands
+    net_invited("Bert", "of Bert2"); sysutil_for(c, 30000); CHECK(fetch(16, "Bert")); news.clear(); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); net_uninvited("Bert"); answers(c, Answer::YES); CHECK(news.empty()); CHECK(answers(c, Answer::YES).find("any more") != std::string::npos); CHECK(news.size() == 1 && fetch(14, "") && rd(size) == 0);
+    // more data than there is room for
+    net_invited("Bert", "x"); sysutil_for(c, 30000); CHECK(fetch(16, "Bert")); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); answers(c, Answer::YES); st32(g + size, 16); memset(g + data, 0xEE, 32); CHECK((u32)L(sceNpBasicGetEvent, p, who, data, size) == 0x8002A66E && rd(size) == 16 && g[data + 16] == 0xEE); net_uninvited("Bert");
+    // invited again while the question stands: it is the same invitation
+    net_invited("Bert", "same"); sysutil_for(c, 30000); CHECK(fetch(16, "Bert")); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); net_invited("Bert", "same"); answers(c, Answer::YES); CHECK(fetch(16, "Bert") && fetch(14, "Bert") && rd(data + 24) == 2); net_uninvited("Bert"); CHECK(none());
+    // the friend leaves while the question stands: nothing is sent, and nobody says that it was
+    net_friends({ "Emil" }); sysutil_for(c, 30000); CHECK(fetch(1, "Emil")); asked.clear(); news.clear(); CHECK(!L(sceNpBasicSendMessageGui, m, ~0u)); net_friends({}); CHECK(answers(c, Answer::YES).find("Emil") != std::string::npos); CHECK(asked.empty()); CHECK(answers(c, Answer::YES).find("not there any more") != std::string::npos); CHECK(asked.empty()); CHECK(fetch(0, "Emil") && fetch(13, "") && none());
+    // just gone offline: the window still opens and ends, for the game waits for its end; registered anew meanwhile, the new function hears it
+    net_online(false); news.clear(); CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); CHECK(!L(sceNpBasicUnregisterHandler)); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, id, back, 0x97)); CHECK(!answers(c, Answer::YES).empty()); CHECK(news.size() == 1 && event(0) == 14 && news[0][3] == 0x97); CHECK(fetch(14, "") && none()); net_online(true, "Somebody");
+    CHECK(!L(sceNpBasicUnregisterHandler)); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, id, back, 0x96)); sysutil_for(c, 120000); CHECK(none());
+    // news of an older registration are lost: those not told yet and those not fetched yet
+    net_friends({ "Gerd" }); sysutil_for(c, 30000); net_invited("Gerd", "x"); CHECK(!L(sceNpBasicUnregisterHandler)); CHECK(!L(sceNpBasicRegisterContextSensitiveHandler, id, back, 0x95)); CHECK(none()); news.clear(); sysutil_for(c, 120000); CHECK(news.size() == 2 && event(0) == 1 && event(1) == 6); CHECK(fetch(1, "Gerd") && none()); net_uninvited("Gerd"); net_friends({}); sysutil_for(c, 30000); CHECK(fetch(0, "Gerd"));
+    // friends who come and go without end push out only their own news
+    CHECK(!L(sceNpBasicRecvMessageCustom, 3, 0, ~0u)); answers(c, Answer::YES); for (int i = 0; i < 150; i++) { net_friends({ "Fritz" }); sysutil_for(c, 1000); net_friends({}); sysutil_for(c, 1000); } CHECK(fetch(14, ""));
+    CHECK(!L(sceNpBasicUnregisterHandler)); CHECK(!L(sceNpTerm)); net_invite = nullptr; player_decides = before;
 }
 
 // ---- the link: the other copy, by hand
@@ -97,4 +144,4 @@ static void link(Ppu& c) {
     { Peer q(0x6666, at); C::friend_at("127.0.0.1:" + std::to_string(q.port())); q.read(1400); CHECK(q.kind(1).size() > 0 && !q.in.empty() && get(q.in[0], 14, 8) == 0); }
     p.hello(me, "Game, 1", "Reborn", ""); p.read(20); p.in.clear(); C::stop(); p.read(40); CHECK(p.kind(5).size() == 1); CHECK(!C::running() && neighbours().empty()); SOCKET taken = socket(AF_INET, SOCK_DGRAM, 0); sockaddr_in f{}; f.sin_family = AF_INET; f.sin_addr.s_addr = htonl(0x7F000001); f.sin_port = htons(PORT); if (!bind(taken, (sockaddr*)&f, sizeof f)) { CHECK(start({ "Game, 1", "Me", "", PORT, true }) && port() != PORT); C::stop(); } closesocket(taken);      // a second copy on this PC takes the next port
 }
-static Test t1("onlinenet", memory_net), t2("onlineplayer", signed_in), t3("onlinelink", link);
+static Test t1("onlinenet", memory_net), t2("onlineplayer", signed_in), t3("onlinelink", link), t4("onlinefriends", friends_come);

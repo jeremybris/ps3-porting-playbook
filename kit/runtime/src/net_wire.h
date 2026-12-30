@@ -10,6 +10,11 @@ inline bool net_neighbour(u32 ip) { return ip >> 16 == NET_ME >> 16 && ip != NET
 void net_online(bool on, const std::string& player = {});             // the cable, and who is signed in (1 to 16 characters; empty: nobody). Any thread, at any time; games look every now and then
 bool net_is_online(); std::string net_player();                       // net_player: empty while there is no cable
 void net_later(u64 us, std::function<void(Ppu&)> f);                   // inside one of the next calls of cellSysutilCheckCallback
+// Friends and invitations (np.cpp). Who counts as a friend is the port's business; names are those of net_online. Any thread
+void net_friends(const std::vector<std::string>& names);              // the friends that are there now. The game is told of each one that comes and goes, and of the first ones before it hears that these were all
+extern void (*net_invite)(const std::string& to, const std::string& data);      // set once, before net_online: the player has invited a friend; `data` is what the game sends along (at most 512 bytes, often a number of the player or the room). Called on a thread of the game
+void net_invited(const std::string& from, const std::string& data);   // an invitation has come: the game is told and shows it in its own way; the player answers it in the console's window. The same friend's next one takes the place of the first
+void net_uninvited(const std::string& from);                          // it does not count any more
 // Packets between players
 extern void (*net_out)(u32 from_port, u32 to_ip, u32 to_port, const char* data, size_t size);      // set once, before net_online. Called with the lock of the sockets held: it must not come back here
 void net_in(u32 from_ip, u32 from_port, u32 to_port, const char* data, size_t size);

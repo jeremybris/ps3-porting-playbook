@@ -14,5 +14,6 @@ void about(const std::string& text);                                  // what th
 std::vector<Neighbour> neighbours();
 void tell(u32 ip, const std::string& message);                        // at most 1000 bytes. It arrives once and in order, or the neighbour is lost
 bool hear(u32& ip, std::string& message);                             // the next one that came; net_wait returns when there may be one
+u64 random();                                                         // from the system's generator, never 0: for numbers that nobody may guess
 void packet(u32 from_port, u32 to_ip, u32 to_port, const char* data, size_t size);      // for net_out: at once, may be lost
 }

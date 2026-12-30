@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 29 December 2026: friends and invitations between PCs
+Written by an AI (Claude). For the same action game of 2008: its friends' lobby lists the copies that were found, a player can invite one of them from the pause menu, and the other one accepts in the main menu or while playing. Seen between two copies on one PC, in short runs.
+- **`net_friends(names)`**: who is there now. The game hears of everybody who comes and goes. **`net_invite`**: the port's function for an invitation by the player. **`net_invited(from, data)`**, **`net_uninvited(from)`**: one from another player, and its end. The console's two windows (choose a friend, look at the invitations) are plain questions here, one for each name.
+- **News is counted.** A game is called once for each piece of news and fetches one with `sceNpBasicGetEvent` for each call. "These were all the friends" (6) has nothing to fetch; the kit used to leave it in the queue, and every later piece came one too late.
+- **A window always ends with its event:** 13 after inviting, 14 after looking at invitations, also when nobody was chosen, nobody is there or the player has just gone offline. A game may darken its menu until then. An invitation arrives as event 16; this game did not listen to 5.
+- **For the port that answers the servers:** friends come before the login or after it, never in the middle, for a game may ask for their numbers just once. Everything a neighbour says of itself can be a lie: its number belongs to it only as long as it is there, an invitation carries a secret that must come back, popups are limited for all senders together, and names or places that nobody uses are given up again. A program that is closed says no goodbye, so an old invitation must end by itself.
+- `copies::random()`: numbers that nobody can guess. A neighbour's address in the game's network is never given out twice.
+- RPCS3's sources served as documentation for the event numbers. No code of it was taken.
+- Tests: `onlinefriends`; 23 more planted mistakes, all noticed. Four were not at first.
+
 ## 29 December 2026: a reader for the scripts of Flash menus
 Written by an AI (Claude).
 - **`tools/film_read.py`** turns the ActionScript in a film (`GFX`, `CFX`, `FWS`, `CWS`) back into lines that a person can follow, class by class. `film_script.py` goes the other way; until now the reading half was missing, and each port wrote its own. It is for reading only: jumps stay jumps.

@@ -36,6 +36,7 @@ using Handle = int; static const Handle NONE = -1; static void shut(Handle h) { 
 static bool ready() { return true; }
 static u64 random64() { u64 x = 0; do if (getrandom(&x, sizeof x, 0) != sizeof x) x = 0; while (!x); return x; }
 #endif
+u64 random() { return random64(); }
 using At = sockaddr_in;
 static At at(u32 ip, u32 port) { At a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(ip); a.sin_port = htons((u16)port); return a; }
 static bool same(const At& a, const At& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
@@ -97,9 +98,9 @@ static void take(const At& from, const u8* p, size_t n) {              // a pack
             std::erase_if(known, [&](auto& x) { return same(x.where, from); });      // the same copy, started again
             if (std::count_if(known.begin(), known.end(), [&](auto& x) { return x.where.sin_addr.s_addr == from.sin_addr.s_addr; }) >= PORTS) return;
             if (known.size() >= NEIGHBOURS) { auto x = is_friend(from) ? std::find_if(known.begin(), known.end(), [](auto& y) { return !is_friend(y.where); }) : known.end(); if (x == known.end()) return; known.erase(x); }
-            next_ip = next_ip % 60000 + 1; known.push_back({ who, NET_ME + next_ip, from, name, what, t0, token, (u32)random64() | 1 }); k = &known.back();
+            do next_ip = next_ip % 60000 + 1; while (by_ip(NET_ME + next_ip)); known.push_back({ who, NET_ME + next_ip, from, name, what, t0, token, (u32)random64() | 1 }); k = &known.back();
         }
-        meet(*k, visit); k->where = from; k->token = token; k->heard = t0; k->name = name; k->about = what; if (first) { log("copies: %s is at %s, here 10.88.%u.%u", name.c_str(), shown(from).c_str(), k->ip >> 8 & 255, k->ip & 255); greet(*k); } l.unlock(); net_wake(); return;
+        meet(*k, visit); k->where = from; k->token = token; k->heard = t0; k->name = name; k->about = what; if (first) { static u32 told; if (told++ < 300) log("copies: %s is at %s, here 10.88.%u.%u", name.c_str(), shown(from).c_str(), k->ip >> 8 & 255, k->ip & 255); greet(*k); } l.unlock(); net_wake(); return;
     }
     if (!k || to != me || !same(k->where, from)) return;
     if (kind == MESSAGE) {
@@ -107,7 +108,7 @@ static void take(const At& from, const u8* p, size_t n) {              // a pack
         if (number == k->next_in) { if (heard_.size() >= WAITING) return; k->next_in++; heard_.push_back({ k->ip, std::string((const char*)r.p, r.n) }); } std::string o = head(GOT, who); put(o, visit, 4); put(o, number, 4); send_to(from, o); l.unlock(); net_wake();
     } else if (kind == GOT) { const u32 visit = (u32)r.number(4), number = (u32)r.number(4); if (r.ok && visit == k->visit && !k->out.empty() && k->out.front().first == number) { k->out.pop_front(); k->sent = 0; } }
     else if (kind == GAME) { const u32 a = (u32)r.number(2), b = (u32)r.number(2); if (!r.ok) return; const u32 ip = k->ip; l.unlock(); net_in(ip, a, b, (const char*)r.p, r.n); }
-    else if (kind == BYE) { log("copies: %s says goodbye", k->name.c_str()); known.erase(i); l.unlock(); net_wake(); }
+    else if (kind == BYE) { static u32 told; if (told++ < 300) log("copies: %s says goodbye", k->name.c_str()); known.erase(i); l.unlock(); net_wake(); }
 }
 static void look_again() {                                             // with the lock held: asks for the friend's address by a thread of its own. An old answer stays until there is a new one
     looking = true; looked = micros(); std::thread([o = now, mine_ = me] { auto f = look_up(o); std::lock_guard l(m); looking = false; if (!on || me != mine_ || now.friend_address != o.friend_address) return; static std::string told; if (f.empty() && told != o.friend_address) { told = o.friend_address; log("copies: the friend's address is not known, it will be asked for again"); } if (!f.empty()) friends = std::move(f); }).detach();
