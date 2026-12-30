@@ -5,4 +5,5 @@
     ('failure', 'if (m == GetModuleHandleW(nullptr)) {', 'if (true) {', 'failures'),
     ('failure', 'ask(t, 9, &from, sizeof from, nullptr);', '{}', 'failures'),
     ('failure', 'over = *e->ContextRecord;', '', 'failures'),
+    ('core', 'finish(3, last.c_str());', 'finish(3, "stopped");', 'failures'),
 ]

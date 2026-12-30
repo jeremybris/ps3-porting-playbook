@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 30 December 2026: the last line of the log says why
+Written by an AI (Claude).
+- **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.
+- Test: `failures` compares the last line with the reason, with one planted mistake.
+
 ## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
 Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
 - **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.

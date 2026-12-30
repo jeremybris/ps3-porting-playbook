@@ -138,7 +138,8 @@ namespace gpu { bool window_asked(); } bool saves_running();
 std::atomic<bool> stopped_already;                                    // stop() has begun: it may be waiting for the player to read why
 void stop(const char* format, ...) {
     if (stopped_already.exchange(true)) for (;;) Sleep(1000);
-    char b[2048]; va_list a; va_start(a, format); vsnprintf(b, sizeof b, format, a); va_end(a); log("STOPPED: %s", b); if (current()) { const Ppu& c = current()->cpu; std::string r; char x[32]; for (int i = 0; i < 32; i++) { snprintf(x, sizeof x, "%sr%-2d %-16llX", i % 6 ? " " : "\n    ", i, c.r[i]); r += x; } log("registers%s", r.c_str());
+    char b[2048]; va_list a; va_start(a, format); vsnprintf(b, sizeof b, format, a); va_end(a); log("STOPPED: %s", b); const std::string last = "stopped: " + std::string(b) + (current() ? "; the game was at " + guest_stack(current()->cpu) : "");      // once more as the last line: a report often keeps only the end of the log, and the lists below are long
+    if (current()) { const Ppu& c = current()->cpu; std::string r; char x[32]; for (int i = 0; i < 32; i++) { snprintf(x, sizeof x, "%sr%-2d %-16llX", i % 6 ? " " : "\n    ", i, c.r[i]); r += x; } log("registers%s", r.c_str());
         if (getenv("TMX_PLACES")) for (int i = 0; i < 32; i++) if (const u32 at = (u32)c.r[i] & ~3u; at >= 0x10000 && readable(at, 256)) {   // TMX_PLACES=1: what stands where the registers point
             r.clear(); for (u32 k = 0; k < 64; k++) { snprintf(x, sizeof x, "%s%08X", k % 8 ? " " : "\n    ", (u32)ld32(g + at + 4 * k)); r += x; } log("r%d %08X%s", i, at, r.c_str()); }
         for (const char* e = getenv("TMX_PLACES"); e && strlen(e) > 1;) {     // TMX_PLACES=ADDRESS,ADDRESS (hexadecimal): these places too
@@ -149,6 +150,6 @@ void stop(const char* format, ...) {
     fflush(stdout); report_threads(stdout); report_spus(stdout); if (file) report_threads(file), report_spus(file); if (gpu::window_asked()) { for (int i = 0; i < 40 && saves_running(); i++) Sleep(100); finish(0, "the game failed while it was ending"); }      // closed while it loads, the game takes down what its other threads still use, and reads from address 0. Nobody has to be told: the player has left
     second::goodbye("stopped");      // split-screen: player 1 has the whole picture again at once
     if (!(program_stopped && program_stopped(b)) && tell_player && !getenv("TMX_NO_BOX")) { std::string t = std::string(b) + "\n\nThe game has to end."; if (const char* l = getenv("TMX_LOG")) t += std::string(" More is in ") + l; MessageBoxA(nullptr, t.c_str(), game_file().title.c_str(), MB_ICONERROR | MB_SETFOREGROUND); }
-    finish(3, "stopped");
+    finish(3, last.c_str());
 }
 }

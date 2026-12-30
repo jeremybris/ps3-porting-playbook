@@ -27,6 +27,8 @@ static void failures(Ppu& c) {
         { "nameless", 3, { "thread without a name (", "started at exe+", "; came from exe+" } }, { "ruined", 3, { "C0000005 at exe+", "; came from exe+" } }, { "frame", 3, { "C0000005 at exe+", "; came from exe+" } },
         { "places", 3, { "STOPPED: a stop with places", "registers", "r5 ", " 1234ABCD" } },
         { "deep", 4, { "host stack overflow at exe+", "; came from exe+", " < exe+" } } };
-    for (auto& x : all) { int code; std::string t = child(x.how, code); bool good = code == x.code; for (auto* w : x.words) good &= !w || t.find(w) != t.npos; CHECK(good); if (!good) printf("  %s: exit %d\n%s\n", x.how, code, t.substr(0, 1500).c_str()); }
+    for (auto& x : all) { int code; std::string t = child(x.how, code); bool good = code == x.code; for (auto* w : x.words) good &= !w || t.find(w) != t.npos;
+        if (x.code == 3) { const size_t end = t.rfind("== stopped: "), said = t.find("STOPPED: "); good &= end != t.npos && said != t.npos && t.compare(end + 12, 18, t, said + 9, 18) == 0; }      // the end of a log says why too
+        CHECK(good); if (!good) printf("  %s: exit %d\n%s\n", x.how, code, t.substr(0, 1500).c_str()); }
 }
 static Test t1("failures", failures);
