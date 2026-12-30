@@ -19,7 +19,7 @@ Two kinds of things are left. They come from the Twisted Metal port. **Read them
 | `saves-from-the-emulator` | offers to copy the player's saves from RPCS3; never moves or changes them | `launcher/src/bring_saves.cpp`, which finds nothing until your game brings its own |
 | `effects-on-the-graphics-card` | the game's picture effects as compute shaders instead of SPU programs, with tests. The base for upscaling, HDR and photo mode | `runtime/parts/effects` |
 | `camera-distance-wide` | camera options, view distance, wide pictures, removing old TV borders | - |
-| `page-in-a-flash-menu` | a page of settings inside a game's Scaleform (Flash) menus, in the game's own look, without changing a file of the disc | `tools/film_script.py` |
+| `page-in-a-flash-menu` | a page of settings inside a game's Scaleform (Flash) menus, in the game's own look, without changing a file of the disc | `tools/film_script.py`, `tools/film_read.py` |
 | `page-in-an-unreal-menu` | the same for menus made of Unreal Engine 3's own scenes | none, an example to read |
 | `page-in-a-scripted-menu` | the same for menus made of data files (`BXML`) and Lua scripts | none, an example to read |
 | `photo-mode` | what a game tells the photo mode, and its tests | `runtime/parts/photo` |
