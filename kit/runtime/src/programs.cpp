@@ -29,7 +29,7 @@ constexpr size_t kBack = 32 << 10;                                    // so far 
 void adler(u32& x, u32& y, const u8* p, size_t n) { for (size_t i = 0; i < n;) { size_t stop = std::min(n, i + 5552); for (; i < stop; i++) { x += p[i]; y += x; } x %= 65521; y %= 65521; } }
 }
 // take: null, or who gets what is unpacked piece by piece; then `to` is only a window, of at least 32 KB + 64 KB, and how much comes out need not be known
-static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std::function<bool(const u8*, size_t)>* take) {
+static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std::function<bool(const u8*, size_t)>* take, size_t* used = nullptr) {      // used: how long the stream was, when it unpacked to its end
     if (bytes < 6 || (from[0] & 15) != 8 || (from[0] << 8 | from[1]) % 31 || from[1] & 32) return false; Bits b{ from + 2, from + bytes }; u8 *o = to, *end = to + room, *fresh = to; Code letters, distances; u32 x1 = 1, y1 = 0; bool wanted = true;
     auto hand = [&] { adler(x1, y1, fresh, (size_t)(o - fresh)); if (take && o != fresh) wanted = (*take)(fresh, (size_t)(o - fresh)); fresh = o; };
     auto slide = [&] { hand(); if (const size_t keep = std::min((size_t)(o - to), kBack); (size_t)(o - to) > keep) { memmove(to, o - keep, keep); o = fresh = to + keep; } return wanted; };
@@ -49,7 +49,7 @@ static bool unpack(const u8* from, size_t bytes, u8* to, size_t room, const std:
             u32 n = base[x - 257] + b.take(more[x - 257]); int d = distances.get(b); if (d < 0 || d > 29) return false; u32 back = far_base[d] + b.take(d < 2 ? 0 : (u32)d / 2 - 1); if (b.past() || back > (size_t)(o - to) || n > (size_t)(end - o)) return false; if (back >= n) { memcpy(o, o - back, n); o += n; } else for (; n; n--, o++) *o = *(o - back);
         }
     }
-    if ((!take && o != end) || b.over) return false; hand(); b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); return !b.over && sum == (y1 << 16 | x1); };
+    if ((!take && o != end) || b.over) return false; hand(); b.take(b.count & 7); u32 sum = 0; for (int i = 0; i < 4; i++) sum = sum << 8 | b.take(8); if (used) *used = (size_t)(b.p - from) - b.count / 8; return !b.over && sum == (y1 << 16 | x1); };
     const bool good = all(); if (!good && take) hand(); return good;      // damaged: what came out before the break is handed over too
 }
 bool inflate(const u8* from, size_t bytes, u8* to, size_t room) { return unpack(from, bytes, to, room, nullptr); }
@@ -112,19 +112,31 @@ static void programs_so_far(std::vector<u8>& d, bool last, std::vector<Program>&
     }
     d.erase(d.begin(), d.begin() + (ptrdiff_t)at);
 }
-// A file that is one stream of zlib behind a short head of the game's own. Where the stream begins: the first place among 4 KB that unpacks. When none does to its end, the file is damaged if one gave more than 64 KB, and what lay in the longest is kept
+// A file that is one stream of zlib behind a short head of the game's own, or many of them one behind the other with anything in between (a table in front, zeros, names). A place that only looks like a beginning does not unpack to its end; the search goes on with the next byte.
+// The first stream has to begin among the first 256 KB, so that a file that is packed in another way is not searched to its end. When none unpacks to its end, the file is damaged if one gave more than 64 KB, and what lay in the longest is kept. With a whole one in the file every one that breaks off after so much is a damaged piece (of those before the first whole one only the longest counts): what lay before the break is kept too, and the rest of the file is still read
 static bool read_packed(const std::string& file, std::vector<Program>& to, const std::atomic<bool>& stop, std::string& why) {
     std::vector<u8> d; { FILE* f = _wfopen(wide(file).c_str(), L"rb"); if (!f) { why = file + ": cannot be opened"; return false; } _fseeki64(f, 0, SEEK_END); d.resize((size_t)_ftelli64(f)); _fseeki64(f, 0, SEEK_SET); const bool all = fread(d.data(), 1, d.size(), f) == d.size(); fclose(f); if (!all) { why = file + ": cannot be read"; return false; } }
-    std::vector<Program> kept; constexpr size_t kChance = 1 << 16; size_t most = kChance;             // so much does not come out of a place that only looks like a beginning
-    for (size_t at = 0; at + 6 < d.size() && at < 4096; at++) if (d[at] == 0x78 && !((d[at] << 8 | d[at + 1]) % 31) && !(d[at + 1] & 32)) {
-        std::vector<u8> rest; const size_t had = to.size(); size_t out = 0; const bool ok = inflate_pieces(&d[at], d.size() - at, [&](const u8* p, size_t k) { out += k; rest.insert(rest.end(), p, p + k); programs_so_far(rest, false, to); return !stop.load(); }); programs_so_far(rest, true, to);
-        if (ok) return true; if (out > most) { most = out; kept.assign(to.begin() + (ptrdiff_t)had, to.end()); } to.resize(had);
+    std::vector<Program> kept; constexpr size_t kChance = 1 << 16, kFirst = 256 << 10; size_t most = kChance, streams = 0, damaged = 0;             // so much does not come out of a place that only looks like a beginning
+    std::vector<u8> window(kBack + (1 << 20)), rest;
+    for (size_t at = 0; !stop; at++) {
+        const u8* q = at < d.size() ? (const u8*)memchr(&d[at], 0x78, d.size() - at) : nullptr; if (!q) break; at = (size_t)(q - d.data()); if (at + 6 >= d.size() || (!streams && most == kChance && at >= kFirst)) break; if ((d[at] << 8 | d[at + 1]) % 31 || d[at + 1] & 32) continue;
+        const size_t had = to.size(); size_t out = 0, used = 0; rest.clear(); const std::function<bool(const u8*, size_t)> take = [&](const u8* p, size_t k) { out += k; rest.insert(rest.end(), p, p + k); programs_so_far(rest, false, to); return !stop.load(); };
+        const bool ok = unpack(&d[at], d.size() - at, window.data(), window.size(), &take, &used); programs_so_far(rest, true, to); if (stop) break;
+        if (ok) { streams++; at += used - 1; continue; } if (streams && out > kChance) { damaged++; continue; } if (!streams && out > most) { most = out; kept.assign(to.begin() + (ptrdiff_t)had, to.end()); } to.resize(had);
     }
+    if (streams && most > kChance) { damaged++; to.insert(to.end(), kept.begin(), kept.end()); }
+    if (streams) { if (damaged) why = file + ": " + std::to_string(damaged) + " of its pieces are damaged"; return !damaged; }
     to.insert(to.end(), kept.begin(), kept.end()); why = file + (most > kChance ? ": is damaged" : ": is not packed with zlib"); return false;
 }
 std::vector<std::string> archives_below(const std::vector<std::string>& folders) {
     std::vector<std::string> r; auto look = [&](auto& self, const std::string& folder) -> void { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(wide(folder + "/*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do { std::string n = narrow(d.cFileName); if (n == "." || n == "..") continue; std::string all = folder + "/" + n; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) self(self, all); else if (n.size() > 6 && !_stricmp(n.c_str() + n.size() - 6, ".psarc")) r.push_back(all); } while (FindNextFileW(h, &d)); FindClose(h); };
     for (auto& f : folders) if (!f.empty()) look(look, f); std::sort(r.begin(), r.end()); return r;
+}
+int background_priority() {
+#ifndef __linux__
+    if (GetPriorityClass(GetCurrentProcess()) == ABOVE_NORMAL_PRIORITY_CLASS) return THREAD_PRIORITY_LOWEST;
+#endif
+    return THREAD_PRIORITY_BELOW_NORMAL;
 }
 Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64, u64)>& step, const std::vector<std::string>& packed) {
     Found r; struct Job { std::string name; u64 bytes; bool one; }; auto ends = [](const std::string& n, const std::string& e) { return n.size() > e.size() && !_stricmp(n.c_str() + n.size() - e.size(), e.c_str()); }; std::vector<Job> jobs; u64 total = 0;
@@ -132,7 +144,7 @@ Found find_programs(const std::vector<std::string>& own, const std::vector<std::
     for (auto& f : folders) look(look, f); std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.bytes != b.bytes ? a.bytes > b.bytes : a.name < b.name; }); r.archives = (u32)jobs.size();     // the longest first
     std::vector<std::vector<Program>> found(jobs.size() + own.size()); std::atomic<size_t> next{ 0 }; std::atomic<u64> done{ 0 }; std::atomic<bool> stop{ false }; std::atomic<u32> files{ 0 }; SRWLOCK lock = SRWLOCK_INIT; std::counting_semaphore<8> whole_files{ 8 };          // each of these is in memory as a whole while it is read
     for (size_t k = 0; k < own.size(); k++) if (FILE* f = _wfopen(wide(own[k]).c_str(), L"rb")) { std::vector<u8> d; _fseeki64(f, 0, SEEK_END); d.resize((size_t)_ftelli64(f)); _fseeki64(f, 0, SEEK_SET); if (fread(d.data(), 1, d.size(), f) == d.size()) { programs_in(d.data(), d.size(), found[jobs.size() + k]); files++; } fclose(f); } else r.trouble.push_back(own[k] + ": cannot be opened");
-    auto work = [&] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); for (size_t i; !stop && (i = next++) < jobs.size();) {
+    auto work = [&] { SetThreadPriority(GetCurrentThread(), background_priority()); for (size_t i; !stop && (i = next++) < jobs.size();) {
         std::vector<u8> d; std::string why, now; constexpr size_t kMost = 32 + 1024 * 16; auto& to = found[i];                          // a program may lie across two blocks: the last bytes are looked at again with the next one
         auto finish = [&] { programs_in(d.data(), d.size(), to); d.clear(); };
         bool ok; if (jobs[i].one) { whole_files.acquire(); ok = read_packed(jobs[i].name, to, stop, why); whole_files.release(); files++; std::unordered_set<std::string> had; std::erase_if(to, [&](const Program& p) { std::string k((const char*)p.head, 32); k.append((const char*)p.text.data(), p.text.size()); return !had.insert(std::move(k)).second; }); } else ok = read_archive(jobs[i].name, [](const std::string& n) { return n.size() > 4 && !_stricmp(n.c_str() + n.size() - 4, ".ngp"); }, [&](const std::string& n, u64, const u8* p, size_t k) {
