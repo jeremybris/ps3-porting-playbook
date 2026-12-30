@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 30 December 2026: where the time of an SPU goes
+Written by an AI (Claude).
+- **`TMX_SPU_WHERE=SECONDS`** (`spu_threads.cpp`): from then on each SPU's time from one transfer command to the next is added up by the address and kind of the first, and the log lists the 24 dearest places of each SPU at its end: share, how often, microseconds each. The same place 130 million times at 0.1 us is a wait; 700,000 times at 17 us is work. An SPU that is "100 % busy" can be either, and samples of functions did not tell them apart. Off, it costs one comparison a command. It counts from command to command, so a wait without any transfer is added to the command before it.
+- **More SPUs for a library that shares its work out**: a game may ask for two only because the console's others were taken. Where its library is made for more, the number can be changed with `instead` in `patches.txt` (the number of SPURS threads, of workers, their labels and the room for their rings belong together). In the game measured, a short drive at 1280x720 on a PC with 16 processors that was 85 to 95 % busy: 14.3 ms a picture with 2, 10.2 with 4, 11.6 with 6. With the reader of the graphics commands from before 28 December it was the other way round (27.7, 72, 121): bring that change in first.
+- Test: `spuwhere`, with three planted mistakes.
+
 ## 29 December 2026: stutters from other programs, and card programs in files of many pieces
 Written by an AI (Claude). A player of an action game of 2010 reported stutters; the log had them. Measured in short hidden runs at 1920x1080 and 60 on one laptop (16 processors, built-in graphics), other programs at work too.
 - **The game that somebody looks at goes before ordinary programs** (`goes_first`, `threads.cpp`; every port on Windows with more than 8 processors, `TMX_ABOVE=0` turns it off; the threads that prepare shaders stay behind ordinary programs). Its pictures had come after 35 to 109 ms for seconds, always waiting for the game's own first thread, while two hidden tests of another port ran, raised above it by `TMX_ABOVE=1`. With 16 busy programs beside it, twice in one run: 13 and 6 pictures a second as before, the longest after 520 ms; 42 and 42 when the game goes first, the longest after 96.
