@@ -6,8 +6,20 @@
 #include <random>
 using namespace tmx::rt::gpu;
 namespace tmx::rt::gpu { u64 bare_code(const u8* p, size_t bytes, bool fragment, size_t& length); bool raw_program(const State& s, bool fragment, u64 code, std::vector<u8>& text); }
+// A scene in floats: what is drawn there must keep its alpha in range, also by the general shaders that stand in while the exact ones are made. And a thread that prepares pipelines goes by the list, whatever is being drawn meanwhile
+static u32 light_shaders() {
+    u32 wrong = 0; auto check = [&](bool ok, const char* what) { if (!ok) wrong++, printf("WRONG %s\n", what); }; auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); memset(s.get(), 0, sizeof(State)); s->memory = mem.get();
+    Program q{}; q.fragment = true; q.head[10] = 1; q.text = { 0x1E, 0x81, 0x01, 0, 0xC8, 0, 0x1C, 0x9D, 0, 0, 0, 0, 0, 0, 0, 0 };      // MOV h0, h0; end
+    place_program(*s, q, mem->text); s->reg[0x220 >> 2] = 1; TextureKind none[kTextures]{}; std::span<const TextureKind, kTextures> all(none);
+    const auto general = [&] { return general_fragment(*s).glsl.find("clamp(target0.a, 0.0, 1.0)") != std::string::npos; }; const auto exact = [&] { return translate_fragment(*s, all).glsl.find("clamp(target0.a, 0.0, 1.0)") != std::string::npos; };
+    check(translate_fragment(*s, all).glsl.find("target0") != std::string::npos, "the test's own program draws"); check(!general() && !exact(), "a game without such a scene has the line nowhere"); const u64 plain = fragment_key(*s, all);
+    scene_place = 0x1000; check(general(), "general shaders of a game with scene_place keep alpha in range"); check(!exact(), "an exact one only where the target holds floats");
+    const char* cut = "if (fog.w > 0.0) target0.rgb = min(target0.rgb, vec3(1.0));"; check(general_fragment(*s).glsl.find(cut) != std::string::npos && translate_fragment(*s, all).glsl.find(cut) == std::string::npos, "what is mixed with a scene in floats is cut off at white, by the general shader"); light_target = true; TextureKind other[kTextures]{}; other[5].compare = true; check(translate_fragment(*s, std::span<const TextureKind, kTextures>(other)).glsl.find(cut) != std::string::npos, "and by the exact one"); light_target = false; scene_place = ~0u;
+    light_target = true; const u64 lit = fragment_key(*s, all); check(lit != plain && exact(), "drawn into light"); only_the_list = true; check(fragment_key(*s, all) == plain && !exact(), "prepared while light is drawn: as the list says"); s->reg[0x1FEC >> 2] = 0x10000; check(fragment_key(*s, all) == lit && exact(), "prepared for light: also as the list says"); only_the_list = false; light_target = false;
+    printf("a scene in floats: %u wrong\n", wrong); return wrong;
+}
 int main() {
-    std::mt19937 r(7); auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); u32 wrong = 0, taken = 0, moved = 0, count[2]{}, constants = 0, jumps = 0, early = 0; static u8 file[1200 * 16 + 64];
+    const u32 light = light_shaders(); std::mt19937 r(7); auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); u32 wrong = 0, taken = 0, moved = 0, count[2]{}, constants = 0, jumps = 0, early = 0; static u8 file[1200 * 16 + 64];
     for (int turn = 0; turn < 20000; turn++) for (int k = 0; k < 2; k++) {
         for (u8& x : file) x = (u8)r(); const u32 off = r() % 16 * 4 % 64; u8* p = file + off; const u32 n = 1 + r() % (turn % 10 ? 40 : k ? 900 : 500);
         for (u32 i = 0; i < n; i++) {                                 // plausible words; the end's bit only in the last one, or early under a jump beyond it
@@ -24,5 +36,5 @@ int main() {
         if (k) { p[2 + (length / 16 - 1) * 16] ^= 8; size_t l2; u64 other = bare_code(p, room, k, l2); constants += other == bare; p[2 + (length / 16 - 1) * 16] ^= 8; }      // a constant behind the last instruction does not count
     }
     memset(file, 0, sizeof file); size_t l; if (bare_code(file, sizeof file, 0, l) || bare_code(file, sizeof file, 1, l)) wrong++, printf("empty memory is no program\n");
-    printf("%u vertex and %u fragment programs without a head, %u ended early, %u ended with a constant; %u wrong\n", count[0], count[1], early, constants, wrong); printf("%u came back out of the chip's memory, %u of them from another place\n", taken, moved); return wrong || count[0] < 5000 || count[1] < 5000 || constants < 100 || taken < 10000 || moved < 200;
+    printf("%u vertex and %u fragment programs without a head, %u ended early, %u ended with a constant; %u wrong\n", count[0], count[1], early, constants, wrong); printf("%u came back out of the chip's memory, %u of them from another place\n", taken, moved); return light || wrong || count[0] < 5000 || count[1] < 5000 || constants < 100 || taken < 10000 || moved < 200;
 }

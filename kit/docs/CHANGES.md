@@ -5,6 +5,26 @@ Written by an AI (Claude).
 - **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.
 - Test: `failures` compares the last line with the reason, with one planted mistake.
 
+## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
+Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
+- **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.
+- **What such a game mixes with its picture is cut off at white first** (`fill_fragment`, `fog.w`), as the console does. Without it clouds of dust whose colour lies far above white covered the picture with light. The general shaders keep alpha in range there too, and threads that prepare pipelines go by the list, not by what is being drawn (`only_the_list`). Test: `bare`.
+- **The states for a scene in floats** are made in the background when HDR is first wanted, kept every 20 seconds meanwhile, and the log says when they are there. The file is written again only when it has grown.
+- **`hdr::one_white`:** a game with one slider for white: the menus are as bright as the scene. Test: `tests/hdr`.
+- **A row of HDR changed while the game runs** reaches the renderer at once (`connect.cpp`), also in a game without the kit's own calibration page.
+- `tests/gpu/replay`: `TMX_SCENE_PLACE=OFFSET:PITCH,OFFSET:PITCH`.
+- Known: `direct`, `refuse` and `window` fail on an Intel Arc B390 without an HDR display, with and without this change.
+
+## 30 December 2026: draws with a user clip plane no longer wait, whichever side they keep
+Written by an AI (Claude). In an action game of 2010 the first scene of a level, never seen before, stood still for 1.35 s: 25 pipelines were made while their draws waited, although all their programs were known at the start. `TMX_LATE_PIPES=1` said "vertex program not known" for each.
+- **The reason:** register 0x1478 says for every user clip plane whether what is below it (1) or above it (2) stays. General vertex parts were made for "off" and for 1 only and looked up by the register's value, so a game that uses 2 never found one. 68 of that game's 421 known states use 2.
+- **General vertex shaders read the side now** (`VertexBlock::clip_modes`), and a part is looked up by how many planes can cut something (`clip_planes`). One part serves both sides, none more has to be prepared. A plane that is on while the program writes no distance for it takes the part without planes. The exact shaders still have the side in their text.
+- A program that writes the distance with the scalar half of an instruction gets the part too (`clip_outputs`).
+- A PC that was prepared before does the step once more if one of the game's programs writes such a distance: the parts have a new text, and the mark (`stamp`) now looks at one of them.
+- Measured in one short hidden run each at 1920x1080, as if no scene had ever been seen (`TMX_PIPES=unlisted`): the longest picture of the first scene 1348 ms before, 112 after; pipelines that a draw waited for in it 25 before, none after. The picture looks the same.
+- Still waiting: draws whose program needs the second or a later plane, two-sided light, fog, flat shading, sprites and vertex textures.
+- Tests: `opened` (both sides, the scalar half, a plane without a distance; the third plane still waits), `shader --general` ("clip planes", all sides). Without the change `opened` fails.
+
 ## 30 December 2026: where the time of an SPU goes
 Written by an AI (Claude).
 - **`TMX_SPU_WHERE=SECONDS`** (`spu_threads.cpp`): from then on each SPU's time from one transfer command to the next is added up by the address and kind of the first, and the log lists the 24 dearest places of each SPU at its end: share, how often, microseconds each. The same place 130 million times at 0.1 us is a wait; 700,000 times at 17 us is work. An SPU that is "100 % busy" can be either, and samples of functions did not tell them apart. Off, it costs one comparison a command. It counts from command to command, so a wait without any transfer is added to the command before it.
