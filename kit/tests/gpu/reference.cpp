@@ -118,20 +118,20 @@ void run_vertex(const State& s, const Num (*attributes)[4], Vertex& o, const Loo
         case 4: scalar = true; all(z, rsq(q)); break; case 5: scalar = true; z[0] = exp2n(floorn(q)); z[1] = fraction(q); z[2] = exp2n(q); z[3] = { 1, 1 }; break;
         case 6: { scalar = true; Num m = absolute(q), l = log2n(m); z[2] = l; z[3] = { 1, 1 }; z[0] = m.point() && m.lo > 0 ? exact(floor(log2(m.lo))) : floorn(l); z[1] = m.point() && m.lo > 0 ? around(m.lo / exp2(floor(log2(m.lo))), 8 * kUlp) : l.known() ? Num{ 1, 2 } : anything(); if (z[1].lo < 1.00001 || z[1].hi > 1.99999) { z[0] = l.known() ? Num{ floor(l.lo - 1e-5), floor(l.hi + 1e-5) } : anything(); if (l.known() && z[0].lo != z[0].hi) z[1] = { 1, 2 }; } break; }
         case 7: { scalar = true; Num e = clamp(u[3], -127.9961, 127.9961), b = larger(u[1], { 0, 0 }); z[0] = z[3] = { 1, 1 }; z[1] = larger(u[0], { 0, 0 }); Num p = b.hi <= 0 ? (e.lo > 0 ? Num{ 0, 0 } : anything()) : power(b, e); z[2] = u[0].hi <= 0 ? Num{ 0, 0 } : u[0].lo > 0 ? p : hull(p, { 0, 0 }); break; }
-        case 9: case 11: case 12: jump = true; break; case 13: scalar = true; all(z, log2n(q)); break; case 14: scalar = true; all(z, exp2n(q)); break; case 15: scalar = true; all(z, sine(q, 0)); break; case 16: scalar = true; all(z, sine(q, 1.57079632679489662)); break;
+        case 9: case 11: case 12: case 17: case 18: jump = true; break; case 13: scalar = true; all(z, log2n(q)); break; case 14: scalar = true; all(z, exp2n(q)); break; case 15: scalar = true; all(z, sine(q, 0)); break; case 16: scalar = true; all(z, sine(q, 1.57079632679489662)); break;
         default: doubt(NOT_IN_REFERENCE); lose(NOT_IN_REFERENCE); 
         }
         if (o.lost) break;
         if (w.saturate()) for (u32 i = 0; i < 4; i++) { v[i] = clamp(v[i], 0, 1); z[i] = clamp(z[i], 0, 1); }
         Tri may[4]; for (u32 i = 0; i < 4; i++) may[i] = w.conditional() ? test(cc[w.condition_register()][w.condition_part(i)], w.condition()) : YES;
-        Tri go = MAYBE; if (jump) { u32 yes = 0, no = 0; for (u32 i = 0; i < 4; i++) { Tri k = test(cc[w.condition_register()][w.condition_part(i)], w.condition()); yes += k == YES; no += k == NO; } go = yes ? YES : no == 4 ? NO : MAYBE; }   // the branch looks at the codes before this instruction changes them
+        Tri go = MAYBE; if (jump) { u32 yes = 0, no = 0; for (u32 i = 0; i < 4; i++) { Tri k = test(cc[w.condition_register()][w.condition_part(i)], w.condition()); yes += k == YES; no += k == NO; } go = yes ? YES : no == 4 ? NO : MAYBE; if (sop > 16) go = (s(0x1FF8) >> (w.d[3] >> 23 & 31) & 1) == (w.d[3] >> 28 & 1) ? YES : NO; }   // the branch looks at the codes before this instruction changes them
         auto put = [&](Num& to, Num n, Tri k) { if (k == YES) to = n; else if (k == MAYBE) to = hull(to, n); };
         if (vector) { u32 m = w.vector_mask(), to = w.vector_temporary();
             if (vop == 13 || vop == 23) { for (u32 i = 0; i < 4; i++) if (m >> i & 1) { if (may[i] == MAYBE || !v[i].point() || fabs(v[i].lo) > 1e6) a_known[to & 1][i] = false; else if (may[i] == YES) a_known[to & 1][i] = true, a[to & 1][i] = (s32)v[i].lo; } }
             else { if (to != 63) for (u32 i = 0; i < 4; i++) if (m >> i & 1) put(t[to][i], v[i], may[i]); if (w.vector_result() && w.output() < 16) for (u32 i = 0; i < 4; i++) if (m >> i & 1) { put(o.out[w.output()][i], v[i], may[i]); o.written[w.output()] |= 1 << i; } } }
         if (scalar) { u32 m = w.scalar_mask(), to = w.scalar_temporary(); if (to != 63) for (u32 i = 0; i < 4; i++) if (m >> i & 1) put(t[to][i], z[i], may[i]); if (!w.vector_result() && w.output() < 16) for (u32 i = 0; i < 4; i++) if (m >> i & 1) { put(o.out[w.output()][i], z[i], may[i]); o.written[w.output()] |= 1 << i; } }
         if (w.sets_condition()) { u32 m = vector ? w.vector_mask() : w.scalar_mask(); for (u32 i = 0; i < 4; i++) if (m >> i & 1) put(cc[w.condition_register()][i], vector ? v[i] : z[i], may[i]); }
-        if (jump) { if (go == MAYBE) { lose(BRANCH); break; } if (go == YES) { if (sop == 12) { if (!depth) break; pc = calls[--depth]; continue; } if (sop == 11) { if (depth == 8) { lose(BRANCH); break; } calls[depth++] = pc; } pc = w.target() - 1; continue; } }   // the last instruction may jump back
+        if (jump) { if (go == MAYBE) { lose(BRANCH); break; } if (go == YES) { if (sop == 12) { if (!depth) break; pc = calls[--depth]; continue; } if (sop == 11 || sop == 18) { if (depth == 8) { lose(BRANCH); break; } calls[depth++] = pc; } pc = w.target() - 1; continue; } }   // the last instruction may jump back
         if (w.end()) break;
     }
     o.doubts = doubt_bits;
