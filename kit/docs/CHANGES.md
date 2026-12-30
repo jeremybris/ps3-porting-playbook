@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: the brightness curve of a texture has four bits, not one
+Written by an AI (Claude). In a game that lights in linear space everything lay behind a milky veil; nothing on the screen was darker than about 47, 83, 100.
+- **Each of red, green, blue and alpha is curved by its own bit** (bits 20 to 23 of the texture's address word). The kit took any of the colour bits as "all three colours" and never looked at the one of alpha. The game's fog ramp asks for all four: its alpha of 0.19 right before the camera means 0.03, so the fog was six times too thick there. 994 draws of the same frame ask for red alone and had green and blue curved too.
+- `TextureKind::gamma` is a mask now (1 red, 2 green, 4 blue, 8 alpha), what Vulkan's own sRGB format cannot do is left to the shader (`curved`). The lists of learned pipelines stay valid: the old byte still means the three colours.
+- Tests: `decode` (random masks, three cases by hand), `steps` (red alone, alpha alone, all four), `keys` (four masks), two more planted mistakes.
+
 ## 29 December 2026: the mouse knows the game's own dead zone
 Written by an AI (Claude). Found in an action game of 2008.
 - **How it showed:** the camera did not turn at all while the mouse moved slowly, and jumped once it moved faster. The mouse pushes the right stick, and the kit reckoned with the dead zone of its first game, 28.9 % of the way, and with a camera that is fastest at the stop. Measured here: the camera begins at 35.5 % and is fastest from about 70 %.

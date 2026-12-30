@@ -168,7 +168,8 @@ for (int j = 0; j < size; j++) v[j] = type == 1 ? fraction(at + j * 2) : type ==
 return v;
 }
 )" },
-    { "converted(", "vec4 converted(vec4 t, int how) { if ((how & 2) != 0) t = t * 2.0 - 1.0; if ((how & 1) != 0) t = from_srgb(t); return t; }\n" },
+    { "curved(", "vec4 curved(vec4 t, int which) { return mix(t, vec4(from_srgb(t).rgb, from_srgb(t.aaaa).r), notEqual(ivec4(which) & ivec4(1, 2, 4, 8), ivec4(0))); }\n" },      // the chip has a bit for each of red, green, blue and alpha
+    { "converted(", "vec4 converted(vec4 t, int how) { if ((how & 16) != 0) t = t * 2.0 - 1.0; return curved(t, how); }\n" },
     // equal or not equal, as the chip compares: a target without floats takes 0..1 in 255 steps, so "0.5 - opacity" is 0 for everything opaque
     { "alpha_equal(", "bool alpha_equal(float a) { return (modes & 2u) != 0u ? abs(clamp(a, 0.0, 1.0) - alpha_reference) < 0.5 / 255.0 : a == alpha_reference; }\n" },
     { "alpha_passes(", "bool alpha_passes(float a) { uint f = alpha_function; if (f == 2u || f == 5u) return ((modes & 2u) != 0u ? abs(clamp(a, 0.0, 1.0) - alpha_reference) < 0.5 / 255.0 : a == alpha_reference) == (f == 2u); return f == 7u || f == 5u && a != alpha_reference || (f == 1u || f == 3u) && a < alpha_reference || (f == 2u || f == 3u || f == 6u) && a == alpha_reference || (f == 4u || f == 6u) && a > alpha_reference; }\n" },
@@ -449,7 +450,7 @@ struct FragmentTranslator {
     static const char* kind_name(const TextureKind& t) { return t.compare ? "Shadow" : t.type == VK_IMAGE_VIEW_TYPE_1D ? "1D" : t.type == VK_IMAGE_VIEW_TYPE_3D ? "3D" : t.type == VK_IMAGE_VIEW_TYPE_CUBE ? "Cube" : ""; }
     int looks = 0; u32 flat_units = 0;                                // flat_units: some lookup of that unit has not three coordinates
     string any_lookup(const FragmentWords& i, const Mask& m, const string& type) {
-        const Source c = operand(i, 0); bool three = c.swizzle[0] != c.swizzle[1] && c.swizzle[0] != c.swizzle[2] && c.swizzle[1] != c.swizzle[2]; if (!three) flat_units |= 1u << i.unit(); const string to = "look" + n(looks++); body += type + " " + to + "; switch (int(texture_scale[" + n(i.unit()) + "].w) >> 2) {\n";
+        const Source c = operand(i, 0); bool three = c.swizzle[0] != c.swizzle[1] && c.swizzle[0] != c.swizzle[2] && c.swizzle[1] != c.swizzle[2]; if (!three) flat_units |= 1u << i.unit(); const string to = "look" + n(looks++); body += type + " " + to + "; switch (int(texture_scale[" + n(i.unit()) + "].w) >> 5) {\n";
         for (int k = 1; k < (three ? 5 : 2); k++) body += "case " + n(k) + ": " + to + " = " + lookup(i, m.c, kGeneralKinds[k]) + "; break;\n"; body += "default: " + to + " = " + lookup(i, m.c, kGeneralKinds[0]) + "; }\n"; return to;
     }
     string lookup(const FragmentWords& i, const char* mask, const TextureKind& t) {
@@ -461,7 +462,7 @@ struct FragmentTranslator {
         else if (o == F_TXD) { strcpy(which, cube || deep ? "xyz" : line ? "x" : "xy"); string dx = operand(i, 1).take(which), dy = operand(i, 2).take(which); if (line) { dx += " * " + scale + "x"; dy += " * " + scale + "x"; } else if (!cube) { dx += " * " + scale + which; dy += " * " + scale + which; } r = "textureGrad(" + name + ", " + at + ", " + dx + ", " + dy + ")"; }
         else r = "texture(" + name + ", " + at + ")";
         if (t.compare && !deep) return mask[1] ? "vec" + n((int)strlen(mask)) + "(" + r + ")" : r;               // 1 = the comparison is true, in every component
-        if (general) return "converted(" + r + ", int(texture_scale[" + n(u) + "].w))." + mask; if (t.is_signed) r = "(" + r + " * 2.0 - 1.0)"; if (t.gamma) r = "from_srgb(" + r + ")"; return r + "." + mask;
+        if (general) return "converted(" + r + ", int(texture_scale[" + n(u) + "].w))." + mask; if (t.is_signed) r = "(" + r + " * 2.0 - 1.0)"; if (t.gamma) r = t.gamma == 7 ? "from_srgb(" + r + ")" : "curved(" + r + ", " + n(t.gamma) + ")"; return r + "." + mask;
     }
     // ---- one instruction, without branches
     void one(const FragmentWords& i) {
@@ -546,7 +547,7 @@ u64 fragment_raw(const State& s, std::span<const TextureKind, kTextures> kinds) 
     for (u32 slot = 0; slot < kLongest - 1;) { FragmentWords i; t.get(slot++, i.w); h.words(i.w); if (i.has_constant()) slot++; if (i.lookup()) units |= 1u << i.unit(); if (i.reads_input()) { inputs |= 1u << i.input(); relative |= i.w[3] >> 30 & 1; } far_end = std::max(far_end, farthest(i)); if ((i.end() || (i.op() == F_RET && i.bits(1, 18, 3) == 7)) && slot > far_end) break; }
     h.add((u64)(s(0x1D60) & 0x4E) << 32 | (u64)stores_curve(s) << 63 | (u64)into_light(s) << 62 | s(0x220), s(0x304) ? s(0x308) | 0x100000000 : 0); if (relative) inputs |= 0x3FF0;
     if (inputs & 6) h.add(s(0x142C) != 0, s(0x368) == 0x1D00); if (inputs & 8) h.add(s(0x8CC)); if (inputs & 0x3FF0) { u64 control = 0; for (u32 a = 4; a < 14; a++) if (inputs >> a & 1) { u64 c = s(0xB40 + (a - 4) * 4); control |= ((c & 1) | (c & 0x10) << 12) << (a - 4); } h.add(control, s(0x1808) == 1 ? s(0x1EE8) : 0); }
-    for (u32 u = 0; u < 16; u++) if (units >> u & 1) { const TextureKind& k = kinds[u]; h.add((u64)u << 32 | (u32)k.type << 8 | (u32)k.compare << 2 | (u32)k.is_signed << 1 | (u32)k.gamma); } return h.done();
+    for (u32 u = 0; u < 16; u++) if (units >> u & 1) { const TextureKind& k = kinds[u]; h.add((u64)u << 32 | (u32)k.type << 8 | (u32)k.gamma << 4 | (u32)k.compare << 2 | (u32)k.is_signed << 1); } return h.done();
 }
 
 // The key is a hash of the GLSL itself, so that equal keys and equal GLSL are the same thing; the quick hash of the inputs remembers it.
@@ -615,7 +616,7 @@ VertexShader general_vertex(const State& s) { return VertexTranslator(s, true).r
 FragmentShader general_fragment(const State& s) { static const TextureKind none[kTextures]{}; return FragmentTranslator(s, none, true).run(); }
 void general_values(const State& s, std::span<const TextureKind, kTextures> k, VertexBlock& v, FragmentBlock& f) {
     for (u32 i = 0; i < kAttributes; i++) v.attribute[i][3] = s(0x1740 + i * 4) & 0xFF; v.outputs_on = s(0x1FF4); f.alpha_function = s(0x304) ? s(0x308) & 7 : 7; f.modes = (into_light(s) ? 0x10000u : 0u) | stores_curve(s) | ((s(0x208) & 31) < 11 || (s(0x208) & 31) > 13) << 1;
-    for (u32 a = 4; a < 14; a++) f.modes |= (s(0xB40 + (a - 4) * 4) & 1) << a; for (u32 i = 0; i < kTextures; i++) f.texture_scale[i][3] = (float)(k[i].gamma | k[i].is_signed << 1 | std::max(0, general_kind(k[i])) << 2);
+    for (u32 a = 4; a < 14; a++) f.modes |= (s(0xB40 + (a - 4) * 4) & 1) << a; for (u32 i = 0; i < kTextures; i++) f.texture_scale[i][3] = (float)(k[i].gamma | k[i].is_signed << 4 | std::max(0, general_kind(k[i])) << 5);
 }
 bool general_fits(const FragmentShader& g, std::span<const TextureKind, kTextures> k) { for (u32 u = 0; u < kTextures; u++) if (g.textures >> u & 1) { int x = general_kind(k[u]); if (x < 0 || (x > 1 && g.flat_units >> u & 1)) return false; } return true; }
 u64 vertex_code(const State& s, u32& attributes, u32& units) {        // the same walk as vertex_raw

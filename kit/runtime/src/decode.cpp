@@ -91,10 +91,11 @@ bool texture_info(const State& s, u32 unit, bool vertex, TextureInfo& o) {
         u32 used = 0, minus = 0; for (u32 k = 0; k < 4; k++) if (f->from[k] >= R && f->from[k] <= A) { u32 bit = 1u << (f->from[k] - R); used |= bit; if (is_signed >> k & 1) minus |= bit; }
         if (minus == used) o.format = f->snorm; else if (minus && f->snorm != f->plain) { o.format = f->bytes == 4 && f->halves ? VK_FORMAT_R32G32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT; o.chip_format |= minus << kSigned; }
     } else if (f->plain == f->snorm) {}                                // a format that is always signed has no gamma
-    else if (gamma & 7 && !f->depth && !f->floats) {
+    else if (gamma && !f->depth && !f->floats) {                      // each of the four has its own bit; a constant stays what it is
+        if (to[0] == VK_COMPONENT_SWIZZLE_ZERO || to[0] == ONE) gamma &= 7; o.kind.gamma = (u8)gamma;
         bool rgb = (gamma & 7) == 7 && to[0] != R && to[0] != G && to[0] != B; for (u32 k = 1; k < 4; k++) rgb &= to[k] != A;      // Vulkan converts r, g and b of the memory, not of the result
-        if (f->convert == COPY8 && (gamma & 7) == 7) { o.format = VK_FORMAT_B8G8R8A8_SRGB; if (to[0] == R) { o.swizzle.a = VK_COMPONENT_SWIZZLE_A; } }       // few drivers have R8_SRGB: stored four times, the last one without gamma
-        else if (f->srgb && rgb) o.format = f->srgb; else o.kind.gamma = true;
+        if (f->convert == COPY8 && (gamma & 7) == 7) { o.format = VK_FORMAT_B8G8R8A8_SRGB; o.kind.gamma &= 8; if (to[0] == R) { o.swizzle.a = VK_COMPONENT_SWIZZLE_A; } }       // few drivers have R8_SRGB: stored four times, the last one without gamma
+        else if (f->srgb && rgb) { o.format = f->srgb; o.kind.gamma &= 8; }
     } else if (!vertex && (address >> 12 & 15) == 1 && !f->depth && !f->floats) o.kind.is_signed = true;
     o.kind.type = o.view; o.kind.compare = f->depth && !vertex && address >> 28 && kind != 3;
     u64 end = places(o, *f, [](const Place&) {}); if (end > 0x10000000) return false; o.bytes = (u32)end; return true;                                      // more than the chip's memory: nonsense

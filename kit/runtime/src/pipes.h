@@ -20,7 +20,7 @@ struct PipeKey {                                                      // everyth
 };
 static_assert(sizeof(PipeKey) == 16 + 14 * 4 + 8);
 struct Recipe {                                                       // the same without the shaders' text: numbers of the game's programs (vertex_code, fragment_code; both 0: a clear with a mask) and the registers their shaders depend on. May be given away
-    u64 vertex, fragment; u32 clip, branches, outputs, control, curve, results, alpha, two_sided, flat, fog, sprite, coordinates; u16 attribute[kAttributes]; u8 kind[kTextures];
+    u64 vertex, fragment; u32 clip, branches, outputs, control, curve, results, alpha, two_sided, flat, fog, sprite, coordinates; u16 attribute[kAttributes]; u8 kind[kTextures];     // kind: 0x80 | type | 8 compared | 16 signed; with gamma 0x80 | 0x20 | type (0 to 3) | 4, 8, 16: not red, green, blue | 0x40 alpha too, and then never compared or signed
     u32 formats[kTargets], depth_format, stencil_format, targets, topology, polygon, clamp, logic, factors, factors2, equations; u8 blend[kTargets], mask[kTargets];
     bool operator==(const Recipe& o) const { return !memcmp(this, &o, sizeof o); }
 };
