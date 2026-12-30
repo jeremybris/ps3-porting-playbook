@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: HDR for a scene in 8 bits that the game hands on from picture to picture
+Written by an AI (Claude). Nothing changes for a game that does not ask for it. Not seen on a real HDR display.
+- **`gpu::scene_follow`** (`gpu.h`), said before main begins, with the scene's size: the scene has 8 bits and two samples a pixel and is stored with the curve of sRGB. Glow is added to it, a second draw exposes it and cuts it off at white, a third copies it into one of two pictures, and the interface draws that one onto the screen a picture later, blended. None of the other kinds (`scene_curve`, `scene_graded`, `scene_place`) gets light through that.
+- Every picture of 1280x720 or of the scene's size that takes the scene on gets a twin with floats, and the draw is repeated from twin to twin (`follow_too`, `rsx.cpp`; the end of `light_scene.inc`). In the repeated draw a colour that the program cuts off at white (`_sat` on xyz, `MIN` with a constant 1) goes on (`above_white`, `shaders.cpp`). A twin counts until something else is written into its picture, by the chip or by the CPU.
+- What the game draws with stays its own. It is not bit for bit the same: where something transparent lies over light that is brighter than white, the scene is mixed with floats. In one recorded frame 0.1 % of the pixels were off by more than 8 of 255, all along a bright horizon.
+- With HDR off a recorded frame is byte for byte what it was before the change.
+- Test: `follow`, a scene made in the test, no game file; also with the general shaders. `--mutate follow`: 11 of 11 planted mistakes noticed.
+- `replay --follow WxH` draws a recorded frame that way. Known: `replay` ends with an access violation at the second of several frames, with and without this change (the renderer keeps a pointer to the first one's memory).
+- `run.py --mutate` can plant a mistake in an `.inc` or `.h` that `surfaces.cpp` takes in.
+
 ## 30 December 2026: HDR for a scene that has floats already, and in both halves of a split screen
 Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008. Nothing of it runs unless a game asks for it.
 - **`gpu::scene_tone`** (`gpu.h`, `light_scene.inc`, `rsx.cpp`, `shaders.cpp`): for a game that draws its scene into a picture of 1280x720 with 16-bit floats and brings it into the 8-bit picture for the screen by one last draw without blending (exposure, contrast, colours, grain). What is brighter than white gets lost in that draw's program, by `_sat`. With HDR the draw is made a second time into floats, with the clamps of whole colours (`xyz`) open; those of fewer components are shares or distances and stay, and so does alpha. Up to white both are the same; the signs come behind it. The game sets it before main begins (`game.cpp`).
