@@ -417,6 +417,13 @@ static void graded_too(Chip& c, State& s, u32 used) {
     const Bound was = c.bound; const u32 what = c.what; s32 part[4]; memcpy(part, c.sent.scissor, sizeof part); bool made = false; leave_pass(c); if (target) { c.bound.colour[0] = target; light_target = true; c.new_pictures = true; c.values_old = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); light_target = false; c.values_old = true; c.bound = was; c.what = what; }
     light_graded(c.bound, part, made); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
 }
+// A draw took the scene on in a game with scene_follow: once more, from twin to twin. That it goes into light stands in the state for as long: light_target is for what is drawn into `side`
+static void follow_too(Chip& c, State& s, u32 used) {
+    const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; for (u32 m = used & 0xFFFF; m; m &= m - 1) follow_source(c.unit[std::countr_zero(m)].image.imageView, c.unit[std::countr_zero(m)].image);
+    c.unit_bound |= used; for (u32 m = used; m; m &= m - 1) c.unit_components[std::countr_zero(m)] = 15;      // or textures() would take the game's own pictures again
+    c.bound.colour[0] = follow_target(); s.reg[0x1FEC >> 2] = curve | 0x30000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c);
+    s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; follow_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
 static bool draw(Chip& c, State& s, bool again) {
     static const bool test = getenv("TMX_SLOW_DRAW") || getenv("TMX_SKIP_DRAW"); if (test) { bool skip = false; draw_test(skip); if (skip) { chip_stats.draws++; return true; } }
     if (c.parts.empty() && c.inline_data.empty() && c.inline_indices.empty()) return false; chip_stats.draws++; if (c.condition == Chip::NEVER) { chip_stats.skipped++; return false; }
@@ -429,6 +436,7 @@ static bool draw(Chip& c, State& s, bool again) {
         return false; } if (!c.geo.count) { chip_stats.empty++; return false; }
     for (auto& p : c.geo.pieces) if (!s.memory->at(p.space, p.offset, 1) || (p.bytes && !s.memory->at(p.space, p.offset + p.bytes - 1, 1))) ONCE("rsx: vertices (attributes %X) lie at %X (%X bytes) of %s, where not everywhere is memory: what is missing is read as zero", p.attributes, p.offset, p.bytes, p.space ? "main memory" : "graphics memory");
     u32 used = units_used(c); textures(c, s, used); if ((scene_two_samples || scene_marked) && !again && light_due(c.bound.colour[0])) { bool glow = false; for (u32 m = scene_marked ? 0 : used & 0xFFFF; m; m &= m - 1) glow |= light_glow(c.unit[std::countr_zero(m)].image.imageView); if (!glow) { leave_pass(c); light_finish(); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } } if (s(0x17CC) & 1) room_for_query(c);
+    bool follows = false; if (scene_follow[0] && hdr::active && !again && !light_target && !(s(0xA74) & 1) && (s(0x324) & 0x10101) == 0x10101) { VkImageView v[kTextures]; u32 k = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[k++] = c.unit[std::countr_zero(m)].image.imageView; if (follow_due(c.bound, v, k)) { leave_pass(c); follows = follow_begin(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= STATE; } }
     fill_vertex(c, s); u32 n = fill_fragment(c, s); constexpr u32 tail = sizeof(FragmentBlock) - sizeof(FragmentBlock::constants), at_tail = sizeof(FragmentBlock::constants);
 
     // Memory: the vertices, indices and blocks of this draw in one piece. A block that did not change since the last draw stays where it is, unless room() had to begin new commands.
@@ -479,7 +487,7 @@ static bool draw(Chip& c, State& s, bool again) {
         moves_note(s, c.vs->place, c.vertex_now, c.vs->info.attributes, c.indexed, c.parts, { c.vs, r.buffer, c.sent_index_buffer, c.offsets[0], (u32)c.geo.topology, c.sent.cull, c.sent.front, c.geo.count, (u32)((c.geo.ready ? c.geo.got.at : index_at) / (c.geo.as_shorts ? 2 : 4)), c.geo.as_shorts ? -(s32)c.geo.lowest : 0, (u8)c.geo.as_shorts, c.geo.indexed, c.geo.restart }, c.vblock); if (std::abs(scene_view[0]) < 0.99f || std::abs(scene_view[1]) < 0.99f) scene_halves = true; }
     else if (moves_on && scene_waits() && c.bound.width == 1280 && c.bound.height == 720 && s(0xA74) & 1 && s(0xA70) & 1 && (std::abs(c.vblock.clip_scale[0]) < 0.99f || std::abs(c.vblock.clip_scale[1]) < 0.99f)) scene_halves = true;      // two players: the next picture is not drawn small either
     if (c.condition == Chip::ASK) c.end_condition(b);
-    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (hdr::active) {
+    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (follows) follow_too(c, s, used); else if (hdr::active) {
         if (scene_curve[0] && !light_target) { VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[n++] = c.unit[std::countr_zero(m)].image.imageView; if (light_put_due(c.bound, v, n)) { leave_pass(c); light_put_out(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } }
         if (scene_graded) graded_too(c, s, used); light_too(c, s, used); }
     return true;
