@@ -12,6 +12,10 @@ NOT_LOADED(cellSysutilAvc2LeaveChatRequest)
 NOT_LOADED(cellSysutilAvc2StartStreaming)
 NOT_LOADED(cellSysutilAvc2StopStreaming)
 NOT_LOADED(cellSysutilAvc2SetStreamingTarget)
+NOT_LOADED(cellSysutilAvc2Unload)
+NOT_LOADED(cellSysutilAvc2SetAttribute)
+NOT_LOADED(cellSysutilAvc2SetPlayerVoiceMuting)
+NOT_LOADED(cellSysutilAvc2GetPlayerVoiceMuting)
 // Microphones as the system lists them (cellSysutilAvconfExt): there is none
 LIB(cellAudioInGetAvailableDeviceInfo) { return 0; }                  // (room, list*): how many it wrote
 LIB(cellAudioInRegisterDevice) { return 0; }                          // (kind, name, options, settings): the number of the entry

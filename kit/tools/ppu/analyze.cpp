@@ -169,6 +169,11 @@ void find_code(Program& p, const std::set<u32>& extra) {
     if (p.set_jump) { p.set_jumps.insert(p.set_jump); for (u32 a = m.text; a < m.text_end; a += 4) if (u32 w = m.w(a); f_op(w) == 18 && !(w & 1) && jump_target(a, w) == p.set_jump) {
         u32 b = a - 4; if (m.code(b) && m.w(b) >> 16 == 0x3842) b -= 4; if (m.code(b) && m.w(b) >> 16 == 0x3C42) b -= 4;
         if (m.code(b) && m.w(b) == 0xF8410028) p.set_jumps.insert(b); else p.set_jump_lost.push_back(a);
+    }
+    // The other kind of stub names the whole address and jumps over the counter: ...; lis r11; addi r11, r11; mtctr r11; bctr
+    for (u32 a = m.text; a + 16 <= m.text_end; a += 4) if (m.w(a) >> 16 == 0x3D60 && m.w(a + 4) >> 16 == 0x396B && m.w(a + 8) == 0x7D6903A6 && m.w(a + 12) == 0x4E800420 && (m.w(a) << 16) + (u32)(int16_t)m.w(a + 4) == p.set_jump) {
+        u32 b = a - 4; if (m.code(b) && m.w(b) >> 16 == 0x3842) b -= 4; if (m.code(b) && m.w(b) >> 16 == 0x3C42) b -= 4;
+        if (m.code(b) && m.w(b) == 0xF8410028) p.set_jumps.insert(b); else p.set_jump_lost.push_back(a);
     } }
     // Every function shows further ones and may turn out to contain one; again until nothing is new.
     for (;;) {

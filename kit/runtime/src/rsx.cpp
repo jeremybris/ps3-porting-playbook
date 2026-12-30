@@ -177,10 +177,11 @@ static void pipe_key(Chip& c, const State& s, PipeKey& k) {
 
 // ---- dynamic state
 static bool has_stencil(const Chip& c) { return c.bound.depth && c.bound.depth->aspects & VK_IMAGE_ASPECT_STENCIL_BIT; }
-static void scissor(const Chip& c, const State& s, bool drawing, s32 (&to)[4]) {   // the chip never draws outside its scissor, its viewport rectangle (clears do) and the surface
+static void scissor(const Chip& c, const State& s, bool drawing, s32 (&to)[4]) {   // the chip never draws outside its scissor, its viewport rectangle (clears do) and the surface. The first two are counted from the window's corner (0x2B8), the surface's clip from the target's
     s32 x0 = 0, y0 = 0, x1 = (s32)c.bound.width, y1 = (s32)c.bound.height;
-    for (u32 m : { 0x200u, 0x8C0u, 0xA00u }) { if (m == 0xA00 && !drawing) break; s32 x = s(m) & 0xFFFF, w = s(m) >> 16, y = s(m + 4) & 0xFFFF, h = s(m + 4) >> 16; x0 = std::max(x0, x); y0 = std::max(y0, y); x1 = std::min(x1, x + w); y1 = std::min(y1, y + h); }
-    if (s(0x2BC)) ONCE("rsx: window clip rectangles (0x2BC = %X) are not used", s(0x2BC)); if (s(0x2B8)) ONCE("rsx: a window offset (%X) is not used", s(0x2B8));
+    for (u32 m : { 0x200u, 0x8C0u, 0xA00u }) { if (m == 0xA00 && !drawing) break; s32 x = s(m) & 0xFFFF, w = s(m) >> 16, y = s(m + 4) & 0xFFFF, h = s(m + 4) >> 16; if (m != 0x200) { x += s(0x2B8) & 0xFFFF; y += s(0x2B8) >> 16; } x0 = std::max(x0, x); y0 = std::max(y0, y); x1 = std::min(x1, x + w); y1 = std::min(y1, y + h); }
+    if (s(0x2BC)) ONCE("rsx: window clip rectangles (0x2BC = %X) are not used", s(0x2BC));
+    if (s(0x2B8) && (x1 <= x0 || y1 <= y0)) ONCE("rsx: a window offset (%X) leaves nothing of a draw or clear inside the surface's clip (%X, %X)", s(0x2B8), s(0x200), s(0x204));
     float sx = c.scale[0], sy = c.scale[1]; x1 = std::max(x0, x1); y1 = std::max(y0, y1);
     auto last = [](s32 v, float k, u32 all) { return std::min((s32)std::ceil((float)v * k), std::max(1, (s32)std::ceil((float)all * k - 0.5f))); };      // not behind the last pixel of the image, whose size is rounded (grown in surfaces.cpp): at 829 of 828.2 lines a clear went one line too far
     to[0] = (s32)std::floor(x0 * sx); to[1] = (s32)std::floor(y0 * sy); to[2] = std::max(0, last(x1, sx, c.bound.width) - to[0]); to[3] = std::max(0, last(y1, sy, c.bound.height) - to[1]);
@@ -486,7 +487,7 @@ static void clear_colour(const State& s, float (&to)[4]) {            // 0x1D90 
     to[0] = (x >> 16 & 255) / 255.f; to[1] = (x >> 8 & 255) / 255.f; to[2] = (x & 255) / 255.f; to[3] = (x >> 24) / 255.f;
 }
 static u32 clears_all(const State& s, u32 x) {                          // the targets of which nothing old is left after this clear: bits as for bind_targets
-    if (s(0x200) & 0xFFFF || s(0x204) & 0xFFFF || s(0x8C0) & 0xFFFF || s(0x8C4) & 0xFFFF || s(0x8C0) >> 16 < s(0x200) >> 16 || s(0x8C4) >> 16 < s(0x204) >> 16) return 0; const bool d16 = (s(0x208) >> 5 & 7) == 1;
+    if (s(0x2B8) || s(0x200) & 0xFFFF || s(0x204) & 0xFFFF || s(0x8C0) & 0xFFFF || s(0x8C4) & 0xFFFF || s(0x8C0) >> 16 < s(0x200) >> 16 || s(0x8C4) >> 16 < s(0x204) >> 16) return 0; const bool d16 = (s(0x208) >> 5 & 7) == 1;
     return ((x & 0xF0) == 0xF0 ? 15 : 0) | (x & 1 && (d16 || (x & 2 && (s(0x32C) & 0xFF) == 0xFF)) ? 16 : 0);
 }
 static void clear(Chip& c, const State& s, u32 x) {                         // 1 depth, 2 stencil, 0x10 red, 0x20 green, 0x40 blue, 0x80 alpha

@@ -177,6 +177,9 @@ BOTH(815, fs_utime, cellFsUtime) {  // (path, { last access, last change } in se
 LIB(cellFsReadWithOffset) { auto f = find(A(0)); if (!f || f->folder) return EBADF_; u64 n, r = transfer(*f, false, g + A(2), A64(3), A64(1), n); if (A(4)) st64(m + A(4), n); return r; }
 LIB(cellFsWriteWithOffset) { auto f = find(A(0)); if (!f || !f->write) return EBADF_; u64 n, r = transfer(*f, true, g + A(2), A64(3), A64(1), n); if (A(4)) st64(m + A(4), n); return r; }
 LIB(cellFsFGetBlockSize) { auto f = find(A(0)); if (!f) return EBADF_; st64(m + A(1), f->disc ? 2048 : 512); st64(m + A(2), f->disc ? 2048 : 4096); return OK; }
+LIB(cellFsGetBlockSize) {  // (path, bytes of a sector*, bytes of a block*): 2048 on the disc, 512 and 4096 on the console's hard disk (from memory)
+    const std::string n = NAME; std::wstring w; if (u64 r = host_path(n, false, w)) return r; if (!exists(w)) return ENOENT_; const bool disc = n.starts_with("/dev_bdvd"); st64(m + A(1), disc ? 2048 : 512); st64(m + A(2), disc ? 2048 : 4096); return OK;
+}
 LIB(cellFsGetFreeSize) { ULARGE_INTEGER n{}; CreateDirectoryW(wide(paths.user).c_str(), nullptr); GetDiskFreeSpaceExW(wide(paths.user).c_str(), &n, nullptr, nullptr); u64 k = std::min<u64>(n.QuadPart, 100ull << 30); st32(m + A(1), 4096); st64(m + A(2), k / 4096); return OK; }  // at most 100 GB, a size the console could have
 LIB(cellFsGetDirectoryEntries) {
     auto f = find(A(0)); if (!f || !f->folder) return EBADF_; u32 n = 0; AcquireSRWLockExclusive(&f->lock); for (; (n + 1) * 312 <= A(2) && f->next < f->list.size(); n++) { const Entry& e = f->list[f->next++]; put_stat(A(1) + n * 312, e.a, f->disc); put_name(A(1) + n * 312 + 52, e); } ReleaseSRWLockExclusive(&f->lock); st32(m + A(3), n); return OK;
