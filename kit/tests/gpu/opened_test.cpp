@@ -22,9 +22,9 @@ static std::vector<u8> older(const std::vector<u8>& v, u32 parameters) {
     for (u32 i = 0; i < 8; i++) w(i * 4, h[i]); w(part, n / 16); memcpy(&r[text], &v[32], n); return r;
 }
 template <class F> static bool soon(const F& f) { for (int i = 0; i < 1000; i++) { if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(10)); } return false; }
-static Pipe* draw(const std::vector<u8>& v, const std::vector<u8>& f, u32 blend) {       // what a draw with these two asks for
+static Pipe* draw(const std::vector<u8>& v, const std::vector<u8>& f, u32 blend, u32 branches = 0) {       // what a draw with these two asks for
     static auto text = std::make_unique<tmx::rt::gpu::TextMemory>(); static auto s = std::make_unique<State>(); memset((void*)s.get(), 0, sizeof(State)); s->memory = text.get(); Program p; if (!program_from(v.data(), p)) return nullptr; place_program(*s, p, text->text); if (!program_from(f.data(), p)) return nullptr; place_program(*s, p, text->text);
-    s->reg[0x1D60 >> 2] = p.control(); s->reg[0x220 >> 2] = 1; s->reg[0x208 >> 2] = 8; s->reg[0x1FF4 >> 2] = 0x3FFFFF; for (u32 i = 0; i < 16; i++) s->reg[(0x1740 >> 2) + i] = 0x42; TextureKind none[kTextures]; for (auto& k : none) k = { VK_IMAGE_VIEW_TYPE_2D }; std::span<const TextureKind, kTextures> kinds(none);
+    s->reg[0x1D60 >> 2] = p.control(); s->reg[0x220 >> 2] = 1; s->reg[0x208 >> 2] = 8; s->reg[0x1FF4 >> 2] = 0x3FFFFF; s->reg[0x1FF8 >> 2] = branches; for (u32 i = 0; i < 16; i++) s->reg[(0x1740 >> 2) + i] = 0x42; TextureKind none[kTextures]; for (auto& k : none) k = { VK_IMAGE_VIEW_TYPE_2D }; std::span<const TextureKind, kTextures> kinds(none);
     PipeKey k; memset(&k, 0, sizeof k); k.vertex = vertex_key(*s); k.fragment = fragment_key(*s, kinds); k.formats[0] = VK_FORMAT_B8G8R8A8_UNORM; k.targets = 1; k.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; k.mask[0] = 15; k.blend[0] = (u8)blend; if (blend) k.factors = k.factors2 = 1 | 1 << 16;
     return pipe_of(k, *s, kinds, vertex_part(*s, k.vertex), fragment_part(*s, kinds, k.fragment));
 }
@@ -36,7 +36,7 @@ int main(int n, char** a) {
         end(); return 0;
     }
     static State s{}; static tmx::rt::gpu::TextMemory none; s.memory = &none; chip_start(s, set); if (!device.device) return 2;
-    const auto v = vertex("MOV o0, v0; MOV o1, v3", 2), f = fragment("MOV R0, f1", 2), f2 = fragment("MUL R0, f1, f1", 7), other = fragment("ADD R0, f1, f1", 3); auto late = [] { return pipe_stats.late.load(); };
+    const auto v = vertex("MOV o0, v0; MOV o1, v3", 2), turns = vertex("MOV o0, v0; MOV o1, v3; BRB 5=1 :after; MOV o1, v2; :after; MOV o7, v1", 2), f = fragment("MOV R0, f1", 2), f2 = fragment("MUL R0, f1, f1", 7), other = fragment("ADD R0, f1, f1", 3); auto late = [] { return pipe_stats.late.load(); };
     if (undrawn) { program_opened(v.data()); need(soon([] { return pipe_stats.taken == 1; }), "one program is opened, nothing is drawn"); chip_stop(); need(store_has("programs_met"), "it is kept"); end(); return 0; }
     if (!again) {
         for (u32 parameters : { 1u, 400u }) { Program p; const auto o = older(v, parameters); need(program_from(o.data(), p) && !p.fragment && p.text == std::vector<u8>(v.begin() + 32, v.end()), parameters == 1 ? "the older head is known" : "also with more parameters before the text than a program of the newer form is long"); }
@@ -44,7 +44,8 @@ int main(int n, char** a) {
         for (int i = 0; i < 3; i++) for (auto* p : { &v, &f, &f2 }) program_opened(p->data()); need(pipe_stats.opened == 3, "three programs, opened three times each, count once each"); need(soon([] { return pipe_stats.taken == 3; }), "all three are new");
         if (!device.libraries) puts("this card has no general parts: a first draw waits here as it did"); else {
             need(soon([] { return pipe_stats.prepared >= 3; }), "their general parts are made without a draw"); u64 was = late(); Pipe* p = draw(v, f, 0); need(p && p->now && late() == was && pipe_stats.linked == 1, "the first draw of an opened program does not wait"); p = draw(v, f2, 0); need(p && p->now && late() == was, "nor does that of the other");
-            p = draw(v, other, 0); need(p && p->now && late() == was + 1, "a program that was never opened waits, as before (the test can tell)"); need(soon([] { return pipe_stats.swapped >= 2; }), "the exact pipelines come later"); }
+            program_opened(turns.data()); need(soon([] { return pipe_stats.prepared >= 4; }), "a program whose branches hang on register 0x1FF8 has general parts too"); Pipe* on = draw(turns, f, 0, 0x20), * off = draw(turns, f, 0, 0); need(on && off && on != off && on->now && off->now && late() == was, "neither way through it waits");
+            p = draw(v, other, 0); need(p && p->now && late() == was + 1, "a program that was never opened waits, as before (the test can tell)"); need(soon([] { return pipe_stats.swapped >= 4; }), "the exact pipelines come later"); }
     } else {
         need(soon([] { return pipe_stats.ready_after > 0; }), "the start's work is done"); if (device.libraries) need(soon([] { return store_has("ready"); }), "and written down"); Pipe* p = draw(v, f, 0); need(p && p->now && p->now != p->linked && late() == 0, "what was drawn the last time is there exactly"); if (device.libraries) { p = draw(v, f2, 1); need(p && p->now && late() == 0, "an opened program in a new state does not wait"); }
     }

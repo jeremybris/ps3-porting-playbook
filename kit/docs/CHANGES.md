@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: vertex programs that branch on register 0x1FF8 no longer wait
+Written by an AI (Claude). In an action game of 2008 the first look at a new place stopped the picture for up to 485 ms, although its card programs were handed over at the start.
+- **The reason:** `BRB` and `CLB` ask a bit of register 0x1FF8 (transform branch bits). The kit wrote the answer into the shader's text, so every value of the register made another shader, and draws that set it were kept out of the general parts altogether. Such a pipeline was compiled while its draw waited.
+- **General vertex shaders read the register now** (`VertexBlock::branches`), and such draws are joined out of general parts like all others. The exact shaders still have the answer in their text. In that game: first visit to two levels with nothing kept, 0 pipelines waited, the longest picture 57 and 36 ms.
+- Tests: `opened` (a program with such a branch, both ways, neither waits), `shader` (24 cases, "branch bits"; the reference knows both instructions now). With the change taken out both fail.
+
 ## 29 December 2026: a question before the first drawing can be seen
 Written by an AI (Claude). A game asked "install?" on its first start, over pictures that it had only flipped and never drawn on. The window stayed empty and the question took no key and no button: the game looked frozen.
 - **Every flip now says which memory the picture lies in** (`memory_of`, before `show`). Before, the renderer learned it from the first draw or texture and showed nothing until then, nor what lies over the game.

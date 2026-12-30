@@ -266,7 +266,7 @@ struct VertexTranslator {
     }
     Source operand_if(const VertexWords& i, int k, u32 v) { static const u8 use[32] = { 0, 1, 3, 5, 7, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 3, 0, 3, 3, 3, 0, 1, 1, 1, 1 }; return use[v] >> k & 1 ? operand(i, k) : Source{}; }
     string taken(const VertexWords& i) {                              // when does this jump, call or return happen? The condition counts for them even when the test bit (13) is off
-        u32 sc = i.scalar(); if (sc == S_BRB || sc == S_CLB) return (s(0x1FF8) >> i.bits(3, 23, 5) & 1) == i.bits(3, 28, 1) ? "true" : "false";      // no program of this game does it, so general shaders keep it in their text
+        u32 sc = i.scalar(); if (sc == S_BRB || sc == S_CLB) return general ? "(branches >> " + n(i.bits(3, 23, 5)) + " & 1u) == " + n(i.bits(3, 28, 1)) + "u" : (s(0x1FF8) >> i.bits(3, 23, 5) & 1) == i.bits(3, 28, 1) ? "true" : "false";
         Condition c{ "cc" + n(i.bits(0, 25, 1)), i.test(), {} }; for (int j = 0; j < 4; j++) c.swizzle[j] = (u8)i.bits(0, 8 - 2 * j, 2); if (c.test != 7 && c.test) cc[i.bits(0, 25, 1)] = true; return any(c);
     }
     // Jumps become if/else and loops when they are nested; all else goes through a list of numbered blocks.
@@ -310,7 +310,7 @@ struct VertexTranslator {
     string body_fetch;
     VertexShader run() {
         reach(); std::vector<Region> all; if (!calls && regions(all)) structured(all); else { calls = true; numbered(); }
-        string g = "#version 450\n// vertex program\nlayout(std140, set = 0, binding = 0) uniform VertexBlock { vec4 c[512]; ivec4 stream[16]; vec4 current[16]; vec4 clip_scale, clip_offset; int first_index, base_index; uint frequency_modulo, outputs_on; float point_size; };\n"
+        string g = "#version 450\n// vertex program\nlayout(std140, set = 0, binding = 0) uniform VertexBlock { vec4 c[512]; ivec4 stream[16]; vec4 current[16]; vec4 clip_scale, clip_offset; int first_index, base_index; uint frequency_modulo, outputs_on; float point_size; uint branches; };\n"
             "layout(std430, set = 0, binding = 2) readonly restrict buffer Vertices { uint data[]; };\n";
         for (u32 t = 0; t < 4; t++) if (textures >> t & 1) { u32 f = s(0x904 + t * 32), d = s(0x90C + t * 32) >> 31 ? f >> 4 & 15 : 2; g += "layout(set = 0, binding = " + n(19 + t) + ") uniform sampler" + (d != 2 || !(f >> 2 & 1) || !(s(0x90C + t * 32) >> 31) ? d == 3 ? "3D" : d == 1 ? "1D" : "2D" : "Cube") + " vertex_texture" + n(t) + ";\n"; }
         // what the fragment program may read, always all of it, so that every pair of shaders fits: 0 and 1 colours, 2 and 3 colours of the back, 4 fog, 5..14 texture coordinates
@@ -615,7 +615,7 @@ u32 curve_of(const State& s) { return (u32)stores_curve(s) | (u32)into_light(s) 
 VertexShader general_vertex(const State& s) { return VertexTranslator(s, true).run(); }
 FragmentShader general_fragment(const State& s) { static const TextureKind none[kTextures]{}; return FragmentTranslator(s, none, true).run(); }
 void general_values(const State& s, std::span<const TextureKind, kTextures> k, VertexBlock& v, FragmentBlock& f) {
-    for (u32 i = 0; i < kAttributes; i++) v.attribute[i][3] = s(0x1740 + i * 4) & 0xFF; v.outputs_on = s(0x1FF4); f.alpha_function = s(0x304) ? s(0x308) & 7 : 7; f.modes = (into_light(s) ? 0x10000u : 0u) | stores_curve(s) | ((s(0x208) & 31) < 11 || (s(0x208) & 31) > 13) << 1;
+    for (u32 i = 0; i < kAttributes; i++) v.attribute[i][3] = s(0x1740 + i * 4) & 0xFF; v.outputs_on = s(0x1FF4); v.branches = s(0x1FF8); f.alpha_function = s(0x304) ? s(0x308) & 7 : 7; f.modes = (into_light(s) ? 0x10000u : 0u) | stores_curve(s) | ((s(0x208) & 31) < 11 || (s(0x208) & 31) > 13) << 1;
     for (u32 a = 4; a < 14; a++) f.modes |= (s(0xB40 + (a - 4) * 4) & 1) << a; for (u32 i = 0; i < kTextures; i++) f.texture_scale[i][3] = (float)(k[i].gamma | k[i].is_signed << 4 | std::max(0, general_kind(k[i])) << 5);
 }
 bool general_fits(const FragmentShader& g, std::span<const TextureKind, kTextures> k) { for (u32 u = 0; u < kTextures; u++) if (g.textures >> u & 1) { int x = general_kind(k[u]); if (x < 0 || (x > 1 && g.flat_units >> u & 1)) return false; } return true; }
