@@ -174,9 +174,11 @@ static int random_test(u64 seed, u64 count) {
 }
 #include "surfaces_fixed.h"
 #include "gpu.h"
+#include "hdr.h"
 #include "surfaces_scene.h"
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0); std::string what = argc > 1 ? argv[1] : "fixed"; Settings s; float asked = 1; s.check = !getenv("NO_CHECK"); s.vsync = getenv("NO_VSYNC") == nullptr; s.scale = (float)atof(argc > (what == "random" ? 4 : 2) ? argv[what == "random" ? 4 : 2] : "1"); s.lines = 720; { const char* z = argc > (what == "random" ? 4 : 2) ? argv[what == "random" ? 4 : 2] : "1"; float across_ = 0; if (sscanf(z, "%fx%f", &across_, &s.scale) == 2) tmx::rt::picture_shape = across_ / s.scale * (16 / 9.f); else across_ = s.scale; if (what != "scene") { sizes(across_, s.scale); asked = s.scale; s.lines = (u32)lroundf(720 * s.scale); s.scale = 1; } else s.lines = 1080; } s.window_width = 640; s.window_height = 360;
+    const bool wide = getenv("WIDE") != nullptr; if (wide) { scene_wide[0] = scene_wide[1] = ~0u; tmx::rt::hdr::wish.on = tmx::rt::hdr::active = true; }      // WIDE=1 (with TMX_HDR_PRETEND=1): as with HDR, every picture of 8 bits has a twin with floats (wide_scene.inc); the game's memory has to come out the same
     if (!device_start(s)) { printf("no device\n"); return 2; } tools_start(); if (what == "random") random_test(strtoull(argv[2], nullptr, 0), strtoull(argv[3], nullptr, 0)); else if (what == "sync") sync_test(); else if (what == "unwatched") unwatched_test(); else if (what == "scene") scene_test(s.scale); else { Settings f = s; f.scale = asked; fixed_test(f); } tools_stop(); device_stop(device.properties.vendorID == 0x8086); CHECK(statistics.images == 0 && statistics.blocks == 0 && statistics.bytes == 0, "left over: %llu images, %llu blocks, %llu bytes", statistics.images, statistics.blocks, statistics.bytes); if (what != "sync") CHECK(validation_messages == 0, "%u messages of the validation layer", validation_messages);
     printf(wrong ? "%d WRONG\n" : "right\n", wrong); return wrong ? 1 : 0;
 }

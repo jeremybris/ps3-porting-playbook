@@ -31,7 +31,7 @@ static void floats_turn(bool on) {                                     // the pl
 static void light_picture() {                                          // a picture is over
     light_flush(); lit_scene.from = lit_scene.now = nullptr; lit_scene.done = lit_scene.over = lit_scene.looked = false; const bool on = light_wanted(); if (on != lit_scene.on) { lit_scene.on = on; now_stamp = 0; if (scene_place != ~0u) floats_turn(on); if (!on) light_drop(); else log("graphics: the scene keeps its light above white (%s)", hdr::active ? "HDR" : "colours"); }
 }
-bool light_is_side(const Image* i) { return i && (i == &lit_scene.side || (scene_floats && in_floats(*static_cast<const Surface*>(i)))); }    // rsx.cpp: what is drawn there must keep its alpha in range (shaders.cpp, into_light)
+bool light_is_side(const Image* i) { return i && (i == &lit_scene.side || (!wides.empty() && wide_twin(i)) || (scene_floats && in_floats(*static_cast<const Surface*>(i)))); }    // rsx.cpp: what is drawn there must keep its alpha in range (shaders.cpp, into_light)
 bool light_due(const Image* target) { return lit_scene.on && target && lit_scene.from == target && lit_scene.now && !lit_scene.done; }      // the finished scene lies in target, and its light has not been put in yet
 bool light_glow(VkImageView looked_at) { for (Surface* x : surfaces) if (x != lit_scene.of && x != lit_scene.from) for (const Look& l : x->kept.looks) if (l.view == looked_at) return true; return false; }      // it looks at something that was drawn: no sign does that as the first
 // After a draw into b that looked at the picture behind looked_at: has it taken the scene on? 1 or 2 (above), and the same draw is wanted into `target`, for 1 from `source` in place of what it looked at
