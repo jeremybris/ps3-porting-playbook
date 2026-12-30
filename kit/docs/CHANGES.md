@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 30 December 2026: the last line of the log says why
+Written by an AI (Claude).
+- **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.
+- Test: `failures` compares the last line with the reason, with one planted mistake.
+
 ## 30 December 2026: where the time of an SPU goes
 Written by an AI (Claude).
 - **`TMX_SPU_WHERE=SECONDS`** (`spu_threads.cpp`): from then on each SPU's time from one transfer command to the next is added up by the address and kind of the first, and the log lists the 24 dearest places of each SPU at its end: share, how often, microseconds each. The same place 130 million times at 0.1 us is a wait; 700,000 times at 17 us is work. An SPU that is "100 % busy" can be either, and samples of functions did not tell them apart. Off, it costs one comparison a command. It counts from command to command, so a wait without any transfer is added to the command before it.
