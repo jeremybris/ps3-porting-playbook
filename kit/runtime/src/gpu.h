@@ -59,7 +59,7 @@ struct VertexBlock {                                                  // std140
     float current[kAttributes][4];                                    // the value of attributes that are switched off (registers 0x1C00.. and the other immediate forms, already as floats)
     float clip_scale[4], clip_offset[4];                              // position.xyz = position.xyz * clip_scale.xyz + position.w * clip_offset.xyz : from the chip's viewport to Vulkan's. decode with viewport() below
     s32 first_index, base_index; u32 frequency_modulo, outputs_on;        // gl_VertexIndex counts from 0; the element used is first_index + gl_VertexIndex for draws without indices. register 0x173C (base index) is already in the indices
-    float point_size; u32 branches; float unused2[2];                  // branches: register 0x1FF8, which branches of a vertex program are taken (general shaders)
+    float point_size; u32 branches, clip_modes; float unused2;         // general shaders: register 0x1FF8, which branches of a vertex program are taken; register 0x1478, which user clip planes are on and which side of each stays
 };
 struct FragmentBlock {                                                // std140
     float constants[512][4];                                          // the constants embedded in the program text, in order of appearance (FragmentShader::constants)
@@ -79,6 +79,8 @@ FragmentShader translate_fragment(const State&, std::span<const TextureKind, kTe
 // General shaders: one for a program, whatever the vertex formats, the outputs that are on (0x1FF4), the targets, the alpha test, sRGB, two-part texture coordinates, gamma and signs of textures are.
 // Those are values in the blocks (general_values), so these shaders can be made before anything is drawn. A little slower than the others, same results.
 u32 curve_of(const State&); VertexShader general_vertex(const State&); FragmentShader general_fragment(const State&); bool general_fits(const FragmentShader& general, std::span<const TextureKind, kTextures>);   // false: a unit has a picture that the general shader does not expect there
+// How many user clip planes a general vertex shader needs for these modes (register 0x1478) and what the program writes (VertexShader::outputs): up to the last one that can cut something. A distance that the program does not write is 0, the third 1: only that one, turned round, cuts
+inline u32 clip_planes(u32 modes, u32 outputs) { u32 all = 0; for (u32 p = 0; p < 6; p++) if (u32 mode = modes >> (p * 4) & 3; mode && (outputs >> (6 + p) & 1 || (p % 3 == 2 && mode == 1))) all = p + 1; return all; }
 void general_values(const State&, std::span<const TextureKind, kTextures>, VertexBlock&, FragmentBlock&);
 // A number for the program itself: without registers and without the constants inside the text. Also what it reads: attributes and texture units; units and inputs
 u64 vertex_code(const State&, u32& attributes, u32& units); u64 fragment_code(const State&, u32& units, u32& inputs);
