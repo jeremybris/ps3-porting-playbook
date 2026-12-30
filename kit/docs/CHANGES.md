@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 30 December 2026: one package for a game with and without its update
+Written by an AI (Claude). Found in a shooter of 2012 whose update most players do not have.
+- **`game_update.txt`** beside `game.txt`: the same port made from the update. One program and one package hold both, and the player's files decide which one the setup makes (`docs/INTERFACE.md`, `[update]`). A port without that file is made as before.
+- **The setup.** The update is an optional line with "Leave out" beside it. It is found when RPCS3 has it installed or when it lies in `updates or DLC`; the search goes on for 4 s when only the update is missing. Put there later, it is offered once at the next start. With RecompLauncher the input is optional: what is picked or lies in `updates or DLC` is used, one that is only installed in RPCS3 is named and not used.
+- **Program and code of different versions** ended before with "jump to an address without a function, ctr 0". `main.cpp` compares the entry of the EBOOT with the one of the translated code and says what is wrong.
+- **DLC that needs a bought licence** is left out when the setup or Repair copies an update too, not only when it comes from `updates or DLC` (`locked_dlc_left_out`, now in `runtime/src/licence.h`).
+- `check_release.py` looks at every recipe in the package: its list of native loops, and that every list it names is packed.
+- Not tried: a real package of such an update (.pkg), only made-up heads. Not tried in RecompLauncher itself, only started as it does.
+
 ## 29 December 2026: setjmp behind a stub that names the whole address; a game on the hard disk
 Written by an AI (Claude). Found in an action game of 2008 with three TOCs.
 - **A longjmp "which this thread has not set", in a program with several TOCs.** The linker writes two kinds of stub for calls into code with another TOC. The kit knew the one that ends with `b setjmp`. The other names the whole address: `std r2, 0x28(r1); addis r2; addi r2; lis r11; addi r11; mtctr r11; bctr`. Who called setjmp over it kept no place to come back to. Here that was the error handling of Lua, and the first level ended while it was loaded. `analyze.cpp` now knows both; the first lines of `translate_game.py` say how many `stubs to setjmp` there are, and `NOT UNDERSTOOD` names a jump to setjmp of any other kind.

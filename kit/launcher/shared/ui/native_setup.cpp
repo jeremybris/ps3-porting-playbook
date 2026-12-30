@@ -532,6 +532,7 @@ enum Hot : int {
   kGetOptional = 431,
   kOptions = 432,
   kLink = 450,     // + number
+  kLeaveOut = 480,  // + slot
   kOther = 500,    // + slot * 20 + number
 };
 
@@ -1330,6 +1331,12 @@ float SetupWindow::DrawFound(ID2D1RenderTarget* rt, bool measure, float y) {
       hot_.push_back({id, D2D1::RectF(right - change_w, cy - 4.0f, right, cy + 26.0f), true});
       Text(rt, measure, "Change...", f_small_.Get(), right - 56.0f, cy + 3.0f, 60.0f,
            hover_ == id ? theme_.text : theme_.accent, true);
+      if (slot.optional && !slot.leave_out.empty() && !path.empty()) {
+        const int off = kLeaveOut + int(i);
+        hot_.push_back({off, D2D1::RectF(right - change_w, cy + 26.0f, right, cy + 50.0f), true});
+        Text(rt, measure, slot.leave_out, f_small_.Get(), right - 56.0f, cy + 27.0f, 60.0f,
+             hover_ == off ? theme_.text : theme_.accent, true);
+      }
     }
     const float line_top = cy;
     cy += Text(rt, measure, slot.label + (slot.optional ? "  (optional)" : ""), f_strong_.Get(), tx, cy, text_w,
@@ -2021,7 +2028,7 @@ void SetupWindow::Script() {
       sscanf(rest.c_str(), "%*s %d %d", &a, &b);
       id = rest == "again" ? int(kLookAgain) : rest == "stop" ? int(kLookStop) : rest == "install" ? int(kPrimary)
            : rest == "cancel" ? int(kSecondary) : rest == "extra" ? int(kToggleExtra)
-           : rest.starts_with("other") ? kOther + a * 20 + b : rest == "get" ? int(kGet) : rest == "optional" ? int(kGetOptional)
+           : rest.starts_with("other") ? kOther + a * 20 + b : rest.starts_with("leave") ? kLeaveOut + a : rest == "get" ? int(kGet) : rest == "optional" ? int(kGetOptional)
            : rest == "options" ? int(kOptions) : rest.starts_with("link") ? kLink + a : int(kNone);
       ComPtr<IWICImagingFactory> wic;  // the page as it is now, so that everything lies where it is drawn
       ComPtr<IWICBitmap> probe;
@@ -2279,6 +2286,18 @@ void SetupWindow::OnClick(int id) {
     if (!test_ && setup::test.script.empty()) {  // a test only says it
       ShellExecuteW(hwnd_, L"open", fs::u8path(page).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
+    return;
+  }
+  if (id >= kLeaveOut && id < kLeaveOut + int(options_.discs.size())) {
+    const size_t slot = size_t(id - kLeaveOut);
+    REXLOG_INFO("Setup: choice {} is left out", slot);
+    choices_.discs[slot].clear();
+    alike_[slot].clear();
+    seen_[slot].clear();
+    checks_[slot] = {};
+    checked_[slot] = false;
+    UpdateSpace();
+    InvalidateRect(hwnd_, nullptr, FALSE);
     return;
   }
   if (id >= kChange && id < kChange + int(options_.discs.size())) {

@@ -6,8 +6,11 @@ Every build script does the second one by itself.
 
 A line is `name = value` below a line `[section]`. What stands behind ` ;` is explanation. A name or a section that is not known here is refused with its line, and so is a value of the wrong form;
 one that is missing is named with the line of its section. Nothing is guessed. SECTIONS says all there is; both readers have the same table, and tests/game_file compares them.
-A list that is named has to be there, else every script stops: a game never goes without one of its lists unnoticed. docs/INTERFACE.md explains every name."""
-import re, sys
+A list that is named has to be there, else every script stops: a game never goes without one of its lists unnoticed. docs/INTERFACE.md explains every name.
+
+A game with an update that not every player owns can be made from either: game_update.txt beside game.txt says what is different with the update. Each section in it takes the place of the one with the same head
+in game.txt, or comes to it ([update]). The program holds both texts and goes by one of them (runtime/src/game_file.h). PORT_UPDATE=1 in the environment: the scripts work on the version with the update."""
+import os, re, sys
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent / 'spu')); from natives import entries, natives, repairs
 # section: (how many: 1 = exactly one, 0 = at most one, + = at least one, * = any number;  has the section a name of its own?;  its names: name -> (1 = needed, 0 = may be missing, * = any number of lines;  form))
@@ -155,9 +158,47 @@ def load(path):
     try: t = p.read_bytes().decode('utf-8')
     except UnicodeDecodeError as e: raise Wrong(f'{p.name}, line {p.read_bytes()[:e.start].count(b"\n") + 1}: not UTF-8')
     return Game(t, p.name)
+OVER = 'game_update.txt'
+def sections_of(text):                                                 # [(head, lines)], what stands before the first section has the head ''
+    o = [('', [])]
+    for l in text.removeprefix('\ufeff').replace('\r\n', '\n').split('\n'):
+        m = re.match(r'[ \t]*(\[[^\]]*\])', l); o += [(m[1], [l])] if m else []
+        if not m: o[-1][1].append(l)
+    return o
+def with_update(base, over):                                           # the whole text of the version with the update
+    b, u = sections_of(base), sections_of(over); heads = [h for h, _ in u if h]
+    if any(x.split(' ;')[0].strip() and x.strip()[:1] != ';' for x in u[0][1]): raise Wrong(f'{OVER}: something stands before the first [section]')
+    for h in heads:
+        if heads.count(h) > 1: raise Wrong(f'{OVER}: {h} stands there twice')
+        if h != '[update]' and h not in [x for x, _ in b]: raise Wrong(f'{OVER}: {h} is not in game.txt')
+    if '[update]' not in heads or any(h == '[update]' for h, _ in b): raise Wrong(f'{OVER} is for a game that also runs without its update: [update] has to stand there, and not in game.txt')
+    new = dict(u); return '\n'.join(l for h, x in b for l in new.get(h, x)) + '\n' + '\n'.join(new['[update]']) + '\n'
+def both(folder='.'):
+    """(the game of the disc, the one with the update or None)"""
+    p = Path(folder); g = load(p / 'game.txt'); o = p / OVER
+    if not o.is_file(): return g, None
+    t = with_update(g.text, o.read_bytes().decode('utf-8'))
+    try: u = Game(t, 'game.txt')
+    except Wrong as e: raise Wrong(f'with {OVER}: {e}')
+    same = [(a, k) for a in ('game', 'system', 'disc') for k in SECTIONS[a][2] if getattr(g, a)[k] != getattr(u, a)[k]]
+    if same: raise Wrong(f'{OVER}: {same[0][1]} in [{same[0][0]}] has to be the same in both')
+    if [x.name for x in g.programs] != [x.name for x in u.programs]: raise Wrong(f'{OVER}: the programs have to have the same names in both')
+    if [(x.name, *(x[k] for k in SECTIONS['library'][2])) for x in g.libraries] != [(x.name, *(x[k] for k in SECTIONS['library'][2])) for x in u.libraries]: raise Wrong(f'{OVER}: the libraries have to be the same in both')
+    mine = {x.file.lower() for x in g.programs} | {x.code for x in g.programs} | {x.spu.lower() for x in g.programs}
+    for x in u.programs:
+        for k in ('file', 'code', 'spu'):
+            if x[k].lower() in mine: raise Wrong(f'{OVER}: {k} of [program {x.name}] is the same as in game.txt: both versions lie beside each other')
+    old = {last(n).lower(): n for _, _, n in g.named()}
+    for _, k, n in u.named():
+        if old.get(last(n).lower(), n) != n: raise Wrong(f'{OVER}: {k} names a list called {last(n)}, as game.txt does with another one: every list needs a name of its own')
+    return g, u
 def of(folder='.'):
-    """The game of this folder; a mistake ends the script with its line."""
-    try: return load(Path(folder) / 'game.txt')
+    """The game of this folder; a mistake ends the script with its line. PORT_UPDATE=1: the version with the update."""
+    try:
+        if os.environ.get('PORT_UPDATE', '0') == '0': return load(Path(folder) / 'game.txt')
+        u = both(folder)[1]
+        if not u: raise Wrong(f'PORT_UPDATE is set, but there is no {OVER}')
+        return u
     except Wrong as e: sys.exit(str(e))
 
 # ---- what the compiler needs
@@ -208,20 +249,36 @@ def names_h(g):                                                        # for lau
     return ('// Made from game.txt by tools/game_file.py: do not change it here\n' + f'#define GAME_NUMBERS {",".join(map(str, v))}\n' + d('GAME_TITLE', g.game.title) + d('GAME_PRODUCT', g.game.title + ' (PC port)') + d('GAME_VERSION', g.game.version) + d('GAME_PROGRAM', g.game.program) + d('GAME_PROGRAM_FILE', g.game.program + '.exe') + d('GAME_ICON', g.game.icon))
 def make(folder='.', to=None):
     """Writes all that. Returns the game."""
-    folder = Path(folder); to = Path(to) if to else folder / 'build/made'; g = of(folder); kit = Path(__file__).resolve().parents[1]
-    for x, k, n in g.named():
-        if not (folder / n).is_file(): sys.exit(f'game.txt, line {x.lines[k]}: {k} names {n}, but it is not there')
-    write(to / 'game_text.cpp', '// Made from game.txt by tools/game_file.py: do not change it here\nnamespace tmx { extern const char* const kGameText; const char* const kGameText =\n' + '\n'.join('    ' + c_text(l) for l in re.sub(r'(?m)(?:^|[ \t]);.*$', '', g.text.removeprefix('\ufeff').replace('\r\n', '\n')).splitlines(keepends=True)) + ';\nextern const char* const kGameLists[]; const char* const kGameLists[] = { ' + ', '.join(map(c_text, lists_text(g, folder))) + ' }; }\n')
-    write(to / 'parts.inc', parts_inc(g)); write(to / 'spu_natives.inc', natives_inc(g, folder)); write(to / 'pictures.inc', pictures_inc(g)); write(to / 'launcher_names.h', names_h(g)); write(to / 'prepare.txt', recipe(g, (kit / 'launcher/code/prepare.txt').read_text('utf8')))
-    return g
+    folder = Path(folder); to = Path(to) if to else folder / 'build/made'
+    try: g, u = both(folder)
+    except Wrong as e: sys.exit(str(e))
+    first = u if os.environ.get('PORT_UPDATE', '0') != '0' else g; kit = Path(__file__).resolve().parents[1]
+    if not first: sys.exit(f'PORT_UPDATE is set, but there is no {OVER}')
+    for v in (g, u):
+        for x, k, n in v.named() if v else ():
+            if not (folder / n).is_file(): sys.exit(f'game.txt, line {x.lines[k]}: {k} names {n}, but it is not there' if v is g else f'{OVER}: {k} names {n}, but it is not there')
+    text = lambda v: '\n'.join('    ' + c_text(l) for l in re.sub(r'(?m)(?:^|[ \t]);.*$', '', v.text.removeprefix('\ufeff').replace('\r\n', '\n')).splitlines(keepends=True)); lists = lambda v: ', '.join(map(c_text, lists_text(v, folder)))
+    write(to / 'game_text.cpp', '// Made from game.txt by tools/game_file.py: do not change it here\nnamespace tmx { extern const char* const kGameText; const char* const kGameText =\n' + text(g) + ';\nextern const char* const kGameLists[]; const char* const kGameLists[] = { ' + lists(g) + ' };\n'
+          + 'extern const char* const kGameTextUpdate; const char* const kGameTextUpdate =' + ('\n' + text(u) if u else ' nullptr') + ';\nextern const char* const kGameListsUpdate[]; const char* const kGameListsUpdate[] = { ' + (lists(u) if u else 'nullptr') + ' };\nextern const bool kGameUpdateFirst; const bool kGameUpdateFirst = ' + ('false' if first is g else 'true') + '; }\n')
+    template = (kit / 'launcher/code/prepare.txt').read_text('utf8'); made = lambda v: {'parts.inc': parts_inc(v), 'spu_natives.inc': natives_inc(v, folder), 'pictures.inc': pictures_inc(v), 'launcher_names.h': names_h(v)}; mine = made(g)
+    if u:                                                              # one program for both: what is compiled into it cannot differ
+        for n, t in made(u).items():
+            if t != mine[n]: sys.exit(f'{OVER}: {n}, which is made from the game, would be another one with the update, and the program holds only one')
+    for n, t in mine.items(): write(to / n, t)
+    write(to / 'prepare.txt', recipe(g, template)); second = to / 'prepare_update.txt'
+    if u: write(second, recipe(u, template))
+    elif second.exists(): second.unlink()
+    return first
 
 if __name__ == '__main__':
     import where; a = sys.argv[1:] or ['check']
     if a[0] == 'made' and len(a) < 3: where.enter(); make('.', a[1] if len(a) > 1 else None)
     elif a == ['check']: where.need_game(); sys.stdout.reconfigure(encoding='utf8'); print(of(where.GAME).dump(), end='')
     elif a[0] == 'value' and len(a) == 2:                               # for make_release.ps1: value game.program; value lists: those for the translators; value named: all
-        g = of(where.need_game()); sys.stdout.reconfigure(encoding='utf8')
-        if a[1] in ('lists', 'named'): [print(n) for n in (g.lists() if a[1] == 'lists' else [n for _, _, n in g.named()])]      # nothing at all if there is none
+        try: g, u = both(where.need_game())
+        except Wrong as e: sys.exit(str(e))
+        sys.stdout.reconfigure(encoding='utf8')
+        if a[1] in ('lists', 'named'): [print(n) for n in dict.fromkeys(n for v in (g, u) if v for n in (v.lists() if a[1] == 'lists' else [n for _, _, n in v.named()]))]      # nothing at all if there is none
         else: print(getattr(getattr(g, a[1].split('.')[0]), a[1].split('.')[1]) or '')
     elif a == ['schema']: print(schema(), end='')
     else: sys.exit(__doc__)

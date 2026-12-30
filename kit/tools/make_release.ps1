@@ -52,6 +52,7 @@ Copy-One (Join-Path $Built 'bin\libshaderc_shared.dll') (Join-Path $Out 'bin\lib
 Copy-One (Join-Path $LauncherSource 'third_party\sdl3\gamecontrollerdb.txt') (Join-Path $Out 'bin\gamecontrollerdb.txt')      # controllers SDL does not know by itself
 # A program that is older than its sources is not what anybody wants to give away
 $from = "$LauncherSource\src", "$LauncherSource\shared", "$LauncherSource\packaging\LICENCES.txt", "$RuntimeSource\src", $Include, "$LauncherSource\overlay", "$LauncherSource\code\parts.h", "$LauncherSource\code\parts_all.h", "$LauncherSource\code\parts.cpp", "$Project\game.txt", "$Project\src", "$Project\launcher"
+if (Test-Path -LiteralPath "$Project\game_update.txt") { $from += "$Project\game_update.txt" }
 foreach ($f in Get-Value 'named') { if (-not (Test-Path -LiteralPath (Join-Path $Project $f))) { throw "game.txt names $f, but it is not there" }; $from += Join-Path $Project $f }      # its lists: part of the program (pipelines, native loops, what the log says of them)
 # Get-ChildItem -Recurse on a single file looks for its name in the whole folder around it (also in what tests left in build\), so a file is taken as it is and only a folder is searched
 $newest = $from | ForEach-Object { $i = Get-Item -LiteralPath $_ -ErrorAction Stop; if ($i.PSIsContainer) { Get-ChildItem -LiteralPath $_ -Recurse -File } else { $i } } | Where-Object Extension -in '.cpp', '.h', '.inc', '.txt', '.json' | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -84,6 +85,7 @@ Add-Folder (Join-Path $t 'code\include') | Out-Null
 Copy-Item -Recurse (Join-Path $Include '*') (Join-Path $t 'code\include')
 foreach ($f in 'parts.h', 'parts_all.h', 'module.cpp') { Copy-One (Join-Path $LauncherSource "code\$f") (Join-Path $t "code\split\$f") }
 foreach ($f in 'parts.inc', 'spu_natives.inc', 'prepare.txt') { Copy-One (Join-Path $Made $f) (Join-Path $t "code\split\$f") }      # which parts there are, and the recipe for them
+if (Test-Path -LiteralPath "$Project\game_update.txt") { Copy-One (Join-Path $Made 'prepare_update.txt') (Join-Path $t 'code\split\prepare_update.txt') }      # the recipe when the player has the update
 Copy-Item -Recurse (Join-Path $LauncherSource 'code\include') (Join-Path $t 'code\split\include')
 # Only when the runtime has the step: a runtime without it would start the game instead
 $inside = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Program)); $knows = $inside.Contains('TMX_SHADER_PROGRESS') -and $inside.Contains('TMX_BUILD_SHADERS')

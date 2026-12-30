@@ -37,6 +37,7 @@ def everything(work, plain, with_update, stand_in):
         def has(s, f): p = s.game / f; return p.read_bytes() if p.is_file() else None
     # ---- saved games
     p = Port('new'); say(p.start() and p.saves.is_dir() and f'saves={p.saves.as_posix()}' in p.said, 'the folder is made and used', p.said); say(p.new.is_dir() and ID in (p.new / 'READ ME.txt').read_text('utf8'), 'the folder for updates and DLC is made, and says what it is for', p.said)
+    r = p.new / 'READ ME.txt'; now = r.read_bytes(); r.write_bytes(now.split(b'\r\n')[0] + b'\r\n\r\nWhat an older version said.\r\n'); p.start(); say(r.read_bytes() == now, 'the text of an older version of the port is replaced'); r.write_bytes(b'a note of the player'); p.start(); say(r.read_bytes() == b'a note of the player', 'a text of the player is not')
     p = Port('old'); old = p.at / 'user/dev_hdd0/home/00000001'; files = {'savedata/ONE/DATA': b'1', 'savedata/TWO/DATA': b'2', 'trophy/SET/TROPHIES.TXT': b'3'}
     for n, d in files.items(): (old / n).parent.mkdir(parents=True); (old / n).write_bytes(d)
     (p.saves / 'savedata/TWO').mkdir(parents=True); (p.saves / 'savedata/TWO/DATA').write_bytes(b'newer'); p.start(); say([(p.saves / n).read_bytes() for n in files] == [b'1', b'newer', b'3'], 'older saves are copied, and nothing is written over', p.said); say(all((old / n).read_bytes() == d for n, d in files.items()), 'and stay where they were', p.said)

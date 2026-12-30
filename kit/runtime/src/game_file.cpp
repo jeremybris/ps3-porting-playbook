@@ -1,5 +1,6 @@
 // The reader of game.txt for the program: see game_file.h, and tools/game_file.py for the same in Python with all explanations. Both give the same words for the same mistake.
 #include "game_file.h"
+#include <atomic>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -131,6 +132,12 @@ string read_game_file(string_view text, GameFile& o, string* dump) {
 }
 string game_file_schema() { string s; for (auto& k : kinds()) for (auto& x : k.keys) s += string(k.name) + " " + k.many + " " + (k.named ? "1" : "0") + " " + x.name + " " + x.many + " " + x.form + "\n"; return s; }
 void (*game_file_tell)(const char*) = [](const char* what) { MessageBoxA(nullptr, (string("This program was put together wrongly and cannot start.\n\n") + what).c_str(), "game.txt", MB_ICONERROR | MB_SETFOREGROUND); };
-const GameFile& game_file() { static const GameFile f = [] { GameFile x; if (string e = read_game_file(kGameText, x); !e.empty()) { fprintf(stderr, "%s\n", e.c_str()); fflush(stderr); if (HANDLE h = GetStdHandle(STD_ERROR_HANDLE); !h || h == INVALID_HANDLE_VALUE || GetFileType(h) == FILE_TYPE_UNKNOWN) game_file_tell(e.c_str()); TerminateProcess(GetCurrentProcess(), 3); } return x; }(); return f; }      // a program with a window has no stderr that anybody reads
+static GameFile right_or_end(const char* text) { GameFile x; if (string e = read_game_file(text, x); !e.empty()) { fprintf(stderr, "%s\n", e.c_str()); fflush(stderr); if (HANDLE h = GetStdHandle(STD_ERROR_HANDLE); !h || h == INVALID_HANDLE_VALUE || GetFileType(h) == FILE_TYPE_UNKNOWN) game_file_tell(e.c_str()); TerminateProcess(GetCurrentProcess(), 3); } return x; }      // a program with a window has no stderr that anybody reads
+bool can_update() { return kGameTextUpdate != nullptr; }
+const GameFile& version_of(bool update) { if (update && can_update()) { static const GameFile u = right_or_end(kGameTextUpdate); return u; } static const GameFile d = right_or_end(kGameText); return d; }
+static std::atomic<bool>& updated() { static std::atomic<bool> v = [] { const char* e = getenv("TMX_GAME_VERSION"); return can_update() && (e && *e ? !strcmp(e, "update") : kGameUpdateFirst); }(); return v; }
+bool plays_update() { return updated(); }
+void play_version(bool update) { updated() = update && can_update(); }
+const GameFile& game_file() { return version_of(updated()); }
 string folder_of_game() { return "/dev_hdd0/game/" + game_file().title_id; }
 }

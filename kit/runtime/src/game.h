@@ -1,6 +1,7 @@
 // What a game adds to the runtime: one struct of functions. The game fills in what it has (a source of its own with `static const bool on = [] { game.flip = ...; return true; }();`), before main begins;
 // everything may be missing, and then the runtime does without. What a game says in words and numbers is in its game.txt (game_file.h). The runtime never names a game and includes none of its headers.
 #pragma once
+#include "licence.h"
 #include <atomic>
 #include <tmx/ppu.h>
 #include <span>
@@ -21,7 +22,6 @@ inline constinit u32 long_waits_sleep = 0;                             // what r
 inline bool rate_by_signal = false;                                   // the game measures the time of its pictures itself and asks for the next one when the display's signal comes: then a higher rate is a faster signal, and nothing else is held or changed. The game follows with its own step of time in rate_changed. The count of beats and both functions for them come faster too. To be filled before main
 inline bool no_pointer_in_fullscreen = false;                       // the mouse pointer is never over the whole screen, not in menus and questions either, where a click still hits what lies under it. For a game that is played with a controller
 inline bool exact_counts = false;                                          // counted pixels in the library's own place for reports are answered exactly too, all together with one wait, and not with the value the place had before. For a game that gives a place to another object in the next picture: the old value is that object's (glows of lamps far too strong, the picture white). TMX_EXACT_REPORTS=0 or 1 to compare
-inline bool locked_dlc_left_out = false;                               // files that need the licence of who bought them (np.cpp) are not taken in from "updates or DLC" (brought.cpp), and the player is told. For a game that finds them and calls them damaged at every start
 struct GameFunctions {
     // at the start (main.cpp), in this order
     void (*before_settings)() = nullptr;                              // the settings are not read yet: the place for input::own_keys and input::standard
