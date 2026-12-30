@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 29 December 2026: a reader for the scripts of Flash menus
+Written by an AI (Claude).
+- **`tools/film_read.py`** turns the ActionScript in a film (`GFX`, `CFX`, `FWS`, `CWS`) back into lines that a person can follow, class by class. `film_script.py` goes the other way; until now the reading half was missing, and each port wrote its own. It is for reading only: jumps stay jumps.
+- Test: `tests/film_read_test.py`, on films made up there. Twelve planted mistakes in `film_read.mutants.py`, all noticed; three were not at first, so jumps back, their exact places and a second register filled by Flash were added.
+
 ## 29 December 2026: the brightness curve of a texture has four bits, not one
 Written by an AI (Claude). In a game that lights in linear space everything lay behind a milky veil; nothing on the screen was darker than about 47, 83, 100.
 - **Each of red, green, blue and alpha is curved by its own bit** (bits 20 to 23 of the texture's address word). The kit took any of the colour bits as "all three colours" and never looked at the one of alpha. The game's fog ramp asks for all four: its alpha of 0.19 right before the camera means 0.03, so the fog was six times too thick there. 994 draws of the same frame ask for red alone and had green and blue curved too.
