@@ -724,6 +724,6 @@ bool chip_asked(u32 report) { return chip && std::any_of(chip->asked.begin(), ch
 void chip_ask(u32 report, u32 where) { if (chip) chip->asked.push_back({ report, where }); }
 bool chip_scene_finished(Space space, u32 offset, u32 pitch, u32 width, u32 height) { if (!chip) return false; Chip& c = *chip; leave_pass(c); end_query(c); const bool done = scene_finished(space, offset, pitch, width, height); c.recorded = true; changed_outside(c); return done; }
 void chip_flip(State& s, const Shown& shown) {
-    if (!chip) return; Chip& c = *chip; chip_before_label(s); leave_pass(c); end_query(c); show(shown); c.recorded = false; changed_outside(c); chip_stats.frames++; moves_picture(); shelf_flip(); mirror_flip(); pipes_flip();
+    if (!chip) return; Chip& c = *chip; chip_before_label(s); leave_pass(c); end_query(c); memory_of(s); show(shown); c.recorded = false; changed_outside(c); chip_stats.frames++; moves_picture(); shelf_flip(); mirror_flip(); pipes_flip();
 }
 }

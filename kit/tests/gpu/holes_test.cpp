@@ -19,6 +19,8 @@ static void report(const char* what, u32 wrong, u32 all) { printf("%s %s: %u of 
 static u32 compare(Space sp, u32 a, u32 b, u32 y0 = 0, u32 y1 = ~0u) { u32 n = 0; for (u32 y = y0; y < std::min(y1, H); y++) for (u32 x = 0; x < W; x++) n += at(sp, a, x, y) != at(MAIN, b, x, y); return n; }
 int main(int, char**) {
     Settings set; set.window = false; set.vsync = false; set.check = true; s.memory = &mem; chip_start(s, set); if (!device.device) return 2; const u32 A = 0x1000000, B = 0x2000000, C = 0x4000000, RESULT = 0x10000000;
+    // 0. A picture that the CPU has put there, shown before anything was drawn: the first question of a game ("install?") lies over such a picture, and without one the window showed neither
+    { for (u32 y = 0; y < H; y++) for (u32 x = 0; x < W; x++) put(LOCAL, 0xC000000, x, y, 0xFF000000 | (x * 2654435761u ^ y * 40503u) >> 8); flip(); std::vector<u8> p; u32 w = 0, h = 0, n = 0; const bool there = screen_pixels({ LOCAL, 0xC000000, P, W, H }, p, w, h) && w == W && h == H; if (there) for (u32 y = 0; y < H; y++) for (u32 x = 0; x < W; x++) { u32 v; memcpy(&v, &p[(y * W + x) * 4], 4); n += (v ^ at(LOCAL, 0xC000000, x, y)) << 8 != 0; } report("0 a picture shown before anything was drawn", there ? n : W * H, W * H); }
     // 1. An old picture in graphics memory; later (another level) the CPU loads new data there: a black picture with a white box, as a sign or a decal has
     target(LOCAL, A); clear(0xFFFF0000); m(0x204, 16 << 16); target(LOCAL, B); clear(0xFF00FF00); for (int i = 0; i < 5; i++) flip();
     for (u32 y = 0; y < H; y++) for (u32 x = 0; x < W; x++) put(LOCAL, A, x, y, x > 300 && x < 700 && y % 22 < 9 ? 0xFFFFFFFF : 0);   // rows of text on nothing

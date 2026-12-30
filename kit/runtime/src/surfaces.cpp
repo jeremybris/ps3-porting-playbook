@@ -1141,6 +1141,7 @@ void size_photo(u32& w, u32& h) { SizeWish a{ 0, 1, picture_shape, auto_wide, sh
 void picture_size(u32 lines, float scale) { if (lines != ~0u) lines_wanted = lines; if (scale > 0) scale_wanted = scale; }
 u32 lines_of(const char* s) { u32 w = 0, h = 0; if (!_stricmp(s, "display")) return 0; return sscanf(s, "%ux%u", &w, &h) == 2 && h >= 720 && h <= 5760 ? h : h == 704 || !h ? 720 : std::clamp(h, 720u, 5760u); }
 static std::deque<u64> ends; static Shown last_shown; static bool just_shown;
+void memory_of(const State& st) { memory = st.memory; ask(); }
 void show(const Shown& s) {
     if (light_due(lit_scene.from)) light_finish();
     if (hdr_scene.shown) hdr_drop(false); hdr_scene.shown = true;      // a scene that is not put back again for this picture is no longer in it
