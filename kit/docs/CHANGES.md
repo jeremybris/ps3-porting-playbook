@@ -6,6 +6,50 @@ Written by an AI (Claude). In a game that lights in linear space everything lay 
 - `TextureKind::gamma` is a mask now (1 red, 2 green, 4 blue, 8 alpha), what Vulkan's own sRGB format cannot do is left to the shader (`curved`). The lists of learned pipelines stay valid: the old byte still means the three colours.
 - Tests: `decode` (random masks, three cases by hand), `steps` (red alone, alpha alone, all four), `keys` (four masks), two more planted mistakes.
 
+## 29 December 2026: the reader's place is told before "the flip is done"
+Written by an AI (Claude). Found in an action game of 2008 that writes its pictures into two buffers in turn (`reader_leaves`).
+- **What happened:** two of about forty short runs stood still for good, both while the PC was busy with other builds: the main thread waited for a flip, the reader for commands, `put` and `get` at the same place.
+- **Why:** behind a flip the reader said "the flip is done" first and stored its new place a moment later. When Windows took its thread off the processor between the two, the game believed the flip, looked at the old place, took the reader for gone and released two pictures more. The end of the queue was then the very place where the reader stood.
+- **Rule:** publish the state first and the news about it afterwards. With a pause of 60 ms planted between the two, the old order stood still at the third picture.
+- **A second way to the same end,** found by reading, never seen in a run: a game that counts its pictures by a label behind the flip can believe picture N before the reader has read the jump behind it. `reader_leaves` took "far from that place" for "gone"; now the reader itself says when it goes through. Test `readerthrough`.
+- Test `flipplace` (`tests/system/flip_place.cpp`): 400 flips; the moment one is told, the place must be the new one. Games that don't look at the reader's place notice nothing.
+
+## 29 December 2026: the window offset
+Written by an AI (Claude). Found in an action game of 2008 that draws a picture of 704 lines into the middle of 720.
+- **How it showed:** a white band along the lower edge after the pause menu was closed. The game copies its scene with a rectangle from line 0 to 704, a surface clip that begins at line 8 and the window offset (register 0x2B8, across | down << 16) at 8 down. The kit only logged the offset: the picture stood 8 lines too high and lost its first 8, and lines 704 to 711 were never drawn. What the menu had left there went into the glow. The sign of it without any glow: the picture ends 8 lines too early, and between it and the black bar below stand 8 lines of something old, often black too.
+- Now positions, scissor and viewport rectangle are counted from the window's corner; the surface's clip is not. Read in the game's own passes, and Mesa's nv30 driver uses the register in the same way. A game that leaves the register at 0 sees no difference.
+- **Not settled:** whether the pixel's position, as a fragment program reads it, counts from the target's corner or the window's. It counts from the target's, as before; RPCS3 counts from the window's. In the three recorded pictures no draw with an offset reads it. RPCS3 also takes only the size of the surface's clip and not where it begins: for a game whose offset lies outside its clip the log now has a line (`leaves nothing of a draw`).
+- Tests: `rsx` and `decode`, seven planted mistakes noticed.
+
+## 29 December 2026: signals that come before the start, and a bell that always rings with the same number
+Written by an AI (Claude). An engine with a job manager of its own stopped five seconds after its first jobs, for two reasons.
+- **A signal that is sent to an SPU thread before its group starts is kept.** SPURS lets a thread of high priority start the group; on the console it comes at once, here the game's own thread can be faster. The runtime emptied signals and mailboxes at the start; now it does so when a thread is made and when its group has ended. Whether the console does it at the same moments was not measured. Test `spuearly`.
+- **Not cured in the kit: a store that writes the same value again.** On the console every store ends another processor's reservation. The runtime compares the 128 bytes, so an SPU that waits for "reservation lost" misses a store that changes nothing. Sign: an SPU `waits for events` while the game's queue holds one job more than were done. The game rang with AAAAAAAA each time; a line in `patches.txt` that writes the number of the job in its place (`ori r3,r8,0`) cured it, since the SPU never reads the value.
+- **The function for the list of saved games may answer 2** (the last answer, nothing to be shown), as the one for the files could already. It was taken for a wrong value: at the first start, with nothing saved, the player read "The saved game could not be loaded." Test `quietlist`.
+- `TMX_PLACES=ADDRESS,ADDRESS` (hexadecimal): a stop also shows the memory at these places. `TMX_WATCH` shows the place that is watched, not the one that was reached: give each line of 128 bytes its own entry.
+- `savepick` checks the value of the game's own that `cellSaveDataUserListSave` passes on.
+
+## 29 December 2026: games between players, for a console where nobody is signed in
+Written by an AI (Claude). 59 functions that a game of 2011 imports and the kit did not have. It starts the transport between players at its own start, before any menu.
+- **`rooms.cpp`**: `sceNpMatching2` (24 functions) and `cellRudp` (15) start and stop; a context for the rooms is refused, since the name for it comes from the sign-in; a connection to another PC is refused at once. No callback comes.
+- Beside it: the rest of the voice chat, the parts of a certificate, the terms of use, `cellHttpUtilEscapeUri`, `cellFsGetBlockSize`, `cellSaveDataUserListSave` and `...Load`, `cellUserInfoEnableOverlay`, `sceNpSignalingTerminateConnection`.
+- 23 functions got their names (`tools/nid/names.txt`), each checked against its number. The numbers of the errors and the order of the arguments are from memory, not checked.
+- Tests `roomcalls`, `rudpcalls`, `besiderooms`, and `savepick` asks the form with a user in turn. Planted mistakes in `room_calls.mutants.py`.
+
+## 29 December 2026: setjmp behind a stub that names the whole address; a game on the hard disk
+Written by an AI (Claude). Found in an action game of 2008 with three TOCs.
+- **A longjmp "which this thread has not set", in a program with several TOCs.** The linker writes two kinds of stub for calls into code with another TOC. The kit knew the one that ends with `b setjmp`. The other names the whole address: `std r2, 0x28(r1); addis r2; addi r2; lis r11; addi r11; mtctr r11; bctr`. Who called setjmp over it kept no place to come back to. Here that was the error handling of Lua, and the first level ended while it was loaded. `analyze.cpp` now knows both; the first lines of `translate_game.py` say how many `stubs to setjmp` there are, and `NOT UNDERSTOOD` names a jump to setjmp of any other kind.
+- A search for the callers of a function by hand has to know these stubs too: this program has more than two thousand, and "nobody calls it" was wrong once because of them.
+- `cellHddGameCheck` (`services.cpp`): the same five values as `cellGameDataCheckCreate2`, for a whole game on the hard disk. The game reads only the fields +4 and +427 and ignores the answer; the error numbers are those of the game data and not checked. The game that imports it has not reached it yet.
+- Tests: `tests/ppu/setjmp_test.py` (needs no game; six planted mistakes noticed), `gamedatacheck` (one planted mistake noticed). The translated main programs of twelve other games are byte for byte the same as before.
+
+## 29 December 2026: the SPU programs of Sony's WWS job manager
+Written by an AI (Claude). Found in an action game of 2011, whose texts name the job manager (`WwsJob_`): 169 of its 206 SPU programs were listed as unknown.
+- **`spu_programs.py` reads the header of these images** (eight halfwords behind the signature, in words of four bytes) and translates them. Two forms: jobs that run anywhere (141 there), and whole programs linked for 100 (27). What each number means was concluded from how the numbers fit each other, in all of them; the comment above `wws` says it.
+- The game names them by tables between its constants, or puts their addresses together in code. The search looks for pointers in the data only, so "no pointer in the data" says nothing about them.
+- A policy module no longer takes in such images that stand behind it and that no pointer names.
+- `tests/scan/spu_programs_test.py`: images of both forms, and 17 whose numbers do not fit; twenty planted mistakes noticed. Seen with one game only. That the second form really runs at 100 is concluded from its own addresses, not yet seen in a running game.
+
 ## 29 December 2026: who uses an address, also over a second table
 Written by an AI (Claude). Found in an action game of 2008 with one TOC for 15 MB of code.
 - **`python -I kit/tools/scan/users.py EBOOT.elf ADDRESS | "TEXT"`** lists the code that uses a text or a variable. Some programs keep only pools of addresses in the TOC (`lwz r30, x(r2)`, then `lwz r9, y(r30)`); a search for loads from r2 then finds nobody, and the texts of the menus seemed unused. The tool follows TOC, pool, `mr` and `addi`, also into the rare parts that the compiler puts behind a function's end. 1.7 s for that game.

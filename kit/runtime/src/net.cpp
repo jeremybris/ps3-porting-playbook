@@ -220,6 +220,16 @@ static std::atomic<bool> ssl, http, https, cookies; constexpr u64 SSL_NOT_INIT =
 LIB(cellSslInit) { if (!A(0) || !A(1)) return SSL_NO_BUFFER; return ssl.exchange(true) ? SSL_INIT : OK; }
 LIB(cellSslEnd) { return ssl.exchange(false) ? OK : SSL_NOT_INIT; }
 LIB(cellSslCertificateLoader) { if (!A(1) && !A(3)) return SSL_NO_BUFFER; log("certificates %llX: none, nothing can be reached", A64(0)); if (A(3)) st32(m + A(3), 1); if (A(1) && A(2)) m[A(1)] = 0; return OK; }   // (which(64), text*, size, size needed* or 0)
+// Nothing is ever connected to, so nobody ever hands the game a certificate to look into
+#define NO_CERTIFICATE(name) LIB(name) { return ssl ? 0xFFFFFFFF80740005ull : SSL_NOT_INIT; }
+NO_CERTIFICATE(cellSslCertGetSerialNumber)
+NO_CERTIFICATE(cellSslCertGetPublicKey)
+NO_CERTIFICATE(cellSslCertGetRsaPublicKeyModulus)
+NO_CERTIFICATE(cellSslCertGetRsaPublicKeyExponent)
+NO_CERTIFICATE(cellSslCertGetSubjectName)
+NO_CERTIFICATE(cellSslCertGetIssuerName)
+NO_CERTIFICATE(cellSslCertGetNameEntryCount)
+NO_CERTIFICATE(cellSslCertGetNameEntryInfo)
 LIB(cellHttpInit) { if (!A(0) || !A(1)) return HTTP_NO_BUFFER; return http.exchange(true) ? HTTP_INIT : OK; }
 LIB(cellHttpEnd) { return http.exchange(false) ? OK : HTTP_NOT_INIT; }
 LIB(cellHttpInitCookie) { if (!A(0) || !A(1)) return HTTP_NO_BUFFER; return cookies.exchange(true) ? HTTP_INIT : OK; }
@@ -266,6 +276,10 @@ LIB(cellHttpUtilParseUri) {  // ({ scheme*, host*, user*, password*, path*, port
     if (size_t at = host.rfind('@'); at != std::string::npos) { user = host.substr(0, at); host = host.substr(at + 1); if (size_t c2 = user.find(':'); c2 != std::string::npos) { pass = user.substr(c2 + 1); user = user.substr(0, c2); } } if (size_t c2 = host.rfind(':'); c2 != std::string::npos) { port = (u32)atoi(host.c_str() + c2 + 1); host = host.substr(0, c2); } if (host.empty()) return HTTP_BAD_URI;
     const std::string* part[5] = { &scheme, &host, &user, &pass, &path }; u32 need = 0; for (auto* p : part) need += (u32)p->size() + 1; if (A(4)) st32(m + A(4), need); if (!A(2)) return A(4) ? OK : HTTP_NO_BUFFER; if (A(3) < need) return HTTP_INSUFFICIENT; if (!A(0)) return HTTP_NO_BUFFER;
     u32 to = A(2); for (u32 i = 0; i < 5; i++) { st32(m + A(0) + 4 * i, to); memcpy(m + to, part[i]->c_str(), part[i]->size() + 1); to += (u32)part[i]->size() + 1; } st32(m + A(0) + 20, port); st32(m + A(0) + 24, 0); return OK;
+}
+LIB(cellHttpUtilEscapeUri) {  // (to* or 0, its size, from*, how many bytes, size needed* or 0): everything but letters, digits and - _ . ~ becomes %XX, with a zero at the end
+    if (!A(2)) return HTTP_NO_STRING; std::string s; for (u32 i = 0; i < A(3); i++) { const u8 x = m[A(2) + i]; if ((x < 128 && isalnum(x)) || (x && strchr("-_.~", x))) s += (char)x; else { char t[4]; snprintf(t, 4, "%%%02X", x); s += t; } }
+    const u32 need = (u32)s.size() + 1; if (A(4)) st32(m + A(4), need); if (!A(0)) return A(4) ? OK : HTTP_NO_BUFFER; if (A(1) < need) return HTTP_INSUFFICIENT; memcpy(m + A(0), s.c_str(), need); return OK;
 }
 LIB(cellHttpsInit) { if (A(0) && !A(1)) return HTTP_NO_BUFFER; return https.exchange(true) ? HTTP_INIT : OK; }
 LIB(cellHttpsEnd) { return https.exchange(false) ? OK : HTTP_NOT_INIT; }

@@ -139,7 +139,10 @@ void stop(const char* format, ...) {
     if (stopped_already.exchange(true)) for (;;) Sleep(1000);
     char b[2048]; va_list a; va_start(a, format); vsnprintf(b, sizeof b, format, a); va_end(a); log("STOPPED: %s", b); if (current()) { const Ppu& c = current()->cpu; std::string r; char x[32]; for (int i = 0; i < 32; i++) { snprintf(x, sizeof x, "%sr%-2d %-16llX", i % 6 ? " " : "\n    ", i, c.r[i]); r += x; } log("registers%s", r.c_str());
         if (getenv("TMX_PLACES")) for (int i = 0; i < 32; i++) if (const u32 at = (u32)c.r[i] & ~3u; at >= 0x10000 && readable(at, 256)) {   // TMX_PLACES=1: what stands where the registers point
-            r.clear(); for (u32 k = 0; k < 64; k++) { snprintf(x, sizeof x, "%s%08X", k % 8 ? " " : "\n    ", (u32)ld32(g + at + 4 * k)); r += x; } log("r%d %08X%s", i, at, r.c_str()); } }
+            r.clear(); for (u32 k = 0; k < 64; k++) { snprintf(x, sizeof x, "%s%08X", k % 8 ? " " : "\n    ", (u32)ld32(g + at + 4 * k)); r += x; } log("r%d %08X%s", i, at, r.c_str()); }
+        for (const char* e = getenv("TMX_PLACES"); e && strlen(e) > 1;) {     // TMX_PLACES=ADDRESS,ADDRESS (hexadecimal): these places too
+            const u32 at = (u32)strtoul(e, nullptr, 16) & ~3u; if (at >= 0x10000 && readable(at, 256)) { r.clear(); for (u32 k = 0; k < 64; k++) { snprintf(x, sizeof x, "%s%08X", k % 8 ? " " : "\n    ", (u32)ld32(g + at + 4 * k)); r += x; } log("place %08X%s", at, r.c_str()); }
+            const char* comma = strchr(e, ','); e = comma ? comma + 1 : nullptr; } }
     pads_quiet(false);                                                 // before the reports and the window with the reason: that one may stand there for minutes. The controllers can still answer it
     if (char* w = strstr(b, "; came from ")) *w = 0;                   // failure.cpp: the way there is for the log. The player gets the first half
     fflush(stdout); report_threads(stdout); report_spus(stdout); if (file) report_threads(file), report_spus(file); if (gpu::window_asked()) { for (int i = 0; i < 40 && saves_running(); i++) Sleep(100); finish(0, "the game failed while it was ending"); }      // closed while it loads, the game takes down what its other threads still use, and reads from address 0. Nobody has to be told: the player has left

@@ -13,7 +13,7 @@ enum NpError : u64 {
     E_(FRIENDLIST_NOT_INITIALIZED, 0x8002AB21), E_(FRIENDLIST_INVALID_ARGUMENT, 0x8002AB28),
     E_(COMMERCE_NOT_INITIALIZED, 0x80023001), E_(COMMERCE_ALREADY_INITIALIZED, 0x80023002), E_(COMMERCE_INVALID_ARGUMENT, 0x80023003), E_(COMMERCE_UNSUPPORTED_VERSION, 0x80023004), E_(COMMERCE_CTX_NOT_FOUND, 0x8002300C),
     E_(DRM_INVALID_PARAM, 0x80029502), E_(DRM_UNKNOWN_VERSION, 0x8002951A), E_(DRM_LICENSE_NOT_FOUND, 0x80029521), E_(DRM_FORMAT, 0x80029530),
-    E_(EULA_INVALID_ARGUMENT, 0x8002E501),
+    E_(EULA_INVALID_ARGUMENT, 0x8002E501), E_(EULA_NOT_INITIALIZED, 0x8002E502),
 #undef E_
 };
 static SRWLOCK np_lock = SRWLOCK_INIT; struct NpLock { NpLock() { AcquireSRWLockExclusive(&np_lock); } ~NpLock() { ReleaseSRWLockExclusive(&np_lock); } NpLock(const NpLock&) = delete; };
@@ -100,6 +100,7 @@ LIB(sceNpSignalingCreateCtx) { NpLock l; return np_on ? NP_OFFLINE : NP_NOT_INIT
 NO_SIGNALING(sceNpSignalingDestroyCtx)
 NO_SIGNALING(sceNpSignalingActivateConnection)
 NO_SIGNALING(sceNpSignalingDeactivateConnection)
+NO_SIGNALING(sceNpSignalingTerminateConnection)
 NO_SIGNALING(sceNpSignalingGetConnectionStatus)
 NO_SIGNALING(sceNpSignalingGetConnectionInfo)
 
@@ -196,6 +197,8 @@ static bool bandwidth_on;                                             // the tes
 LIB(sceNpUtilBandwidthTestInitStart) { NpLock l; if (bandwidth_on) return NP_ALREADY_INITIALIZED; bandwidth_on = true; return OK; }
 LIB(sceNpUtilBandwidthTestGetStatus) { NpLock l; return bandwidth_on ? 2 : NP_NOT_INITIALIZED; }   // finished
 LIB(sceNpUtilBandwidthTestShutdown) { NpLock l; if (!bandwidth_on) return NP_NOT_INITIALIZED; bandwidth_on = false; if (u32 r = A(0)) { memset(m + r, 0, 24); st32(m + r + 16, (u32)NP_OFFLINE); } return OK; }   // { up, down (f64, bits per second), result, - }
+LIB(sceNpEulaShowCurrentEula) { return !A(0) || !A(3) ? EULA_INVALID_ARGUMENT : NP_OFFLINE; }      // the same arguments, taken from the one below, not checked: the text is on the server too
+LIB(sceNpEulaAbort) { return EULA_NOT_INITIALIZED; }                    // nothing of the two is ever under way
 LIB(sceNpEulaCheckEulaStatus) { return !A(0) || !A(3) ? EULA_INVALID_ARGUMENT : NP_OFFLINE; }   // (communication id, version, options, callback, argument): an account's agreements are on the server
 
 // ---- protected files. The licence is written in the open part of the file: free ones (the update's drmcheck.edat is one) need nothing else, bought ones need a licence file of

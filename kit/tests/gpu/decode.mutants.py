@@ -125,4 +125,6 @@
  ('decode.cpp', 'h = 0xFFFF - least(', 'h = 0xFFFE - least(', 'decode'),
  ('decode.cpp', 'if (!plain_list) o.indices.clear();', '', 'decode'),
  ('decode.cpp', '_mm256_set1_epi32(0xF0)', '_mm256_set1_epi32(0x70)', 'decode'),
+ ('decode.cpp', '(s.f(0xA20) + (s(0x2B8) & 0xFFFF))', '(s.f(0xA20))', 'decode'),
+ ('decode.cpp', '(s.f(0xA24) + (s(0x2B8) >> 16))', '(s.f(0xA24))', 'decode'),
 ]

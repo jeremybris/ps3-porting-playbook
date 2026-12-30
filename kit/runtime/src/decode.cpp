@@ -282,7 +282,7 @@ void write_vertices(const State& s, const Geometry& o, std::span<const u32> inli
     for (auto& p : o.pieces) if (!p.shelf) { if (const u8* from = s.memory->at(p.space, p.offset, p.bytes)) { memcpy(to + p.to, from, p.bytes); continue; }
         for (u32 i = 0; i < p.bytes;) { u32 n = std::min(p.bytes - i, 0x10000 - ((p.offset + i) & 0xFFFF)); if (!s.memory->read(p.space, p.offset + i, to + p.to + i, n)) memset(to + p.to + i, 0, n); i += n; } }
 }
-void viewport(const State& s, u32 width, u32 height, VertexBlock& o) {   // the chip: window = position / w * scale + offset, y down. Vulkan through a viewport of the target's size with its height negative: x = (X + 1) * width / 2, y = (1 - Y) * height / 2, z = Z
-    float w = 2.0f / (float)std::max(width, 1u), h = 2.0f / (float)std::max(height, 1u); o.clip_scale[0] = s.f(0xA30) * w; o.clip_offset[0] = s.f(0xA20) * w - 1; o.clip_scale[1] = -s.f(0xA34) * h; o.clip_offset[1] = 1 - s.f(0xA24) * h; o.clip_scale[2] = s.f(0xA38); o.clip_offset[2] = s.f(0xA28); o.clip_scale[3] = 1; o.clip_offset[3] = 0;
+void viewport(const State& s, u32 width, u32 height, VertexBlock& o) {   // the chip: window = position / w * scale + offset, y down; the window begins at 0x2B8 (across | down << 16) in the target. Vulkan through a viewport of the target's size with its height negative: x = (X + 1) * width / 2, y = (1 - Y) * height / 2, z = Z
+    float w = 2.0f / (float)std::max(width, 1u), h = 2.0f / (float)std::max(height, 1u); o.clip_scale[0] = s.f(0xA30) * w; o.clip_offset[0] = (s.f(0xA20) + (s(0x2B8) & 0xFFFF)) * w - 1; o.clip_scale[1] = -s.f(0xA34) * h; o.clip_offset[1] = 1 - (s.f(0xA24) + (s(0x2B8) >> 16)) * h; o.clip_scale[2] = s.f(0xA38); o.clip_offset[2] = s.f(0xA28); o.clip_scale[3] = 1; o.clip_offset[3] = 0;
 }
 }

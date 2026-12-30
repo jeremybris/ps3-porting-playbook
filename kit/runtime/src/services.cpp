@@ -106,6 +106,7 @@ LIB(cellGameDataGetSizeKB) {  // (KB*): what lies in the game's folder; the game
 }
 LIB(cellGameDataExitBroken) { stop("the game says that its data on the hard disk are broken (cellGameDataExitBroken)"); }      // the console shows a message and ends the game
 LIB(cellGameDataCheckCreate2) { return game_data_check(c, m, "cellGameDataCheckCreate2"); }      // the same but for how it takes its memory (from memory)
+LIB(cellHddGameCheck) { return game_data_check(c, m, "cellHddGameCheck"); }      // a whole game on the hard disk instead of its data: the same five values, and the function gets the same fields as far as a game was seen to read them (+4, +427); the error numbers are those of the game data (not checked)
 static const u64 GAME_NO_SUCH_ID = 0xFFFFFFFF8002CB25ull;
 static const std::map<u32, const char*> kNumbers{ { 102, "PARENTAL_LEVEL" }, { 103, "RESOLUTION" }, { 104, "SOUND_FORMAT" } }, kTexts{ { 0, "TITLE" }, { 100, "TITLE_ID" }, { 101, "VERSION" }, { 105, "PS3_SYSTEM_VER" }, { 106, "APP_VER" } };   // 1 to 21: the title in one language
 LIB(cellGameGetHomeLaunchOptionPath) { return 0xFFFFFFFF8002CB04ull; }      // the game was not started from a place of the network with words of its own: not found (the number is from memory)

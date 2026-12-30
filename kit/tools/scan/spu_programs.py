@@ -1,7 +1,7 @@
 """Extracts every SPU program of an EBOOT: python -I tools/scan/spu_programs.py exe/game/EBOOT.elf exe/game/spu [--images LIST]
 
 Four kinds are known and translated: ELF files, SPURS jobs (raw images with a JOBCRT header at +0x30 and an info block at the end; those of an early SDK have neither, see old_job), SPURS policy modules (raw images for address 0xA00;
-there may be none, one or several) and modules (raw images with a header that says for which place of local store they are linked). Writes the images and index.json.
+there may be none, one or several) and modules (raw images with a header that says for which place of local store they are linked, or that they run anywhere). Writes the images and index.json.
 
 What looks like an SPU program and is none of these is listed with its place, on the screen and in index.json under "unknown": it is NOT translated, somebody has to look at it. These are
 images with the signature of the SPU's compiler (four `ila $2`) in the open, jobs with another header, and ELF files that are not whole. Under "returns_outside" stands where SPU returns (bi $0)
@@ -126,12 +126,24 @@ def placed_job(o, end):
     empty, stop = (W(o + a) >> 7 & 0x3FFFF for a in (16, 24)); used = len(d[o:end].rstrip(b'\0')); places = [p for p in range(0, 0x40000, 128) if used <= stop - p <= end - o]
     if len(places) != 1 or not stop <= empty <= 0x40000: return None
     return dict(kind='module', file=o, va=va(o), size=stop - places[0], entry=places[0], loads=[dict(at=places[0], file=0, bytes=stop - places[0], memory=empty - places[0], code=True)])
+# The images of Sony's WWS job manager (its texts say WwsJob_): behind the signature stand eight halfwords, all in words of four bytes, and the code begins at +20. Two forms, both counted from what the numbers say about each other:
+#   a job that runs anywhere: { end of the text, all memory, bytes of the image, the same again, empty memory, entry from the image's beginning, end of the text + 1, 8000 }. Small ones can have 0 in place of the end of the text, of that + 1 and of 8000
+#   a whole program for one place: { place, all memory, bytes of the image, where its empty memory begins, size of that, entry in local store, some marks, 0 }. Seen with place 100 only
+# The game names them by tables between its constants, or puts their addresses together in code: that no pointer in the data leads there says nothing
+def wws(o, end):
+    if o % 128 or o + 0x30 > end: return None
+    text, memory, size, again, empty, entry, more, mark = (4 * x for x in struct.unpack_from('>8H', d, o + 16))
+    if not 0x30 <= size <= end - o or size % 16: return None
+    if size == again and memory == size + empty and size % 128 == 0 and 0x20 <= entry < (text or size) and text <= size and (more, mark) == ((text + 4, 0x20000) if text else (0, 0)): at = 0
+    elif mark == 0 and text == 0x100 and text + size <= again and memory == again + empty - text and text + 0x20 <= entry < text + size and text + memory <= 0x40000: at = text
+    else: return None
+    return dict(kind='module', file=o, va=va(o), size=size, entry=entry, anywhere=not at, loads=[dict(at=at, file=0, bytes=size, memory=memory, code=True)])
 modules = []; second = []
 for k, o in enumerate(signed):
     if modules and o < modules[-1]['file'] + modules[-1]['size']: second.append((o, modules[-1])); continue      # nothing points to it: a part of the module
-    if m := module(o, until(o, signed[k + 1:k + 2])) or placed_job(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
+    if m := module(o, until(o, signed[k + 1:k + 2])) or placed_job(o, until(o, signed[k + 1:k + 2])) or wws(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
     e = until(o, signed[k + 1:k + 2]); reads = {(W(a) >> 7 & 0xFFFF) * 4 for a in range(o + 16, e - 3, 4) if W(a) >> 23 == 0x61}      # lqa: what it loads from fixed places
-    if o % 128 == 0 and ({0x1C0, 0x1D0} <= reads or W(o + 16) >> 23 == 0x61 and [W(o + 20), W(o + 24), W(o + 28)] == [0x1C080082, 0x40800005, 0x24000082]): modules.append(dict(kind='policy', file=o, va=va(o), size=until(o, [x for x in signed[k + 1:] if va(x) in address or module(x, until(x, [])) or old_job(x, until(x, []))]) - o)); continue
+    if o % 128 == 0 and ({0x1C0, 0x1D0} <= reads or W(o + 16) >> 23 == 0x61 and [W(o + 20), W(o + 24), W(o + 28)] == [0x1C080082, 0x40800005, 0x24000082]): modules.append(dict(kind='policy', file=o, va=va(o), size=until(o, [x for x in signed[k + 1:] if va(x) in address or module(x, until(x, [])) or old_job(x, until(x, [])) or wws(x, until(x, []))]) - o)); continue
     if m := old_job(o, e): modules.append(m); continue
     odd(o, e - o, 'a raw image with a signature', signature=d[o:o + 16].hex(), then=[W(o + 16 + 4 * k) for k in range(4)], pointers=address.get(va(o), [])[:4], length=length(o, e))
 progs += modules; progs.sort(key=lambda p: p['file'])
