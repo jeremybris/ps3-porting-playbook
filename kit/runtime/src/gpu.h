@@ -59,7 +59,7 @@ struct VertexBlock {                                                  // std140
     float current[kAttributes][4];                                    // the value of attributes that are switched off (registers 0x1C00.. and the other immediate forms, already as floats)
     float clip_scale[4], clip_offset[4];                              // position.xyz = position.xyz * clip_scale.xyz + position.w * clip_offset.xyz : from the chip's viewport to Vulkan's. decode with viewport() below
     s32 first_index, base_index; u32 frequency_modulo, outputs_on;        // gl_VertexIndex counts from 0; the element used is first_index + gl_VertexIndex for draws without indices. register 0x173C (base index) is already in the indices
-    float point_size, unused2[3];
+    float point_size; u32 branches; float unused2[2];                  // branches: register 0x1FF8, which branches of a vertex program are taken (general shaders)
 };
 struct FragmentBlock {                                                // std140
     float constants[512][4];                                          // the constants embedded in the program text, in order of appearance (FragmentShader::constants)

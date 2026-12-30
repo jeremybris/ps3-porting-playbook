@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: vertex programs that branch on register 0x1FF8 no longer wait
+Written by an AI (Claude). In an action game of 2008 the first look at a new place stopped the picture for up to 485 ms, although its card programs were handed over at the start.
+- **The reason:** `BRB` and `CLB` ask a bit of register 0x1FF8 (transform branch bits). The kit wrote the answer into the shader's text, so every value of the register made another shader, and draws that set it were kept out of the general parts altogether. Such a pipeline was compiled while its draw waited.
+- **General vertex shaders read the register now** (`VertexBlock::branches`), and such draws are joined out of general parts like all others. The exact shaders still have the answer in their text. In that game: first visit to two levels with nothing kept, 0 pipelines waited, the longest picture 57 and 36 ms.
+- Tests: `opened` (a program with such a branch, both ways, neither waits), `shader` (24 cases, "branch bits"; the reference knows both instructions now). With the change taken out both fail.
+
 ## 29 December 2026: a reader for the scripts of Flash menus
 Written by an AI (Claude).
 - **`tools/film_read.py`** turns the ActionScript in a film (`GFX`, `CFX`, `FWS`, `CWS`) back into lines that a person can follow, class by class. `film_script.py` goes the other way; until now the reading half was missing, and each port wrote its own. It is for reading only: jumps stay jumps.
