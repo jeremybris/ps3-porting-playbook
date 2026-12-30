@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 30 December 2026: DLC files without their licence can be left out
+Written by an AI (Claude).
+- **`locked_dlc_left_out` (`game.h`, off):** files that say in their open head that they need the licence of who bought them are not taken in from "updates or DLC"; free ones and everything else are, and the player is told once. For a game that finds such files and says at every start that its content is damaged. Nothing is unlocked by it.
+- The folder of a real update held both the program and such files, which no made-up package of the tests had. The message also shifted every scripted press after it: look at the pictures when a test ends in another menu.
+- Test: five cases in `brought_test.py`, four planted mistakes.
+
 ## 30 December 2026: HDR for a scene with floats that is cut off at white, and signs that lie over it
 Written by an AI (Claude). Needed by Army of Two (2008); found in two recorded frames of it. Nothing changes for a game that does not ask for it, except the two points marked "every game".
 - **`gpu::scene_cut`** (`gpu.h`), said before main begins: like `scene_graded`, but the game's last draw has no L / (1 + L) and no 3D table. It cuts the light off with `clamp(x, 0, 1)`, puts it through curves and looks it up in a picture one line high. `cut_light` (`shaders.cpp`) reads the translated program, keeps what each cut takes away up to the first logarithm, and brightens the finished colour by it. Where the program takes colour out and lays one over (a wounded player's grey), the light goes the same way. The game's own picture stays the same to the pixel.
