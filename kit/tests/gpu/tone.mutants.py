@@ -1,6 +1,6 @@
 # mistakes for the scene with floats (scene_tone) and its last draw: file, original, mistake, tests that should notice one of them. None of them touches memory or the order of work on the card
 [
- ('shaders.cpp', 'strncmp(m.c, "xyz", 3)', 'false', 'tone'),
+ ('shaders.cpp', 'into_light(s) && !strncmp(m.c, "xyz", 3)', 'into_light(s) && !false', 'tone'),
  ('shaders.cpp', 'saturate && scene_tone && !general', 'false && !general', 'tone'),
  ('shaders.cpp', 'into_light(s) && !strncmp', '!strncmp', 'tone'),
  ('shaders.cpp', ', 0.0, 65504.0)"); else if', ', 0.0, 2.0)"); else if', 'tone'),

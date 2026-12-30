@@ -385,7 +385,7 @@ static u32 fill_fragment(Chip& c, const State& s) {                   // returns
     for (u32 a = 0; a < kAttributes; a++) c.vblock.attribute[a][3] = c.formats[a];
     u32 w = s(0x1D88); bool bottom = w >> 12 & 1; float whole = w >> 16 & 1 ? 0.5f : 0.0f; f.position_scale[0] = 1 / sx; f.position_scale[1] = (bottom ? -1 : 1) / sy; f.position_scale[2] = -whole; f.position_scale[3] = (bottom ? (float)(w & 0xFFF) : 0) - whole;   // height, where row 0 is, whether pixels sit at whole numbers
     f.fog[0] = (float)s(0x8CC); f.fog[1] = s.f(0x8D0); f.fog[2] = s.f(0x8D4); u32 a = s(0x30C), t = s(0x208) & 31; f.alpha_reference = t == 11 ? half(a & 0xFFFF) : float_target(t) ? s.f(0x30C) : (a & 0xFF) / 255.0f; if (!float_target(t)) { u32 how = s(0x308) & 7, r = a & 0xFF; if (!r && (how == 1 || how == 6)) f.alpha_reference = -1e30f; if (r == 255 && (how == 3 || how == 4)) f.alpha_reference = 1e30f; }   // such a target knows nothing below 0 or above 1
-    f.fog[3] = 0; if (scene_graded && light_target) f.fog[3] = hdr::wish.look == hdr::FAITHFUL ? 1.f : hdr::wish.look == hdr::STRONG ? 0.2f : 0.5f; else if (scene_glow && light_target && hdr::active && s(0x310) & 1 && (s(0x318) & 0xFFFF) == 1 && (s(0x320) & 0xFFFF) == 0x8006) { const float k = hdr::wish.look == hdr::FAITHFUL ? 0.f : hdr::wish.look == hdr::STRONG ? 7.f : 3.f; f.fog[3] = (s(0x314) & 0xFFFF) == 0x302 ? -k : k; }      // light that is added
+    f.fog[3] = 0; if (scene_cut && light_target) f.fog[3] = hdr::wish.look == hdr::FAITHFUL ? 0.6f : hdr::wish.look == hdr::STRONG ? 2.f : 1.f; else if (scene_graded && light_target) f.fog[3] = hdr::wish.look == hdr::FAITHFUL ? 1.f : hdr::wish.look == hdr::STRONG ? 0.2f : 0.5f; else if (scene_glow && light_target && hdr::active && s(0x310) & 1 && (s(0x318) & 0xFFFF) == 1 && (s(0x320) & 0xFFFF) == 0x8006) { const float k = hdr::wish.look == hdr::FAITHFUL ? 0.f : hdr::wish.look == hdr::STRONG ? 7.f : 3.f; f.fog[3] = (s(0x314) & 0xFFFF) == 0x302 ? -k : k; }      // light that is added
     else if (scene_place != ~0u && !scene_glow && light_target && s(0x310) & 1) f.fog[3] = 1;      // what is mixed with the picture is cut off at white first, as in eight bits: a cloud of dust whose colour is far above white would cover everything behind it with light. What lies on top by itself, sky, lamps, reflections, keeps it
     f.stipple = s(0x147C) & 1; return n;
 }
@@ -398,6 +398,7 @@ static void draw_test(bool& skip) {
 // The draw was a filter over the finished picture (hdr_filter in hdr_window.h): the same draw once more, for the light
 static bool draw(Chip& c, State& s, bool again = false);
 static void light_too(Chip& c, State& s, u32 used) {
+    const s32* part = c.sent.scissor; if (signs_copied && std::popcount(used & 0xFFFF) == 1 && !(s(0x310) & 1) && c.bound.colour[0] && part[0] <= 0 && part[1] <= 0 && part[0] + part[2] >= (s32)c.bound.colour[0]->width && part[1] + part[3] >= (s32)c.bound.colour[0]->height && hdr_signed(c.bound, c.unit[std::countr_zero(used & 0xFFFF)].image.imageView) && plain_copy(s, std::span<const TextureKind, kTextures>(c.kinds))) { leave_pass(c); hdr_signed_copy(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; return; }
     Image* target = nullptr; VkDescriptorImageInfo light{}; u32 which = 0; for (u32 m = used & 0xFFFF; m && !which; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); if (hdr_filter(c.bound, c.unit[i].image.imageView, target, light)) which = 1u << i; } if (!which) return; bool made = false;
     if (target) {
         const VkImageView scene = c.unit[std::countr_zero(which)].image.imageView; const Bound was = c.bound; leave_pass(c); c.bound.colour[0] = target; for (u32 m = used & 0xFFFF; m; m &= m - 1) if (VkDescriptorImageInfo& u = c.unit[std::countr_zero(m)].image; u.imageView == scene) { u.imageView = light.imageView; u.imageLayout = light.imageLayout; }
@@ -413,7 +414,7 @@ static void scene_light_too(Chip& c, State& s, u32 used) {
 }
 // The draw has brought a scene with floats into 8 bits through a colour table (scene_graded): the same draw once more, for its light
 static void graded_too(Chip& c, State& s, u32 used) {
-    bool table = false; VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) { const Unit& u = c.unit[std::countr_zero(m)]; if (u.kind.type == VK_IMAGE_VIEW_TYPE_3D) table = true; else v[n++] = u.image.imageView; } Image* target = nullptr; if (!table || s(0x310) & 1 || !light_grade_due(c.bound, v, n, target)) return;
+    bool table = false; VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) { const u32 at = (u32)std::countr_zero(m); const Unit& u = c.unit[at]; if (scene_cut ? (s(0x1A18 + at * 32) & 0xFFFF) == 1 : u.kind.type == VK_IMAGE_VIEW_TYPE_3D) table = true; else v[n++] = u.image.imageView; } Image* target = nullptr; if (!table || s(0x310) & 1 || !light_grade_due(c.bound, v, n, target)) return;
     const Bound was = c.bound; const u32 what = c.what; s32 part[4]; memcpy(part, c.sent.scissor, sizeof part); bool made = false; leave_pass(c); if (target) { c.bound.colour[0] = target; light_target = true; c.new_pictures = true; c.values_old = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); light_target = false; c.values_old = true; c.bound = was; c.what = what; }
     light_graded(c.bound, part, made); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
 }
@@ -422,6 +423,13 @@ static void scene_tone_too(Chip& c, State& s, u32 used) {
     if (s(0x310) & 1 || (s(0x324) & 0x10101) != 0x10101) return; bool due = false; for (u32 m = used & 0xFFFF; m && !due; m &= m - 1) due = light_tone_due(c.bound, c.unit[std::countr_zero(m)].image.imageView); if (!due) return;
     const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; if (Image* target = light_tone_target(was)) { c.bound.colour[0] = target; s.reg[0x1FEC >> 2] = curve | 0x10000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c); }
     s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; light_tone_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
+}
+// A draw took the scene on in a game with scene_follow: once more, from twin to twin. That it goes into light stands in the state for as long: light_target is for what is drawn into `side`
+static void follow_too(Chip& c, State& s, u32 used) {
+    const Bound was = c.bound; const u32 what = c.what, curve = s(0x1FEC); leave_pass(c); bool made = false; for (u32 m = used & 0xFFFF; m; m &= m - 1) follow_source(c.unit[std::countr_zero(m)].image.imageView, c.unit[std::countr_zero(m)].image);
+    c.unit_bound |= used; for (u32 m = used; m; m &= m - 1) c.unit_components[std::countr_zero(m)] = 15;      // or textures() would take the game's own pictures again
+    c.bound.colour[0] = follow_target(); s.reg[0x1FEC >> 2] = curve | 0x30000; c.values_old = c.new_pictures = true; c.dirty |= STATE | FRAGMENT; made = draw(c, s, true); leave_pass(c);
+    s.reg[0x1FEC >> 2] = curve; c.bound = was; c.what = what; follow_done(was, made); c.values_old = c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE | FRAGMENT;
 }
 static bool draw(Chip& c, State& s, bool again) {
     static const bool test = getenv("TMX_SLOW_DRAW") || getenv("TMX_SKIP_DRAW"); if (test) { bool skip = false; draw_test(skip); if (skip) { chip_stats.draws++; return true; } }
@@ -435,6 +443,7 @@ static bool draw(Chip& c, State& s, bool again) {
         return false; } if (!c.geo.count) { chip_stats.empty++; return false; }
     for (auto& p : c.geo.pieces) if (!s.memory->at(p.space, p.offset, 1) || (p.bytes && !s.memory->at(p.space, p.offset + p.bytes - 1, 1))) ONCE("rsx: vertices (attributes %X) lie at %X (%X bytes) of %s, where not everywhere is memory: what is missing is read as zero", p.attributes, p.offset, p.bytes, p.space ? "main memory" : "graphics memory");
     u32 used = units_used(c); textures(c, s, used); if ((scene_two_samples || scene_marked) && !again && light_due(c.bound.colour[0])) { bool glow = false; for (u32 m = scene_marked ? 0 : used & 0xFFFF; m; m &= m - 1) glow |= light_glow(c.unit[std::countr_zero(m)].image.imageView); if (!glow) { leave_pass(c); light_finish(); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } } if (s(0x17CC) & 1) room_for_query(c);
+    bool follows = false; if (scene_follow[0] && hdr::active && !again && !light_target && !(s(0xA74) & 1) && (s(0x324) & 0x10101) == 0x10101) { VkImageView v[kTextures]; u32 k = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[k++] = c.unit[std::countr_zero(m)].image.imageView; if (follow_due(c.bound, v, k)) { leave_pass(c); follows = follow_begin(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= STATE; } }
     fill_vertex(c, s); u32 n = fill_fragment(c, s); constexpr u32 tail = sizeof(FragmentBlock) - sizeof(FragmentBlock::constants), at_tail = sizeof(FragmentBlock::constants);
 
     // Memory: the vertices, indices and blocks of this draw in one piece. A block that did not change since the last draw stays where it is, unless room() had to begin new commands.
@@ -485,9 +494,10 @@ static bool draw(Chip& c, State& s, bool again) {
         moves_note(s, c.vs->place, c.vertex_now, c.vs->info.attributes, c.indexed, c.parts, { c.vs, r.buffer, c.sent_index_buffer, c.offsets[0], (u32)c.geo.topology, c.sent.cull, c.sent.front, c.geo.count, (u32)((c.geo.ready ? c.geo.got.at : index_at) / (c.geo.as_shorts ? 2 : 4)), c.geo.as_shorts ? -(s32)c.geo.lowest : 0, (u8)c.geo.as_shorts, c.geo.indexed, c.geo.restart }, c.vblock); if (std::abs(scene_view[0]) < 0.99f || std::abs(scene_view[1]) < 0.99f) scene_halves = true; }
     else if (moves_on && scene_waits() && c.bound.width == 1280 && c.bound.height == 720 && s(0xA74) & 1 && s(0xA70) & 1 && (std::abs(c.vblock.clip_scale[0]) < 0.99f || std::abs(c.vblock.clip_scale[1]) < 0.99f)) scene_halves = true;      // two players: the next picture is not drawn small either
     if (c.condition == Chip::ASK) c.end_condition(b);
-    if (again) return true; if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (scene_tone) scene_tone_too(c, s, used); if (hdr::active) {
+    if (again) return true; if (hdr::active) hdr_sign_drawn(c.bound.colour[0]);      // first: a draw that finishes the scene is no sign, hdr_scene_here takes this back
+    if (scene_two_samples && !light_target) scene_light_too(c, s, used); after_drawing(c, c.what, c.sent.scissor); if (scene_place != ~0u && scene_over_due(c.bound)) { leave_pass(c); scene_over_white(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } if (chip_watch) chip_watch(0, c.bound); if (scene_tone) scene_tone_too(c, s, used); if (follows) follow_too(c, s, used); else if (hdr::active) {
         if (scene_curve[0] && !light_target) { VkImageView v[kTextures]; u32 n = 0; for (u32 m = used & 0xFFFF; m; m &= m - 1) v[n++] = c.unit[std::countr_zero(m)].image.imageView; if (light_put_due(c.bound, v, n)) { leave_pass(c); light_put_out(c.bound); c.new_pictures = true; c.unit_bound = 0; c.dirty |= TARGETS | STATE; } }
-        if (scene_graded) graded_too(c, s, used); light_too(c, s, used); }
+        if (scene_graded || scene_cut) graded_too(c, s, used); light_too(c, s, used); }
     return true;
 }
 

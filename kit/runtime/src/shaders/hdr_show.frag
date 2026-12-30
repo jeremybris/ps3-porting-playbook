@@ -37,13 +37,18 @@ vec3 test(vec2 at, vec2 size, vec3 under) {                            // nits. 
     if (pattern == 4) { float k = floor(u.x * 6.0); vec2 d = abs(fract(vec2(u.x * 6.0, u.y)) - 0.5); return raised(vec3(max(d.x, d.y) < 0.3 ? light_of(vec3((k + 1.0) * 0.012)).r * nits.x : 0.0)); }      // six dark squares: the second from the left just to be seen
     return under;
 }
+// The scene and its signs, one colour. s: the finished picture; b: the scene in it before the signs; a: how much of the scene the signs have left; l: the scene as light; ui: the signs' brightness against the scene's.
+// What is brighter than the rest of the scene is a sign. What is darker was multiplied by a sign's colours, which a cannot say (one number for three colours: blood on a menu, a dark tint): the light is multiplied alike
+vec3 over_scene(vec3 s, vec3 b, float a, vec3 l, float ui) {
+    vec3 rest = b * a; return l * a * min((s + (1.0 - a) * 0.004 + 1e-4) / (rest + 1e-4), vec3(1)) + max(s - rest - (1.0 - a) * 0.002, vec3(0)) * ui;
+}
 void main() {
     vec2 w = gl_FragCoord.xy, at = start + w * pace; vec3 c = vec3(0); float ui = pow(nits.y / nits.x, 1.0 / 2.2);
     if (low.x >= 0.0 && all(greaterThanEqual(at, low)) && all(lessThan(at, high))) {
         vec4 s = pick(screen, at, low, high, pace); c = s.rgb * ui; if ((kind & 16) != 0) { vec3 l = max(s.rgb, vec3(0)); float m = max(l.r, max(l.g, l.b)); if (m > 1.0) l *= (1.0 + (m - 1.0) * wide.x) / m; c = pow(in_range(light_of(l) * nits.x) / nits.x, vec3(1.0 / 2.2)); }
         vec2 q = part + at * more; if (scene.x > 0.0 && all(greaterThanEqual(q, vec2(0))) && all(lessThan(q, scene))) {      // where no scene lies in them, `before` and alpha are 0
             vec3 b = pick(before, q, vec2(0), scene, pace * more).rgb, l = (kind & 4) != 0 ? pick(light, q, vec2(0), scene, pace * more).rgb : b;
-            l = pow(in_range(light_of(l) * nits.x) / nits.x, vec3(1.0 / 2.2)); c = (kind & 8) != 0 ? l : l * s.a + max(s.rgb - b * s.a - (1.0 - s.a) * 0.002, vec3(0)) * ui;
+            l = pow(in_range(light_of(l) * nits.x) / nits.x, vec3(1.0 / 2.2)); c = (kind & 8) != 0 ? l : over_scene(s.rgb, b, s.a, l, ui);
         }
     }
     if ((kind & 2) != 0) {                                            // laid over it: colours already multiplied by alpha

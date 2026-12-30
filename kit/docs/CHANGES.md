@@ -1,5 +1,25 @@
 # What changed in the kit
 
+## 30 December 2026: HDR for a scene with floats that is cut off at white, and signs that lie over it
+Written by an AI (Claude). Needed by Army of Two (2008); found in two recorded frames of it. Nothing changes for a game that does not ask for it, except the two points marked "every game".
+- **`gpu::scene_cut`** (`gpu.h`), said before main begins: like `scene_graded`, but the game's last draw has no L / (1 + L) and no 3D table. It cuts the light off with `clamp(x, 0, 1)`, puts it through curves and looks it up in a picture one line high. `cut_light` (`shaders.cpp`) reads the translated program, keeps what each cut takes away up to the first logarithm, and brightens the finished colour by it. Where the program takes colour out and lays one over (a wounded player's grey), the light goes the same way. The game's own picture stays the same to the pixel.
+- **`gpu::signs_copied`** (`gpu.h`): a game may draw its scene and its signs into one picture and then take that to the display with a draw. That draw was taken for a filter of the scene, and everything over the scene was missing in HDR: menus, subtitles, the HUD. A game that says this has the signs handed on, when the draw covers the whole target, only copies one texture (`plain_copy`) and something was drawn over the scene before (`hdr_signed`). Seen as 47 % of a menu's picture missing before, 0.00 % after. The game has to say it, because the kit does not look at where the corners of that draw lie: with a moved or enlarged picture the light would stay behind.
+- **Signs that multiply the picture (every game with HDR):** blood on a menu, a dark tint: alpha is one number and cannot say what such a sign leaves of three colours, so the scene stood there undarkened and the sign was missing. What is darker in the finished picture than in the scene before the signs now darkens the light alike (`over_scene`, `hdr_show.frag`). A picture without signs stays as it was.
+- **No white above the brightest light (every game with HDR):** `paper_white()` and `menus_white()` end at `peak()`.
+- Split screen: two scenes in one picture are not handed on as one (`two`, `hdr_window.h`). Written from reading the code, not tried.
+- `replay --hdr cut` draws a recorded frame that way. Tests: `steps` ("cut ...", `plain_copy`, `over_scene`), `tests/hdr` with two more planted mistakes. The planted mistakes for `shaders.cpp` are written, not run: they may hang the graphics card.
+- Known: a scene that the game blurs in 8 bits first (a menu's background, aiming) reaches paper white only. Not seen on a real HDR display.
+
+## 30 December 2026: HDR for a scene in 8 bits that the game hands on from picture to picture
+Written by an AI (Claude). Nothing changes for a game that does not ask for it. Not seen on a real HDR display.
+- **`gpu::scene_follow`** (`gpu.h`), said before main begins, with the scene's size: the scene has 8 bits and two samples a pixel and is stored with the curve of sRGB. Glow is added to it, a second draw exposes it and cuts it off at white, a third copies it into one of two pictures, and the interface draws that one onto the screen a picture later, blended. None of the other kinds (`scene_curve`, `scene_graded`, `scene_place`) gets light through that.
+- Every picture of 1280x720 or of the scene's size that takes the scene on gets a twin with floats, and the draw is repeated from twin to twin (`follow_too`, `rsx.cpp`; the end of `light_scene.inc`). In the repeated draw a colour that the program cuts off at white (`_sat` on xyz, `MIN` with a constant 1) goes on (`above_white`, `shaders.cpp`). A twin counts until something else is written into its picture, by the chip or by the CPU.
+- What the game draws with stays its own. It is not bit for bit the same: where something transparent lies over light that is brighter than white, the scene is mixed with floats. In one recorded frame 0.1 % of the pixels were off by more than 8 of 255, all along a bright horizon.
+- With HDR off a recorded frame is byte for byte what it was before the change.
+- Test: `follow`, a scene made in the test, no game file; also with the general shaders. `--mutate follow`: 11 of 11 planted mistakes noticed.
+- `replay --follow WxH` draws a recorded frame that way. Known: `replay` ends with an access violation at the second of several frames, with and without this change (the renderer keeps a pointer to the first one's memory).
+- `run.py --mutate` can plant a mistake in an `.inc` or `.h` that `surfaces.cpp` takes in.
+
 ## 30 December 2026: HDR for a scene that has floats already, and in both halves of a split screen
 Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008. Nothing of it runs unless a game asks for it.
 - **`gpu::scene_tone`** (`gpu.h`, `light_scene.inc`, `rsx.cpp`, `shaders.cpp`): for a game that draws its scene into a picture of 1280x720 with 16-bit floats and brings it into the 8-bit picture for the screen by one last draw without blending (exposure, contrast, colours, grain). What is brighter than white gets lost in that draw's program, by `_sat`. With HDR the draw is made a second time into floats, with the clamps of whole colours (`xyz`) open; those of fewer components are shares or distances and stay, and so does alpha. Up to white both are the same; the signs come behind it. The game sets it before main begins (`game.cpp`).
@@ -14,6 +34,7 @@ Written by an AI (Claude). Asked for by the owner of this copy, for the action g
 - **`gpu::scene_wide[2]`** (`gpu.h`): a game that does its own tone mapping into pictures of 8 bits gives the size of its scene before main begins. With HDR each such picture, and the screen's, has a twin with floats (`wide_scene.inc`): draws between them keep the light above white, and everybody else sees the picture of 8 bits, cut at white as before. Without HDR no twin is made. 0, the default: no such game.
 - **`gpu::wide_open[2]`**: codes of fragment programs whose own saturate would cut the light at the end, for example the one that enlarges the scene to the screen; with HDR they only cut below 0. `replay --program N` prints a program's code.
 - `tests/gpu/replay.cpp --wide WxH[,CODE]` draws a recorded frame that way. `surfaces_test` with `WIDE=1 TMX_HDR_PRETEND=1`: every picture has a twin, and the game's memory has to come out the same.
+- After a change in `runtime/src/shaders`, run `shaders/make.py` (its first lines say how): the renderer uses the compiled copy in `surfaces_shaders.h`. Forgotten once here: the brightest light a player had set was not kept, and only a picture measured for several displays (`TMX_HDR_PEAK`) showed it.
 
 ## 30 December 2026: the last line of the log says why
 Written by an AI (Claude).
