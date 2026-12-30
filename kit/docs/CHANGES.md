@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
+Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
+- **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.
+- **What such a game mixes with its picture is cut off at white first** (`fill_fragment`, `fog.w`), as the console does. Without it clouds of dust whose colour lies far above white covered the picture with light. The general shaders keep alpha in range there too, and threads that prepare pipelines go by the list, not by what is being drawn (`only_the_list`). Test: `bare`.
+- **The states for a scene in floats** are made in the background when HDR is first wanted, kept every 20 seconds meanwhile, and the log says when they are there. The file is written again only when it has grown.
+- **`hdr::one_white`:** a game with one slider for white: the menus are as bright as the scene. Test: `tests/hdr`.
+- **A row of HDR changed while the game runs** reaches the renderer at once (`connect.cpp`), also in a game without the kit's own calibration page.
+- `tests/gpu/replay`: `TMX_SCENE_PLACE=OFFSET:PITCH,OFFSET:PITCH`.
+- Known: `direct`, `refuse` and `window` fail on an Intel Arc B390 without an HDR display, with and without this change.
+
 ## 29 December 2026: looking whether memory can be read took a millisecond
 Written by an AI (Claude). Every port whose own code asks `readable()` while the game runs gains from it.
 - **`readable()` asked `VirtualQuery`**, which goes through all pages behind the asked one that are alike. In the middle of a large piece of the game's memory that took up to 1.27 ms (measured; reading one byte takes 0.0002 ms), and the drawing thread's own question which pages were written had to wait meanwhile. A game with a watcher and a settings page of the port asked some dozens of times for each picture and fell from 60 to about 13 pictures a second, with a processor three quarters idle.

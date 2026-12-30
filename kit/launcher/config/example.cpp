@@ -11,7 +11,7 @@ static bool hdr_display() {                                            // has Wi
 }
 static void rows(const std::filesystem::path&) {                       // rows that mean nothing without another one say so
     pc::grey("upscaling_quality", [] { return std::string(pc::value("upscaling") == "off" ? "Upscaling is off." : ""); }); for (const char* k : { "hdr_peak", "hdr_scene", "hdr_menus", "hdr_black", "hdr_look" }) pc::grey(k, [] { return std::string(pc::value("hdr") == "0" ? "HDR is off." : ""); });
-    static const bool display = hdr_display(); if (!display) pc::dress("hdr", [](pc::Row& r) { r.help = "Windows has HDR switched off for every display right now: Settings, System, Display, HDR. Until it is on there, the picture stays as it is."; });
+    pc::dress("hdr", [](pc::Row& r) { static ULONGLONG at = 0; static bool on = false; if (const ULONGLONG t = GetTickCount64(); !at || t - at > 1000) { on = hdr_display(); at = GetTickCount64(); } if (!on) r.help = "Windows has HDR switched off for every display right now: Settings, System, Display, HDR. Until it is on there, the picture stays as it is."; });
     pc::grey("dlss_preset", [] { return std::string(pc::value("upscaling") == "dlss" ? "" : "Only with DLSS."); });
 }
 const Game game = { "Example", L"Example.PCPort.Configuration", rows };
