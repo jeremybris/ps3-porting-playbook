@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 29 December 2026: a question before the first drawing can be seen
+Written by an AI (Claude). A game asked "install?" on its first start, over pictures that it had only flipped and never drawn on. The window stayed empty and the question took no key and no button: the game looked frozen.
+- **Every flip now says which memory the picture lies in** (`memory_of`, before `show`). Before, the renderer learned it from the first draw or texture and showed nothing until then, nor what lies over the game.
+- **Rule: try the first start in an empty folder once without `TMX_YES`,** and answer every question by hand or through the window's messages. With `TMX_YES` nobody notices that a question cannot be seen.
+- Tests: `holes` (case 0), `rsx`; one planted mistake, noticed.
+
 ## 29 December 2026: friends and invitations between PCs
 Written by an AI (Claude). For the same action game of 2008: its friends' lobby lists the copies that were found, a player can invite one of them from the pause menu, and the other one accepts in the main menu or while playing. Seen between two copies on one PC, in short runs.
 - **`net_friends(names)`**: who is there now. The game hears of everybody who comes and goes. **`net_invite`**: the port's function for an invitation by the player. **`net_invited(from, data)`**, **`net_uninvited(from)`**: one from another player, and its end. The console's two windows (choose a friend, look at the invitations) are plain questions here, one for each name.

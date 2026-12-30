@@ -160,6 +160,7 @@ bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, 
 struct Blit { Space from_space, to_space; u32 from_offset, from_pitch, from_width, from_height, from_format, to_offset, to_pitch, to_format; float x, y, dx, dy; s32 clip_x, clip_y, clip_w, clip_h, out_x, out_y, out_w, out_h; bool smooth, swizzled; u32 to_width, to_height, operation; };
 bool blit(const Blit&);                                               // the chip's scaled copy (0xC300.. and 0xC400..). false: do it in memory
 struct Shown { Space space; u32 offset, pitch, width, height; };
+void memory_of(const State&);                                          // before show: a game may show pictures, and ask the player something over them, before it has drawn anything
 void show(const Shown&);                                              // puts a screen into the window (or only finishes the frame without one); keeps the picture's shape
 bool screenshot(const Shown&, const char* png);                       // what show would show, at the image's own size
 extern u32 size_rests; void scene_over(bool by_card); bool hdr_tracks(const Image*); void hdr_gone(const Image*); bool hdr_filter(const Bound&, VkImageView looked_at, Image*& target, VkDescriptorImageInfo& light); void hdr_filtered(bool with_light);      // hdr_tracks: this is the picture that signs are drawn on now, and its alpha keeps how much of the scene is left (hdr.h)
