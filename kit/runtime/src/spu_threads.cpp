@@ -336,8 +336,23 @@ static void show_command(SpuThread& t, u32 op, const Command& k) {
     if (op == 0xB4) what = "; it changes", differ(t.kept, t.ls + (k.lsa & (LS - 128))); else if (op == 0xD0) what = "; new since the last look:", differ(t.kept, g + (k.eal & ~127u));
     log("command %02X at %05X, link %05X: local %05X, memory %08X, %X bytes, tag %u; %.2f us after the one before; same %u%s", op, t.c.at, spu::w0(t.c, 0), k.lsa, k.eal, k.size, t.mfc.tag & 31, last ? (double)(now - last) / ticks_per_micro : 0.0, t.same, what.c_str()); last = now;
 }
+// TMX_SPU_WHERE=SECONDS: from then on, how long each SPU was busy after each of its transfer commands until the next one, by the address and kind of the first: what is a wait (thousands of the same after each other) and what is work. At the end of the log
+double spu_where_from = [] { const char* e = getenv("TMX_SPU_WHERE"); return e ? atof(e) : 0.0; }();      // tests change it
+struct Where { std::atomic<u64> key, times, ticks; }; struct Wheres { char name[40]; Where w[1024]; }; static std::atomic<Wheres*> wheres[64];
+static void note_where(SpuThread& t, u32 op) {
+    static const u64 began = micros(); thread_local Wheres* mine = nullptr; thread_local Where* before = nullptr; thread_local u64 last = 0; if (micros() - began < (u64)(spu_where_from * 1e6)) return;
+    if (!mine) { auto* w = new Wheres{}; strncpy_s(w->name, t.name, 39); for (auto& slot : wheres) { Wheres* none = nullptr; if (slot.compare_exchange_strong(none, w)) break; } mine = w; }
+    const u64 now = __rdtsc(), key = (u64)(t.c.at & 0x3FFFF) << 8 | op | 1ull << 40; if (before) before->ticks.fetch_add(now - last, std::memory_order_relaxed); before = nullptr; last = now;
+    for (u32 i = (u32)(key * 0x9E3779B1u >> 12) & 1023, n = 0; n < 1024; i = (i + 1) & 1023, n++) if (u64 k = mine->w[i].key; k == key || !k) { mine->w[i].key = key; mine->w[i].times.fetch_add(1, std::memory_order_relaxed); before = &mine->w[i]; return; }
+}
+void spu_where_report(FILE* f) {
+    for (auto& slot : wheres) if (Wheres* m = slot) {
+        std::vector<const Where*> v; u64 all = 0; for (auto& x : m->w) if (x.key) v.push_back(&x), all += x.ticks; std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->ticks > b->ticks; }); fprintf(f, "  %s, %.1f s: address, command, share of the time until the next command, how often, microseconds each\n", m->name, (double)all / ticks_per_micro / 1e6);
+        for (size_t i = 0; i < v.size() && i < 24; i++) fprintf(f, "  where %05X %02X %5.1f %% %10llu %8.2f\n", (u32)(v[i]->key >> 8 & 0x3FFFF), (u32)(v[i]->key & 0xFF), all ? 100.0 * (double)v[i]->ticks / (double)all : 0.0, (unsigned long long)v[i]->times, (double)v[i]->ticks / ticks_per_micro / (double)std::max<u64>(1, v[i]->times));
+    }
+}
 static void command(SpuThread& t, u32 op) {
-    op &= 0xFF; Command k{ op, t.mfc.lsa, t.mfc.eah, t.mfc.eal, t.mfc.size }; u32 tag = t.mfc.tag & 31; t.commands++; u32 ea = k.eal & ~127u; if (commands_from) [[unlikely]] show_command(t, op, k);
+    op &= 0xFF; Command k{ op, t.mfc.lsa, t.mfc.eah, t.mfc.eal, t.mfc.size }; u32 tag = t.mfc.tag & 31; t.commands++; u32 ea = k.eal & ~127u; if (commands_from) [[unlikely]] show_command(t, op, k); if (spu_where_from > 0) [[unlikely]] note_where(t, op);
     // A conditional store that writes back exactly what was read is no work: a scheduler that asks the kernel for something to do, again and again, does that each time it hears "nothing"
     const bool nothing = op == 0xB4 && t.reserved && t.line == ea && same_line(t.ls + (k.lsa & (LS - 128)), t.kept); if (op != 0xD0 && !nothing) { t.asked[0].gave_back = t.asked[1].gave_back = false; t.same = 0; works(t); t.sent[t.sent_count++ & 255] = { t.c.at, spu::w0(t.c, 0), op, k.lsa, k.eal, k.size, tag, (u32)(__rdtsc() >> 12) }; }
     switch (op) {
@@ -685,7 +700,7 @@ SYS(260, spu_image_open_by_fd) { return image_open(c, m, A(0), A(1), A64(2)); }
 
 } namespace tmx { void spu_steps_report(FILE* f); } namespace tmx::rt {      // spu_run.cpp
 void report_spus(FILE* f) {
-    spu_steps_report(f);
+    spu_steps_report(f); spu_where_report(f);
     for (u32 i = 0; i < made_count; i++) if (SpuThread* t = made[i]; t && (t->raw ? t->raw->made.load() : t->group && t->group->state == Group::RUNNING)) {
         const Spu& c = t->c; fprintf(f, "  %08X %-28s %s%s%s; last channel at %05X, link %05X; %llu KB moved, %llu commands, %llu instructions interpreted (last at %05X); loaded", t->id, t->name, t == mine ? "THIS ONE " : "", t->raw && !t->raw->runs ? "is stopped" : t->doing ? "waits for " : "runs", t->doing ? t->doing : "", c.at, spu::w0(c, 0) & 0x3FFFF, t->moved >> 10, t->commands, c.interpreted, c.interpreted_at);
         for (u32 k = 0; k < c.loaded_count && k < 16; k++) fprintf(f, " %s@%X", c.loaded[k].program->name, c.loaded[k].bias + c.loaded[k].program->lo); fprintf(f, "\n");

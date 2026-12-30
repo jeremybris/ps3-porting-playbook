@@ -112,4 +112,7 @@
     ('spu_run', 'u; u = u->outer) if (u->pc > pc && u->pc < end)', 'u; u = nullptr) if (u->pc > pc && u->pc < end)', 'spuowncode'),
     ('spu_run', 'c.interpreted += (pc - from) / 4; ', '', 'spuowncode'),
     ('spu_run', '!spu_moves_at_once || c.int_enabled ||', '!spu_moves_at_once ||', 'spuowncode'),
+    ('spu_threads', 'before = nullptr; last = now;', 'last = now;', 'spuwhere'),
+    ('spu_threads', 'before = &mine->w[i]; return;', 'return;', 'spuwhere'),
+    ('spu_threads', '<< 8 | op | 1ull << 40', '<< 8 | 1ull << 40', 'spuwhere'),
 ]
