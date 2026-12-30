@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 30 December 2026: DLC files without their licence can be left out
+Written by an AI (Claude).
+- **`locked_dlc_left_out` (`game.h`, off):** files that say in their open head that they need the licence of who bought them are not taken in from "updates or DLC"; free ones and everything else are, and the player is told once. For a game that finds such files and says at every start that its content is damaged. Nothing is unlocked by it.
+- The folder of a real update held both the program and such files, which no made-up package of the tests had. The message also shifted every scripted press after it: look at the pictures when a test ends in another menu.
+- Test: five cases in `brought_test.py`, four planted mistakes.
+
 ## 30 December 2026: HDR for a scene that has floats already, and in both halves of a split screen
 Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008. Nothing of it runs unless a game asks for it.
 - **`gpu::scene_tone`** (`gpu.h`, `light_scene.inc`, `rsx.cpp`, `shaders.cpp`): for a game that draws its scene into a picture of 1280x720 with 16-bit floats and brings it into the 8-bit picture for the screen by one last draw without blending (exposure, contrast, colours, grain). What is brighter than white gets lost in that draw's program, by `_sat`. With HDR the draw is made a second time into floats, with the clamps of whole colours (`xyz`) open; those of fewer components are shares or distances and stay, and so does alpha. Up to white both are the same; the signs come behind it. The game sets it before main begins (`game.cpp`).
