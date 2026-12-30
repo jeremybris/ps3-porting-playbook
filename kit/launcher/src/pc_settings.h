@@ -31,6 +31,7 @@ void defaults(std::string_view page = {});                            // one pag
 bool unsaved(std::string_view key = {});                              // something (or this row) differs from what was saved last
 bool save();                                                          // writes all of it now; false: the file cannot be written, and everything stays unsaved
 void revert();                                                        // puts back what was saved last, at once
+bool keep_rows(const std::vector<std::string>& keys);                 // writes these rows alone, as they stand now: for a slider, once it rests
 bool keep(std::string_view key, const std::string& value);            // changes this one row and writes it alone, without a question: for a switch that is no setting on a page (F11). The rest stays unsaved
 void grey(std::string key, std::function<std::string()> why);         // once at the start, for a row of the table: asked whenever the row is shown, any thread, no lock held. The reason in English, one sentence; empty: the row can be used
 void hide(std::string key, std::function<bool()> when);                // once at the start, for a row of the table that only makes sense with another setting. While it answers true, rows() leaves the row out, so no page has it; row() by its key still answers, and its value stays. Any thread, no lock held

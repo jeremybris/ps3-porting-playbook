@@ -30,6 +30,12 @@ Written by an AI (Claude). Asked for by the owner of this copy, for the action g
 - **Lines and rectangles in the game's own Flash films:** a film player of that time may know no drawing by script (`moveTo`, `beginFill` do nothing and say nothing). A shape of one colour and a clip with an exported name, put into the film as it is opened, work with `attachMovie`.
 - Tests: `tone` (gpu; the whole way through the chip's commands, plain and with the general programs), 15 planted mistakes; `secondlight` (system), six. `run.py --mutate` takes mistakes in `.inc` files. A pattern that stands twice in a file plants the mistake in the wrong place, which looks like a mistake that nobody noticed: make it long enough to be the only one.
 
+## 30 December 2026: HDR for a game that makes its whole picture in 8 bits
+- **`gpu::scene_wide[2]`** (`gpu.h`): a game that does its own tone mapping into pictures of 8 bits gives the size of its scene before main begins. With HDR each such picture, and the screen's, has a twin with floats (`wide_scene.inc`): draws between them keep the light above white, and everybody else sees the picture of 8 bits, cut at white as before. Without HDR no twin is made. 0, the default: no such game.
+- **`gpu::wide_open[2]`**: codes of fragment programs whose own saturate would cut the light at the end, for example the one that enlarges the scene to the screen; with HDR they only cut below 0. `replay --program N` prints a program's code.
+- `tests/gpu/replay.cpp --wide WxH[,CODE]` draws a recorded frame that way. `surfaces_test` with `WIDE=1 TMX_HDR_PRETEND=1`: every picture has a twin, and the game's memory has to come out the same.
+- After a change in `runtime/src/shaders`, run `shaders/make.py` (its first lines say how): the renderer uses the compiled copy in `surfaces_shaders.h`. Forgotten once here: the brightest light a player had set was not kept, and only a picture measured for several displays (`TMX_HDR_PEAK`) showed it.
+
 ## 30 December 2026: the last line of the log says why
 Written by an AI (Claude).
 - **`== stopped: REASON; the game was at lr ...`** in place of `== stopped` (`core.cpp`): a player's report often holds only the end of the log, and the line `STOPPED:` stands above the long list of threads. Two reports of the same crash told nothing until the whole log came.

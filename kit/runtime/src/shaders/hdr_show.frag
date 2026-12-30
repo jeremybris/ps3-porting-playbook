@@ -7,11 +7,11 @@ layout(set = 0, binding = 2) uniform sampler2D light;                 // the lig
 layout(set = 0, binding = 3) uniform sampler2D over;                  // window.h: Cover
 layout(push_constant) uniform P {
     vec2 start, pace, low, high;                                      // as in stretch.frag: texels of `screen` = start + gl_FragCoord * pace, the shown part low .. high. low.x < 0: no picture, black
-    vec2 part, scene, more, none;                                     // a place in `before` and `light` = part + the place in `screen` * more; scene: their size, 0: there is no scene
+    vec2 part, scene, more, wide;                                     // a place in `before` and `light` = part + the place in `screen` * more; scene: their size, 0: there is no scene. wide.x: how steep the light goes on above white, where it lies in `screen` itself
     vec4 nits;                                                        // scene white, menus' white, peak, black (0 .. 1)
     vec4 field;                                                       // the test pattern: x0, y0, x1, y1 in pixels of the window
     vec2 cover;                                                       // where the second row of `over` begins
-    int kind, pattern;                                                // kind: bit 0 scRGB, else HDR10; bit 1: something lies over the picture; bit 2: the light picture is there; bit 3: the scene without its signs
+    int kind, pattern;                                                // kind: bit 0 scRGB, else HDR10; bit 1: something lies over the picture; bit 2: the light picture is there; bit 3: the scene without its signs; bit 4: `screen` has floats and light above white, signs laid over it already
 };
 layout(location = 0) out vec4 colour;
 float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -45,7 +45,7 @@ vec3 over_scene(vec3 s, vec3 b, float a, vec3 l, float ui) {
 void main() {
     vec2 w = gl_FragCoord.xy, at = start + w * pace; vec3 c = vec3(0); float ui = pow(nits.y / nits.x, 1.0 / 2.2);
     if (low.x >= 0.0 && all(greaterThanEqual(at, low)) && all(lessThan(at, high))) {
-        vec4 s = pick(screen, at, low, high, pace); c = s.rgb * ui;
+        vec4 s = pick(screen, at, low, high, pace); c = s.rgb * ui; if ((kind & 16) != 0) { vec3 l = max(s.rgb, vec3(0)); float m = max(l.r, max(l.g, l.b)); if (m > 1.0) l *= (1.0 + (m - 1.0) * wide.x) / m; c = pow(in_range(light_of(l) * nits.x) / nits.x, vec3(1.0 / 2.2)); }
         vec2 q = part + at * more; if (scene.x > 0.0 && all(greaterThanEqual(q, vec2(0))) && all(lessThan(q, scene))) {      // where no scene lies in them, `before` and alpha are 0
             vec3 b = pick(before, q, vec2(0), scene, pace * more).rgb, l = (kind & 4) != 0 ? pick(light, q, vec2(0), scene, pace * more).rgb : b;
             l = pow(in_range(light_of(l) * nits.x) / nits.x, vec3(1.0 / 2.2)); c = (kind & 8) != 0 ? l : over_scene(s.rgb, b, s.a, l, ui);
