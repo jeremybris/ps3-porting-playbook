@@ -1,5 +1,6 @@
 // Names of keys and actions, and the options of the input layer as text.
 #include "input_inner.h"
+#include "input_second.h"
 
 namespace tmx::input {
 Config config; uint32_t config_version = 1;
@@ -119,7 +120,7 @@ bool set(const std::string& n, const std::string& value) {
       for (auto& r : rows()) if (same(n, r.name)) {
           if (r.choices.empty()) { char* end = nullptr; const double v = strtod(value.c_str(), &end); if (value.empty() || *end || !(v >= r.from && v <= r.to) || (r.parts == 1 && v != std::floor(v))) return false; r.write((int)std::lround(v * r.parts)); done = true; } else for (size_t i = 0; i < r.choices.size() && !done; i++) if (same(value, r.choices[i])) { r.write((int)i); done = true; } if (!done) return false; ports = !strncmp(r.name, "keyboard_", 9); }
       if (!done) { bool pad = !n.compare(0, 4, "pad."); int t = pad || !n.compare(0, 4, "key.") ? target_of(n) : -1; if (t < 0 || !used_here(t) || !list_from(value, pad ? config.pad[t] : config.key[t], pad)) return false; }
-      config_version++; for (auto& s : slots) s.fresh = true; if (ports) give_ports(); }
+      if (remote()) config.keyboard_port = -1;      /* split-screen: the keyboard is player 1's */ config_version++; for (auto& s : slots) s.fresh = true; if (ports) give_ports(); }
     devices_wake(); return true;
 }
 std::string save() { std::string s; for (auto& o : options()) if (o.value != o.standard) s += o.name + " = " + o.value + "\n"; return s; }

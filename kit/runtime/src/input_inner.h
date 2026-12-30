@@ -21,7 +21,7 @@ struct Slot {                                                         // a contr
     uint8_t value[PAD_CODES]{}, peak[PAD_CODES]{}, seen[PAD_CODES]{}; int16_t axis[4]{}; // peak: the highest it went up to since the last look (not what was held and let go: the gap of a double tap would be a look shorter); seen: the same for hands(), which has looks of its own; axis: left x, left y, right x, right y
     float accel[3]{}, gyro[3]{}; bool motion_seen = false, flick = false; double flick_at = -9;
     uint8_t small = 0, large = 0; uint32_t rgb = 0xFFFFFFFF; bool fresh = true;   // wanted by the game; fresh: the thread has to send it
-    double used_at = -99; int twin_of = -1;
+    double used_at = -99; int twin_of = -1; bool lent = false, touched = false, start_was = false, held[PAD_CODES]{}, act_open = false, stood_in = false; double came = -9, start_at = -9, act_at = -9, act_before = -9; uint32_t apart = 0;      // lent: this one is player 2's, who plays in another copy of the program (input_second.h); start_at: when START went down; act_at, act_before: when its last two buttons went down, those that every controller has; came: when it was plugged in; stood_in: it got the first place while player 2 had no controller; act_open: the last one was not compared with the others yet; apart: a bit for each slot that is surely not this one shown by another program; touched: something was pressed on it; held: pressed since before it came back to the game here, counts again after it was let go
 };
 constexpr int SLOTS = 8;
 extern Slot slots[SLOTS];
@@ -52,6 +52,8 @@ void leaves(int slot);                                                // this on
 bool devices_start(); void devices_stop(); void devices_wake();
 extern bool (*is_pretended)(uint32_t id);                                // is this controller made up by a test? (input_devices.cpp) For tests
 void lost_releases(double t); extern bool (*windows_says)(int code);     // a key whose release never came (input_devices.cpp); windows_says: is it down? For tests       // the thread that owns SDL and the raw keyboard and mouse
+extern bool one; bool second_there(); bool second_waits(); bool second_looked_for(); bool second_shadow(const Slot& s); void second_first_gone(const Slot& s); bool comes_first(int slot); int keyboard_port(); void second_look(int slot, bool start, double t); void second_arrives(int slot); void second_leaves(); void second_gives(int slot, const uint8_t* value, bool flick, bool both, double t);      // input_second.cpp, with the lock held
+void second_motors(int slot, double t); int second_strength(); void remote_step(double t);      // without it
 Pictures pictures_of(Kind);
 inline int shoulder_other(int code) { return code == PAD_CODE + 9 ? PAD_L2 : code == PAD_L2 ? PAD_CODE + 9 : code == PAD_CODE + 10 ? PAD_R2 : code == PAD_R2 ? PAD_CODE + 10 : code; }      // with swap_shoulders L1 and L2, R1 and R2 change places right behind the device, so everything after it (the player's own [buttons] too) sees them changed
 int stick_byte(float x);                                              // -1..1 as the game understands it -> 0..255, the opposite of the game's own dead zone
