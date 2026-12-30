@@ -5,8 +5,9 @@ Written by an AI (Claude). Nothing changes for a game that does not ask for it. 
 - **`gpu::scene_follow`** (`gpu.h`), said before main begins, with the scene's size: the scene has 8 bits and two samples a pixel and is stored with the curve of sRGB. Glow is added to it, a second draw exposes it and cuts it off at white, a third copies it into one of two pictures, and the interface draws that one onto the screen a picture later, blended. None of the other kinds (`scene_curve`, `scene_graded`, `scene_place`) gets light through that.
 - Every picture of 1280x720 or of the scene's size that takes the scene on gets a twin with floats, and the draw is repeated from twin to twin (`follow_too`, `rsx.cpp`; the end of `light_scene.inc`). In the repeated draw a colour that the program cuts off at white (`_sat` on xyz, `MIN` with a constant 1) goes on (`above_white`, `shaders.cpp`). A twin counts until something else is written into its picture, by the chip or by the CPU.
 - What the game draws with stays its own. It is not bit for bit the same: where something transparent lies over light that is brighter than white, the scene is mixed with floats. In one recorded frame 0.1 % of the pixels were off by more than 8 of 255, all along a bright horizon.
+- With HDR off a recorded frame is byte for byte what it was before the change.
 - Test: `follow`, a scene made in the test, no game file; also with the general shaders. `--mutate follow`: 11 of 11 planted mistakes noticed.
-- `replay --follow WxH` draws a recorded frame that way. `replay` with several frames gave the first one's memory back while the renderer still used it, and ended there.
+- `replay --follow WxH` draws a recorded frame that way. Known: `replay` ends with an access violation at the second of several frames, with and without this change (the renderer keeps a pointer to the first one's memory).
 - `run.py --mutate` can plant a mistake in an `.inc` or `.h` that `surfaces.cpp` takes in.
 
 ## 30 December 2026: the last line of the log says why
