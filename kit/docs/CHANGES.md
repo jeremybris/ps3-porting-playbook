@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 29 December 2026: the mouse knows the game's own dead zone
+Written by an AI (Claude). Found in an action game of 2008.
+- **How it showed:** the camera did not turn at all while the mouse moved slowly, and jumped once it moved faster. The mouse pushes the right stick, and the kit reckoned with the dead zone of its first game, 28.9 % of the way, and with a camera that is fastest at the stop. Measured here: the camera begins at 35.5 % and is fastest from about 70 %.
+- **`input::own_look(begins, fastest)`** (`before_settings`): a game says its own two numbers, and the mouse uses just the way between them. A game that does not call it feels the same mouse as before. How to measure them stands in INTERFACE.md, `before_settings`.
+- Not changed: the option "Stick response: direct" for controllers still reckons with 28.9 %.
+- Tests: `input mouse`, four planted mistakes. One of them is an earlier form of this change, which turned the camera a little faster to the right than to the left.
+
 ## 29 December 2026: the reader's place is told before "the flip is done"
 Written by an AI (Claude). Found in an action game of 2008 that writes its pictures into two buffers in turn (`reader_leaves`).
 - **What happened:** two of about forty short runs stood still for good, both while the PC was busy with other builds: the main thread waited for a flip, the reader for commands, `put` and `get` at the same place.

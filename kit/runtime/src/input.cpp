@@ -150,6 +150,8 @@ static uint8_t value(Target t, const Source& s, bool wheel_open, Where w) {
 }
 
 int stick_byte(float x) { float a = std::min(std::fabs(x), 1.f); if (a < 0.004f) return 128; float v = 127.5f * (1 + std::copysign(0.2890625f + a / 1.4065934f, x)); return std::clamp((int)std::lround(v), 0, 255); }   // the game: (|v / 127.5 - 1| - 0.289) * 1.4066
+static std::atomic<float> look_begins{ 0.2890625f }, look_fastest{ 1 }; void own_look(float begins, float fastest) { look_begins = std::clamp(begins, 0.f, 1.f); look_fastest = std::clamp(fastest, look_begins.load(), 1.f); }
+static uint8_t look_push(float x) { const float a = std::min(std::fabs(x), 1.f); return a < 0.004f ? 0 : (uint8_t)std::clamp(2 * (int)std::lround(127.5f * (1 + look_begins + a * (look_fastest - look_begins))) - 255, 0, 255); }      // the mouse on the right stick. Always odd: an even push would be rounded to the right and downwards, and the camera would turn faster that way
 static float bent(int16_t v, float zone) { float a = std::fabs(v / 32767.f); return a <= zone ? 0 : std::copysign(std::min((a - zone) / (1 - zone), 1.f), (float)v); }
 static uint8_t pad_stick(int16_t v) {
     if (config.direct_sticks) return (uint8_t)stick_byte(bent(v, std::max(config.dead_zone, 8) / 100.f)); if (config.dead_zone) v = (int16_t)(bent(v, config.dead_zone / 100.f) * 32767); return (uint8_t)((v + 32768) >> 8);
@@ -202,7 +204,8 @@ void read(uint32_t port, Pad& o) {
             if (!me.menu_wait) { me.menu_way = 0; const float mx = std::fabs(me.menu_x), my = std::fabs(me.menu_y); if (std::max(mx, my) >= step) { me.menu_way = my >= mx ? (me.menu_y < 0 ? UP : DOWN) : (me.menu_x < 0 ? LEFT : RIGHT); me.menu_x = me.menu_y = 0; me.menu_wait = 4; } } if (me.menu_wait > 2) press(me.menu_way, 255);
         } else me.mouse_x = me.mouse_y = 0;
         auto lean = [&](int minus, float v) { if (v == 0) return; int b = std::abs(stick_byte(v) * 2 - 255); uint8_t& c = way[v < 0 ? minus : minus + 1]; c = std::max(c, (uint8_t)std::min(b, 255)); };
-        if (ax == 0) { lean(RX_MINUS, x); lean(RY_MINUS, y); } else if (ax == 2) lean(LX_MINUS, x);
+        auto look = [&](int minus, float v) { uint8_t& c = way[v < 0 ? minus : minus + 1]; c = std::max(c, look_push(v)); };
+        if (ax == 0) { look(RX_MINUS, x); look(RY_MINUS, y); } else if (ax == 2) lean(LX_MINUS, x);
     }
     if (open && keyboard && (keys.taps[WHEEL_UP] || keys.taps[WHEEL_DOWN])) { for (int c : { (int)WHEEL_UP, (int)WHEEL_DOWN }) if (keys.taps[c]) keys.taps[c]--; me.wheel_gap = 1; }
 

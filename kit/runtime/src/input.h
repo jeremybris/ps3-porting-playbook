@@ -23,6 +23,7 @@ enum Where : uint8_t { IN_CAR, IN_HELICOPTER, AT_GUN, IN_MENU, IN_SHOT, IN_AIM, 
 struct OwnKey { const char* title; int key[3]; };
 void own_keys(const OwnKey* keys, bool photo = false, bool drives = false);                                    // INPUTS of them; they stay with the game. Before the options are read: every key goes back to its standard. nullptr: the list above again. photo: the game has a photo mode, with a key of its own (T_PHOTO). drives: where the game says IN_CAR, the keys of LX_MINUS and LX_PLUS steer (they need key_steering milliseconds to the stop) and the mouse does what mouse_car says
 void own_keys_at(Where, const uint8_t* presses);                       // for a game whose buttons do other things in a car, or in a film: for each of the 24 inputs, which one its KEYS press while the game says it is there (an Input; INPUTS: nothing). So W walks and gives gas, too, and Space skips. A controller's buttons stay as they are. After own_keys, which forgets them; the array stays with the game. Not for IN_MENU, which has keys of its own
+void own_look(float begins, float fastest);                            // how far (0..1) the game's right stick is pushed when its camera begins to turn, and from where on it turns no faster: a push by the mouse lies between the two. (0.289, 1.) How to measure it: docs/INTERFACE.md, before_settings
 enum Scheme : uint8_t { CLASSIC, DUAL_STICK, RACE };                  // the game's "Wireless Controller Mapping"
 
 // ---- devices
