@@ -7,6 +7,9 @@
 #include <vector>
 namespace tmx {
 extern const char* const kGameText;                                   // build/made/game_text.cpp
+extern const char* const kGameTextUpdate;                             // the same game made from its update (game_update.txt), nullptr: there is only one
+extern const char* const kGameListsUpdate[];
+extern const bool kGameUpdateFirst;                                   // built with PORT_UPDATE=1, for a developer's program that has only that version's code in it
 extern const char* const kGameLists[];                                 // the same file: what lists each program has, "62 hooks, no patches", as they were when this was built
 struct GameFile {
     struct Sized { uint64_t bytes = 0; std::string path; }; struct Package { std::string version; uint64_t bytes = 0; std::string sha1; }; struct Renamed { std::string before, now; };
@@ -22,7 +25,11 @@ struct GameFile {
 };
 std::string read_game_file(std::string_view text, GameFile& out, std::string* dump = nullptr);       // empty: right. Else what is wrong, with its line: "game.txt, line 7: ...". dump: what was understood, one line each, for the test
 std::string game_file_schema();                                       // the table of sections and names, for the test
-const GameFile& game_file();                                          // the one of this program. The build has checked the text; should it be wrong all the same, the program says so and ends with 3
+const GameFile& game_file();                                          // the one that this process goes by: of the disc, or with the update (TMX_GAME_VERSION=disc or update, else what play_version said, else the disc's). The build has checked the text; should it be wrong all the same, the program says so and ends with 3
+bool can_update();                                                    // there are two versions, and the player's files decide which one is made
+const GameFile& version_of(bool update);                              // one of the two, whichever this process goes by
+bool plays_update();                                                  // game_file() is the one with the update, in a program that has both
+void play_version(bool update);                                       // from now on. Only while no other thread asks: the setup's steps, and the start
 extern void (*game_file_tell)(const char* what);                      // how it says so where nobody reads stderr: a message box. Tests put something else there
 std::string folder_of_game();                                         // "/dev_hdd0/game/TITLE_ID"
 }

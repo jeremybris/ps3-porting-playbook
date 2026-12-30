@@ -11,6 +11,7 @@ void fill_page(setup::Options&, const fs::path& home, const fs::path& downloads)
 Key key_of(const setup::Choices&);
 struct Lacks { bool update = false, rpcs3 = false, system = false; }; Lacks lacks(const setup::Choices&);      // what "Get what is missing" can bring
 std::vector<setup::Step> get_steps(const Lacks&, bool update_too, const fs::path& folder); void take_what_came(setup::Choices&, const fs::path& folder);
+bool updates(const setup::Choices&);                                  // the game is made with its update: it needs one, or the player has given the right one
 std::string together(const Found& update, const Decrypted&);          // why these do not go together, though each is right by itself; empty = they do
 bool fill_choices(setup::Choices&, const fs::path& folder, const std::vector<fs::path>& beside, std::string& said, std::vector<std::string>& why);      // the same search without a window, for --prepare --folder: fills what is still empty. why: for each of the three what is wrong, empty where something was found
 }

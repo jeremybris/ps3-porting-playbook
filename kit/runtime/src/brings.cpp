@@ -17,6 +17,6 @@ std::string what_the_game_brings(u32 taken_over) {
 #include "spu_natives.inc"
 #undef LOOP
     for (auto& e : kEntries) if (e.there()) n++; else (without += " ") += e.name; const u32 states = gpu::pipes_listed();
-    return "the game brings: " + std::string(kGameLists[program_running]) + ", " + std::to_string(taken_over) + " functions taken over, " + std::to_string(filled) + " of " + std::to_string(loops) + " native SPU loops, " + std::to_string(states) + " pipelines, " + std::to_string(n) + " of " + std::to_string(std::size(kEntries)) + " functions of game.h" + (without.empty() ? "" : ", without:" + without);
+    return "the game brings: " + std::string((plays_update() ? kGameListsUpdate : kGameLists)[program_running]) + ", " + std::to_string(taken_over) + " functions taken over, " + std::to_string(filled) + " of " + std::to_string(loops) + " native SPU loops, " + std::to_string(states) + " pipelines, " + std::to_string(n) + " of " + std::to_string(std::size(kEntries)) + " functions of game.h" + (without.empty() ? "" : ", without:" + without);
 }
 }

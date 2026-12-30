@@ -10,8 +10,10 @@
 namespace tmx::ui {
 namespace fs = std::filesystem;
 constexpr bool kFetches = true;                                       // the setup offers to download what is missing (fetch.h)
+const GameFile& with_update();                                        // the game as its update makes it: by this the setup knows an update, whichever version this process goes by. Without one the only one there is
+bool optional_update();                                               // the game is made with the update when the player has it, and as it is on the disc when not (game_update.txt)
 bool without_update();                                                // the game has no update (game.txt), and nothing is said about one. A game that has one needs it
-struct Package { fs::path at; std::string title, label, version, needs, sum; uint64_t bytes = 0, should = 0; };      // what the open header of an update package says (.pkg). version: the one it brings, "01.04"; needs: the one that has to be there first, empty = none; sum: its own SHA-1, over everything but the last 32 bytes; should: how long it is when it is whole
+struct Package { fs::path at; std::string title, label, version, needs, sum; uint64_t bytes = 0, should = 0; bool patch = false; };      // what the open header of an update package says (.pkg). version: the one it brings, "01.04"; needs: the one that has to be there first, empty = none; sum: its own SHA-1, over everything but the last 32 bytes; should: how long it is when it is whole
 struct Found { bool ok = false, warning = false, bare = false, packed = false; std::string message; fs::path at; bool image = false; uint64_t bytes = 0; std::vector<Package> packages; std::string id, help, version; };      // at: the folder that holds PS3_GAME (disc), PARAM.SFO (update), or the file. packages: the update is not installed yet, these are its steps in their order. id: whose it is, as far as that can be read. help: what the player can do, where message only says what is wrong. bare, packed: RPCS3 without system software, and still in its archive (one_folder.h)
 Found check_disc(const fs::path&);                                    // a folder with PS3_GAME (or PS3_GAME itself, or its USRDIR), or a decrypted disc image
 Found check_update(const fs::path&);                                  // the installed update: the folder with the game's title id, or one above it, or RPCS3's folder; or a folder with its packages
@@ -19,7 +21,7 @@ bool read_package(const fs::path&, Package&);                         // false: 
 struct Steps { std::vector<Package> use; std::vector<std::string> missing; std::string cut; }; Steps steps_of(const std::vector<Package>&);      // of these packages the ones that lead from the disc's version to the last one; which versions are missing; what is wrong with one that is not whole
 std::vector<Package> packages_in(const fs::path&, int depth = 3, std::vector<fs::path>* broken = nullptr);     // all packages in a folder and a little below it, of any game
 std::string short_version(const std::string&);                        // "01.23" -> "1.23"
-struct Decrypted { fs::path rpcs3, firmware; std::vector<fs::path> files; std::string system; };      // rpcs3: it decrypts; else all files are there already, in the order of GameFile::plain(). system: the version of its system software, "4.93"; empty = not known
+struct Decrypted { fs::path rpcs3, firmware; std::vector<fs::path> files; std::string system; bool update = false; };      // rpcs3: it decrypts; else all files are there already, in the order of GameFile::plain(). system: the version of its system software, "4.93"; empty = not known. update: the files are those of the version with the update, where there are two
 Found check_decryption(const fs::path&, Decrypted* out = nullptr);    // rpcs3.exe (or its folder), or a folder with files that are decrypted already
 std::string tested_systems(const char* between = " and ");            // "4.92 and 4.93"
 bool tested_system(const std::string& version);                       // the port was made and tested with it
