@@ -13,6 +13,8 @@ struct WindowHooks {
     void (*toggled)(bool full) = nullptr;                                    // the window's thread: the player has pressed Alt+Enter (or F11)
     bool (*held)() = nullptr;                                                // true: the game is to stand still behind the menu
 };
+constexpr UINT kFollow = WM_APP + 81; extern bool (*window_follows)(HWND, UINT, WPARAM, LRESULT&);      // the window of split-screen's second copy (second.cpp): without a frame, never in front; it hears every message first, kFollow as soon as the window is there
+extern std::atomic<u32> window_part;                                  // the half of the window that the game's picture and what lies over it have: 0 the whole, 1 left, 2 top
 extern WindowHooks window_hooks; extern std::atomic<u64> game_held;      // grows while the game stands still behind the menu: it is not frozen
 bool window_is_full(); void window_change(int full, u32 width, u32 height);        // while it is there, from any thread. full: -1 = as it is; width 0: as it is
 // The window may be there before the renderer: window_open makes it, device_start takes it over. Until the first picture (window_drawn) window_paint paints it, on the window's thread. window_asked: the player wants it closed

@@ -991,7 +991,9 @@ static void change(HWND h, WPARAM a, u32 width, u32 height) {
     }
     if (a & 2 && (a & 1) != win.full) toggle_full(h);
 }
+bool (*window_follows)(HWND, UINT, WPARAM, LRESULT&);
 static LRESULT CALLBACK window_events(HWND h, UINT m, WPARAM a, LPARAM b) {
+    if (LRESULT r = 0; window_follows && window_follows(h, m, a, r)) return r;
     if (m == kAppear || (m == WM_TIMER && a == kAppear)) {             // before the hooks: they take every timer for theirs
         KillTimer(h, kAppear); if (win_waits) { win_waits = false; HWND c = curtain_there(); if (c && !IsIconic(c)) SetWindowPos(h, c, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE); else if (c) ShowWindow(h, SW_SHOWMINNOACTIVE); else { ShowWindow(h, SW_SHOW); SetForegroundWindow(h); } UpdateWindow(h); curtain_up(h); } return 0;
     }
@@ -1014,7 +1016,11 @@ static LRESULT CALLBACK window_events(HWND h, UINT m, WPARAM a, LPARAM b) {
 }
 static DWORD WINAPI window_thread(void*) {
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); bool hidden = getenv("TMX_HIDDEN_WINDOW") != nullptr; HINSTANCE me = GetModuleHandleW(nullptr); WNDCLASSW c{}; c.lpfnWndProc = window_events; c.hInstance = me; c.lpszClassName = L"tmx"; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassW(&c);
-    POINT o{ 0, 0 }; HMONITOR m = MonitorFromPoint(o, MONITOR_DEFAULTTOPRIMARY); MONITORINFO i{ sizeof i }; GetMonitorInfoW(m, &i); HWND h = CreateWindowExW(0, L"tmx", window_title().c_str(), WS_OVERLAPPEDWINDOW, i.rcWork.left, i.rcWork.top, 100, 100, nullptr, nullptr, me, nullptr);
+    POINT o{ 0, 0 }; HMONITOR m = MonitorFromPoint(o, MONITOR_DEFAULTTOPRIMARY); MONITORINFO i{ sizeof i }; GetMonitorInfoW(m, &i);
+#ifdef _WIN32
+    if (window_follows) { HWND h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"tmx", window_title().c_str(), WS_POPUP, 0, 0, 960, 540, nullptr, nullptr, me, nullptr); if (h) SendMessageW(h, kFollow, 0, 0); win.handle = h; SetEvent(win.ready); if (!h) return 1; MSG g; while (GetMessageW(&g, nullptr, 0, 0) > 0) { TranslateMessage(&g); DispatchMessageW(&g); } DestroyWindow(h); UnregisterClassW(L"tmx", me); return 0; }      // before any other window of this thread: the end of one ends the thread
+#endif
+    HWND h = CreateWindowExW(0, L"tmx", window_title().c_str(), WS_OVERLAPPEDWINDOW, i.rcWork.left, i.rcWork.top, 100, 100, nullptr, nullptr, me, nullptr);
     u32 width = win.first_width, height = win.first_height; if (const char* x = getenv("TMX_WINDOW_SIZE")) { u32 a = 0, b = 0; if (sscanf(x, "%ux%u", &a, &b) == 2 && a >= 320 && b >= 180 && a <= 16384 && b <= 16384) { width = a; height = b; } else log("TMX_WINDOW_SIZE: %s is not a size like 1280x720", x); }
     if (h) { UINT dpi = GetDpiForWindow(h); RECT r{ 0, 0, (int)width, (int)height }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); int w = std::min(r.right - r.left, i.rcWork.right - i.rcWork.left), t = std::min(r.bottom - r.top, i.rcWork.bottom - i.rcWork.top); SetWindowPos(h, nullptr, i.rcWork.left + (i.rcWork.right - i.rcWork.left - w) / 2, i.rcWork.top + (i.rcWork.bottom - i.rcWork.top - t) / 2, w, t, SWP_NOZORDER | SWP_NOACTIVATE);
         if (const char* x = getenv("TMX_WINDOW_AT")) { RECT a; int full; if (sscanf(x, "%ld,%ld,%ld,%ld,%d", &a.left, &a.top, &a.right, &a.bottom, &full) == 5 && a.right - a.left >= 320 && a.bottom - a.top >= 180 && MonitorFromRect(&a, MONITOR_DEFAULTTONULL)) { SetWindowPos(h, nullptr, a.left, a.top, a.right - a.left, a.bottom - a.top, SWP_NOZORDER | SWP_NOACTIVATE); win.first_full = full != 0; } }      // where it was before the program started itself again
@@ -1046,9 +1052,11 @@ static bool make_chain() {
 }
 namespace tmx::rt { std::atomic<float> picture_shape{ 0 }, window_shape{ 0 }; }        // width / height: what the game wants the picture to be (0: as it comes; a game that can draw other shapes sets it), and that of the window
 namespace tmx::rt::gpu {
+std::atomic<u32> window_part{ 0 }; static u32 part_now;                 // split-screen (second.h): the half of the window that is ours, 1: the left one, 2: the upper one; part_now: the same for one whole picture
+static VkExtent2D part_of(const Image& to) { return { std::max(1u, part_now == 1 ? to.width / 2 : to.width), std::max(1u, part_now == 2 ? to.height / 2 : to.height) }; }
 static u32 device_count; static u32 shown_w, shown_h;                                          // host pixels of the game's picture in the window
 static Stretch fit_screen(Surface& s, const Rect& r, Image& to, VkRect2D* area = nullptr) {         // as large as it fits, in the middle of black; its shape: its own, or what wide.cpp says
-    float w = (float)(r.x1 - r.x0), h = (float)(r.y1 - r.y0), shape = picture_shape, sw = h * (shape > 0 ? shape : w / h * ((float)s.scale.y / (float)s.scale.x)), z = std::min((float)to.width / sw, (float)to.height / h); window_shape = (float)to.width / (float)to.height; u32 pw = std::clamp((u32)lroundf(sw * z), 1u, to.width), ph = std::clamp((u32)lroundf(h * z), 1u, to.height); shown_w = pw; shown_h = ph; s32 px = (s32)(to.width - pw) / 2, py = (s32)(to.height - ph) / 2;
+    const VkExtent2D in = part_of(to); float w = (float)(r.x1 - r.x0), h = (float)(r.y1 - r.y0), shape = picture_shape, sw = h * (shape > 0 ? shape : w / h * ((float)s.scale.y / (float)s.scale.x)), z = std::min((float)in.width / sw, (float)in.height / h); window_shape = (float)in.width / (float)in.height; u32 pw = std::clamp((u32)lroundf(sw * z), 1u, in.width), ph = std::clamp((u32)lroundf(h * z), 1u, in.height); shown_w = pw; shown_h = ph; s32 px = (s32)(in.width - pw) / 2, py = (s32)(in.height - ph) / 2;
     Stretch e; e.pace[0] = w / (float)pw; e.pace[1] = h / (float)ph; e.start[0] = (float)r.x0 - (float)px * e.pace[0]; e.start[1] = (float)r.y0 - (float)py * e.pace[1]; e.low[0] = (float)r.x0; e.low[1] = (float)r.y0; e.high[0] = (float)r.x1; e.high[1] = (float)r.y1; e.size[0] = (float)s.width; e.size[1] = (float)s.height; if (area) *area = { { px, py }, { pw, ph } }; return e;
 }
 static void draw_screen(Surface& s, const Rect& r, Image& to) { VkRect2D area; const Stretch e = fit_screen(s, r, to, &area); stretch(s, e, true, to, area, true, e.pace[0] > 1.001f || e.pace[1] > 1.001f); }
@@ -1065,8 +1073,8 @@ static bool fill_cover(const Cover& v) {
 }
 static void draw_cover(const Cover& v, Image& to) {
     if (!fill_cover(v)) return; VkPipeline& l = cover_pipelines[(u32)to.format]; if (!l) l = make_drawing(to.format, k_stretch_frag, sizeof k_stretch_frag, true); for_shaders(cover_image); VkDescriptorImageInfo i{ stretch_samplers[0], look_at(cover_image, cover_kept, {}, VK_IMAGE_VIEW_TYPE_2D, cover_image.format), cover_image.layout };
-    for (int part = v.pixels[0] ? 0 : 1; part < 2; part++) {          // 0: the first pixel, over everything
-        s32 x0 = part ? std::max(v.x, 0) : 0, y0 = part ? std::max(v.y, 0) : 0, x1 = part ? std::min<s32>(v.x + (s32)v.width, (s32)to.width) : (s32)to.width, y1 = part ? std::min<s32>(v.y + (s32)v.height - 1, (s32)to.height) : (s32)to.height; if (x0 >= x1 || y0 >= y1) continue;
+    const VkExtent2D in = part_of(to); for (int part = v.pixels[0] ? 0 : 1; part < 2; part++) {          // 0: the first pixel, over everything
+        s32 x0 = part ? std::max(v.x, 0) : 0, y0 = part ? std::max(v.y, 0) : 0, x1 = part ? std::min<s32>(v.x + (s32)v.width, (s32)in.width) : (s32)in.width, y1 = part ? std::min<s32>(v.y + (s32)v.height - 1, (s32)in.height) : (s32)in.height; if (x0 >= x1 || y0 >= y1) continue;
         Stretch p{ { part ? (float)-v.x : 0, part ? (float)(1 - v.y) : 0 }, { part ? 1.0f : 0, part ? 1.0f : 0 }, { 0, 0 }, { part ? (float)v.width : 1, part ? (float)v.height : 1 }, { (float)v.width, (float)v.height } };
         draw_into(to, { { x0, y0 }, { (u32)(x1 - x0), (u32)(y1 - y0) } }, false, l, &i, 1); VkCommandBuffer c = cb(); vkCmdPushConstants(c, stretch_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
     }
@@ -1087,14 +1095,14 @@ static void listen_to_screen() {
 #endif
 }
 static void present(Surface* s, const Rect& r) {                       // null: black
-    presented = present_time(); if (const int v = sync_wanted.exchange(-1); v >= 0 && device.settings.vsync != (v != 0)) { device.settings.vsync = v != 0; chain_old = true; } if (hdr_other()) chain_old = true; double moment = show_moment; show_moment = 0; if (device.settings.vsync) { static const bool with_sync = [] { const char* e = getenv("TMX_EVEN_PACE"); return e && atoi(e) == 1; }(); static std::thread* listener; if (!with_sync) moment = 0; if (moment > 0 && !listener) (listener = new std::thread(listen_to_screen))->detach(); if (!screen_varies) moment = 0; } hold_room(moment > 0 ? device.settings.vsync ? 0 : 1 : 0);
+    part_now = window_part; presented = present_time(); if (const int v = sync_wanted.exchange(-1); v >= 0 && device.settings.vsync != (v != 0)) { device.settings.vsync = v != 0; chain_old = true; } if (hdr_other()) chain_old = true; double moment = show_moment; show_moment = 0; if (device.settings.vsync) { static const bool with_sync = [] { const char* e = getenv("TMX_EVEN_PACE"); return e && atoi(e) == 1; }(); static std::thread* listener; if (!with_sync) moment = 0; if (moment > 0 && !listener) (listener = new std::thread(listen_to_screen))->detach(); if (!screen_varies) moment = 0; } hold_room(moment > 0 ? device.settings.vsync ? 0 : 1 : 0);
     for (int round = 0; round < 2; round++) {
         if ((chain_old || !chain || chain_changes != win.changes) && !make_chain()) { chain_old = true; return; } hdr_tell_again(presented); auto& t = taken[taken_at]; wait_for(t.number); u32 n = 0; VkResult a;
         for (int again = 0;; again++) { bool waits; { std::lock_guard l(held_lock); waits = !held.empty(); } if (!waits) { a = vkAcquireNextImageKHR(device.device, chain, 200'000'000, t.semaphore, VK_NULL_HANDLE, &n); break; }      // else the chain is the other thread's too: never wait for a picture with the lock
             { std::lock_guard l(queue_lock); a = vkAcquireNextImageKHR(device.device, chain, 0, t.semaphore, VK_NULL_HANDLE, &n); } if ((a != VK_NOT_READY && a != VK_TIMEOUT) || again > 200) break; std::unique_lock l(held_lock); held_news.wait_for(l, std::chrono::milliseconds(1)); }
         if (a == VK_ERROR_OUT_OF_DATE_KHR || a == VK_ERROR_SURFACE_LOST_KHR) { chain_old = true; continue; } if (a == VK_TIMEOUT || a == VK_NOT_READY) return; must(a, "asking for a picture of the window");
         Shown_Image& i = chain_images[n]; i.layout = VK_IMAGE_LAYOUT_UNDEFINED; i.stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; i.access = 0; const bool light = hdr::active; if (light) ; else if (s) draw_screen(*s, r, i); else { VkRenderingAttachmentInfo b{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO }; to_layout(i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT); render_end(); state_count++; b.imageView = i.view; b.imageLayout = i.layout; b.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; b.storeOp = VK_ATTACHMENT_STORE_OP_STORE; b.clearValue.color.float32[3] = 1; VkRenderingInfo g{ VK_STRUCTURE_TYPE_RENDERING_INFO }; g.renderArea.extent = { i.width, i.height }; g.layerCount = 1; g.colorAttachmentCount = 1; g.pColorAttachments = &b; vkCmdBeginRendering(cb(), &g); vkCmdEndRendering(cb()); }
-        Cover v; covered = window_hooks.cover && window_hooks.cover(i.width, i.height, v) && v.pixels && v.width && v.height; if (light) hdr_show(s, r, i, covered ? &v : nullptr, chain_scrgb); else if (covered) draw_cover(v, i); to_layout(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0);
+        Cover v; const VkExtent2D in = part_of(i); covered = window_hooks.cover && window_hooks.cover(in.width, in.height, v) && v.pixels && v.width && v.height; if (light) hdr_show(s, r, i, covered ? &v : nullptr, chain_scrgb); else if (covered) draw_cover(v, i); to_layout(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0);
         t.number = send(t.semaphore, i.ready); taken_at = (taken_at + 1) % (u32)std::size(taken); if (moment > 0 && hold_picture) { if (!holder) holder = new std::thread(hold_pictures); { std::lock_guard l(held_lock); held.push_back({ i.ready, chain, n, t.number, moment }); } held_news.notify_all(); } else if (!relay_present(device.queue, chain, i.ready, n)) shown_as(present_now(i.ready, chain, n), 1); return;
     }
 }
@@ -1155,7 +1163,7 @@ void show(const Shown& s) {
 // or the window has changed. The first question behind a picture never does that, however long the picture took: the game already knows of it, and the commands behind it must be read before the game writes over them. Memory is not looked at for that: in the middle of a picture nothing may move.
 bool window_closed() {
     if (just_shown) { just_shown = false; presented = present_time(); } else if (surface && present_time() - presented >= (window_hooks.held && window_hooks.held() ? 6 : 30)) {
-        bool now = covered; Cover v; if (window_hooks.cover && chain && !chain_images.empty()) now |= window_hooks.cover(chain_images[0].width, chain_images[0].height, v);
+        bool now = covered || window_part != part_now; part_now = window_part; Cover v; if (window_hooks.cover && chain && !chain_images.empty()) { const VkExtent2D in = part_of(chain_images[0]); now |= window_hooks.cover(in.width, in.height, v); }
         if (now || (chain_changes != win.changes && last_shown.width)) { Rect r{}; Surface* x = nullptr; if (last_shown.width) { Form f; form_of_target(8, false, f); Place p = place(last_shown.space, last_shown.offset, last_shown.pitch, last_shown.width, last_shown.height, 4); x = keeper(p, &f, r); if (x) r = { x->across(r.x0 / 4), x->edge(r.y0), x->across(r.x1 / 4), x->edge(r.y1) }; } present(x, r); }
     }
     return win.closed && (!window_hooks.may_close || window_hooks.may_close());
@@ -1181,7 +1189,7 @@ void image_pixels(VkImage image, u32 w, u32 h, u32 bytes, std::vector<u8>& to) {
 bool screenshot(const Shown& s, const char* png) { Rect r; Surface* x = screen(s, r); return x && write_png(x, r, png); }
 bool window_picture(const Shown& s, u32 width, u32 height, const char* png) {
     Rect r; Surface* x = screen(s, r); if (!x) return false; Image i{}; Kept k; VkImageCreateInfo c{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = VK_FORMAT_B8G8R8A8_UNORM; c.extent = { width, height, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = VK_SAMPLE_COUNT_1_BIT; c.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; if (!make_image(i, k, c)) return false;
-    i.view = make_view(i, VK_IMAGE_ASPECT_COLOR_BIT, {}, VK_IMAGE_VIEW_TYPE_2D, i.format); const u32 a = shown_w, b = shown_h; const float shape = window_shape; draw_screen(*x, r, i); shown_w = a; shown_h = b; window_shape = shape; static const bool all = getenv("TMX_SHOT_COVER") != nullptr; Cover v; if (all && window_hooks.cover && window_hooks.cover(width, height, v) && v.pixels && v.width && v.height) draw_cover(v, i);      /* for tests: with the signs and questions that lie over the game */ const bool ok = write_png(&i, { 0, 0, width, height }, png); retire(i, k); if (hdr::active) hdr_shot(s, width, height, png); return ok;       // the size of the pictures does not follow this one
+    i.view = make_view(i, VK_IMAGE_ASPECT_COLOR_BIT, {}, VK_IMAGE_VIEW_TYPE_2D, i.format); const u32 a = shown_w, b = shown_h; const float shape = window_shape; draw_screen(*x, r, i); shown_w = a; shown_h = b; window_shape = shape; static const bool all = getenv("TMX_SHOT_COVER") != nullptr; Cover v; const VkExtent2D in = part_of(i); if (all && window_hooks.cover && window_hooks.cover(in.width, in.height, v) && v.pixels && v.width && v.height) draw_cover(v, i);      /* for tests: with the signs and questions that lie over the game */ const bool ok = write_png(&i, { 0, 0, width, height }, png); retire(i, k); if (hdr::active) hdr_shot(s, width, height, png); return ok;       // the size of the pictures does not follow this one
 }
 
 // ---- the device

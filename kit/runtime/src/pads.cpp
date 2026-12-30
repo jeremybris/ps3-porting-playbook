@@ -3,6 +3,7 @@
 #include "pads.h"
 #include "tape.h"
 #include "input.h"
+#include "input_second.h"
 #include "button_pictures.h"
 #include "menu_texts.h"
 #include "pause_self.h"
@@ -54,14 +55,17 @@ static void read_presses() {
     static bool first = true; static u64 next; long& seen = press_seen; if (!press_text) return; if (*press_text != '@') { if (first) add_presses(press_text, 0); first = false; return; } u64 now = micros(); static const u64 every = [] { const char* t = getenv("TMX_PRESS_MS"); int k = t ? atoi(t) : 0; return (u64)(k > 0 ? k : 100) * 1000; }(); if (now < next) return; next = now + every;
     if (FILE* f = fopen(press_text + 1, "rb")) { std::string s; fseek(f, 0, SEEK_END); long n = ftell(f); if (n > seen) { s.resize(n - seen); fseek(f, seen, SEEK_SET); s.resize(fread(s.data(), 1, s.size(), f)); size_t end = s.rfind('\n'); s.resize(end == s.npos ? 0 : end + 1); seen += (long)s.size(); } fclose(f); add_presses(s, seconds()); }   // whole lines only
 }
-// A pretended DualSense that is plugged into this PC, for automatic runs: TMX_PLUG="26:start,40:r2/0.3" (as TMX_PRESS; "40:r2=35/2" pulls the trigger 35 % of its way). Its presses go the whole way of a real one: through SDL, the player's own buttons, and the page that asks for a new button.
+// A pretended DualSense that is plugged into this PC, for automatic runs: TMX_PLUG="26:start,40:r2/0.3" (as TMX_PRESS; "40:r2=35/2" pulls the trigger 35 % of its way; TMX_PLUG=@file: two controllers, and the file may grow). Its presses go the whole way of a real one: through SDL, the player's own buttons, and the page that asks for a new button.
 // What the game sends back to its triggers stands in the log. The window counts as in front.
 static const char* const plug_text = getenv("TMX_PLUG");
 static void plug(u32 port) {
-    static const int kCode[16] = { 4, 7, 8, 6, 11, 14, 12, 13, -1, -2, 9, 10, 3, 1, 0, 2 }; SetThreadDescription(GetCurrentThread(), L"pretended controller"); const u32 id = input::pretend(input::DUALSENSE); if (!id) { log("TMX_PLUG: no pretended controller"); return; }
-    std::vector<Press> own; { Lock l; const double was_from = second_from; std::swap(own, presses); add_presses(plug_text, 0); std::swap(own, presses); second_from = was_from; } std::erase_if(own, [&](const Press& x) { return x.port != port; }); u32 was = 0; u8 gave[16]{}; u32 effects = 0; std::string told;
+    static const int kCode[16] = { 4, 7, 8, 6, 11, 14, 12, 13, -1, -2, 9, 10, 3, 1, 0, 2 }; SetThreadDescription(GetCurrentThread(), L"pretended controller"); u32 id = input::pretend(input::DUALSENSE); if (!id) { log("TMX_PLUG: no pretended controller"); return; }
+    std::vector<Press> own; const auto more = [&](const std::string& t, double since) { Lock l; const double was_from = second_from; std::vector<Press> now; std::swap(now, presses); add_presses(t, since); std::swap(now, presses); second_from = was_from; for (auto& x : now) if (x.port == port) own.push_back(x); }; if (*plug_text != '@') more(plug_text, 0); size_t seen = 0; u32 rounds = 0, was = 0; u8 gave[16]{}; u32 effects = 0; std::string told;
     for (;; Sleep(4)) {
-        const double now = seconds(); u32 is = 0; u8 give[16]{}; for (auto& x : own) if (now >= x.from && now < x.to) { is |= 1u << x.input; if (x.input < 16) give[x.input] = (u8)(x.percent * 255 / 100); }
+        if (*plug_text == '@' && rounds++ % 25 == 0) if (FILE* f = fopen(plug_text + 1, "rb")) {      // the file grows while the game runs, and what is new in it counts from now on, as with TMX_PRESS. A line p2=out: the controller is pulled out, p2=in: it is plugged in again
+            std::string t; char b[1024]; for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) t.append(b, n); fclose(f); t.resize(t.rfind('\n') == t.npos ? 0 : t.rfind('\n') + 1);
+            while (seen < t.size()) { const size_t e = t.find('\n', seen); std::string l = t.substr(seen, e - seen); seen = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); const std::string me = port ? "p2=" : ""; if (l == me + "out") { input::pretend_gone(id); id = 0; } else if (l == me + "in" && !id) { id = input::pretend(input::DUALSENSE); memset(gave, 0, sizeof gave); was = 0; } else if (l != "p2=out" && l != "p2=in" && l != "out" && l != "in") more(l, seconds()); } }
+        if (!id) continue; const double now = seconds(); u32 is = 0; u8 give[16]{}; for (auto& x : own) if (now >= x.from && now < x.to) { is |= 1u << x.input; if (x.input < 16) give[x.input] = (u8)(x.percent * 255 / 100); }
         for (u32 i = 0; i < 16; i++) if (give[i] != gave[i]) input::pretend_button(id, kCode[i] < 0 ? input::PAD_L2 + (kCode[i] == -2) : input::PAD_CODE + kCode[i], gave[i] = give[i]);
         for (u32 a = 0; a < 4; a++) if ((is ^ was) >> (16 + 2 * a) & 3) input::pretend_stick(id, (int)a, is >> (16 + 2 * a) & 1 ? -32768 : is >> (17 + 2 * a) & 1 ? 32767 : 0); was = is;
         if (const input::Feedback f = input::pretend_feedback(id); f.effects != effects && f.effect.size() >= 32) { effects = f.effects; std::string t; for (int k = 0; k < 2; k++) { t += k ? " | R2" : "L2"; for (int i = 0; i < 11; i++) t += std::format(" {:02X}", f.effect[(k ? 10u : 21u) + i]); } if (t != told) log("TMX_PLUG: %sthe triggers feel %s", port ? "player 2: " : "", (told = t).c_str()); }
@@ -80,7 +84,7 @@ bool pads_busy() { Lock l; return taken || letting_go; }
 static bool anything_held();
 static bool intercepted() {
     if (letting_go && (!anything_held() || micros() - let_go_since > 2000000)) { letting_go = false; input::forget(); }
-    if (!taken && !letting_go) { if (press_text || plug_text || input::works_behind()) return false; bool front = pad_host.in_front(); if (front) was_in_front = true; if (front || !was_in_front) return false; }
+    if (!taken && !letting_go) { if (press_text || plug_text || input::works_behind()) return false; bool front = input::in_front(); if (front) was_in_front = true; if (front || !was_in_front) return false; }
     hush(); input::forget(); for (auto& p : ports) p.resend = true; return true;
 }
 static u32 held_now(bool keys) {                                      // lock held
@@ -129,7 +133,7 @@ static void controller_lost(uint32_t, bool gone) {                    // the thr
 }
 LIB(cellPadInit) {
     Lock l; if (most) return PAD_ALREADY; if (!A(0) || A(0) > MOST_PADS) return PAD_BAD;
-    input::host = { [] { return plug_text || pad_host.in_front(); }, where_is, scheme_of, first_port, [](const char* s) { log("%s", s); }, input::host.menu, controller_lost, [] { static const std::string f = paths.user + "/controllers.txt"; return f.c_str(); }, input::host.leads, players_of, triggers_of, happens_of }; if (!input::start()) log("controllers and keys do not work: no thread"); if (plug_text) { std::thread(plug, 0).detach(); if (strstr(plug_text, "p2=")) std::thread([] { Sleep(1500); plug(1); }).detach(); }
+    input::host = { [] { return plug_text || pad_host.in_front(); }, where_is, scheme_of, first_port, [](const char* s) { log("%s", s); }, input::host.menu, controller_lost, [] { static const std::string f = paths.user + "/controllers.txt"; return f.c_str(); }, input::host.leads, players_of, triggers_of, happens_of }; if (!input::start()) log("controllers and keys do not work: no thread"); if (plug_text) { std::thread(plug, 0).detach(); if (*plug_text == '@' || strstr(plug_text, "p2=")) std::thread([] { Sleep(1500); plug(1); }).detach(); }
     most = A(0); for (auto& p : ports) p = Port{}; return OK;
 }
 LIB(cellPadEnd) { Lock l; if (!most) return PAD_NOT_STARTED; most = 0; hush(); return OK; }

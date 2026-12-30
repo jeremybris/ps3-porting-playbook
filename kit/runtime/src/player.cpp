@@ -5,6 +5,7 @@
 #include "dialogs.h"
 #include "pads.h"
 #include "input.h"
+#include "input_second.h"
 #include "window.h"
 #include "menu_texts.h"
 #include "trophy_card.h"
@@ -87,7 +88,7 @@ static bool pointer_wanted() {
 }
 static bool pointer_there() { CURSORINFO c{ sizeof c }; return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor; }
 static void show_pointer(HWND h) {
-    bool seen = pointer_wanted(); static u32 told; if (seen != pointer_seen && told < 40) { told++; log("the pointer: %s (%s leads, %s, window %s)", seen ? "shown" : "away", input::mouse_leads() ? "the mouse" : "a controller or the keys", input::match_runs() ? "a match runs" : "a menu", front ? "in front" : "behind"); }
+    bool seen = pointer_wanted(); if (!input::remote()) if (auto* s = input::second_shared()) s->pointer = seen; static u32 told; if (seen != pointer_seen && told < 40) { told++; log("the pointer: %s (%s leads, %s, window %s)", seen ? "shown" : "away", input::mouse_leads() ? "the mouse" : "a controller or the keys", input::match_runs() ? "a match runs" : "a menu", front ? "in front" : "behind"); }
     if (seen == pointer_seen && (seen || !pointer_there())) return;      // away, but still on the picture: something has put it back, or it was not over the window when it should go. Asked again with every tick of the timer
     pointer_seen = seen; POINT p; RECT r; if (GetCursorPos(&p) && WindowFromPoint(p) == h && GetClientRect(h, &r) && ScreenToClient(h, &p) && PtInRect(&r, p)) SetCursor(seen ? LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW) : nullptr); }
 static bool message(HWND h, UINT m, WPARAM a, LPARAM b, LRESULT& out) {
