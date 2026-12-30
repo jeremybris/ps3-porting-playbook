@@ -11,6 +11,16 @@ Written by an AI (Claude). In a game that lights in linear space everything lay 
 - `TextureKind::gamma` is a mask now (1 red, 2 green, 4 blue, 8 alpha), what Vulkan's own sRGB format cannot do is left to the shader (`curved`). The lists of learned pipelines stay valid: the old byte still means the three colours.
 - Tests: `decode` (random masks, three cases by hand), `steps` (red alone, alpha alone, all four), `keys` (four masks), two more planted mistakes.
 
+## 29 December 2026: two players on two PCs
+Written by an AI (Claude). For an action game of 2008 whose co-op went over the publisher's servers and the PlayStation Network; both are gone. Two copies on one PC found each other, joined, drove in one boat, and noticed when the other one was gone. Not yet tried: two real PCs, and the internet.
+- **How it is put together:** nothing outside is asked, and the game never gets a real socket. The port answers the publisher's protocols itself, inside its own program (`net_wire.h`: servers that exist only in memory). One UDP socket of the PC (`copies.h`) finds other copies on the local network, or at an address the player typed, and carries two things: short messages between the two ports ("may I come in?") and the game's own packets. To the game the others are at 10.88.x.x.
+- **Off, nothing changes:** without `net_online` the console has no cable and nobody is signed in, as before.
+- **`net_online(true, name)`** gives the console a cable, an address and a signed-in player: status, name, a ticket (which only the port's own servers can read), no friends. Two things a game may wait for: the ticket comes as news (event FF), and after the friends' handler is registered event 6 says that all friends have been told. Without event 6 the login took 10 seconds longer, a time limit in the game.
+- **Lessons for the next game.** Look for the publisher's protocol in the program first: its names stand there as text. Let two readers read it, then answer the first message and see what the game asks next; most answers can be nearly empty. A connection on which nobody speaks for minutes is normal in play: look for the game's limit of silence (here 240 s) and test it with a small number. The host is a guest of its own game. The one who joins needs the numbers and the key that the host's game got.
+- **The link does not believe anybody.** A neighbour counts only once it has given back a token made of its address, so nobody can take its place or make this PC send to somebody else; strangers get at most 64 short answers a second and leave nothing behind. What is said is not encrypted.
+- `sceNpCommerceCreateCtx`, `DestroyCtx`, `SetDataFlagStart`, `SetDataFlagFinish` (the shop of the first firmwares) answer: there is no shop.
+- Tests: `onlinenet`, `onlineplayer`, `onlinelink` (a plain socket plays the other copy), 36 planted mistakes.
+
 ## 29 December 2026: the mouse knows the game's own dead zone
 Written by an AI (Claude). Found in an action game of 2008.
 - **How it showed:** the camera did not turn at all while the mouse moved slowly, and jumped once it moved faster. The mouse pushes the right stick, and the kit reckoned with the dead zone of its first game, 28.9 % of the way, and with a camera that is fastest at the stop. Measured here: the camera begins at 35.5 % and is fastest from about 70 %.

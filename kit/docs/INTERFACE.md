@@ -279,3 +279,13 @@ A list that is not named reads "no hooks"; an entry that is empty is named behin
 10. Write `tests/kit_words.txt` and run `python Kit/tests/clean.py`: nothing of the game may stand in the kit. Then the setup and the release: icon, `README.txt`, `launcher/build.py program tests`, `make_release.ps1`.
 
 A change of the kit for a new game must not change an older one: its generated code stays the same bytes, and its tests are run again.
+
+## Games between PCs
+Only for a game that brings the rest: the answers of the servers it used to talk to. Read the head of both files first.
+| File | What it gives |
+|---|---|
+| `runtime/src/net_wire.h` | `net_online(on, name)`: the console has a cable and `name` is signed in. `net_listen(port)`, `net_accept`, `net_take`, `net_give`, `net_drop`, `net_wait`: servers inside the program, which the game reaches at 127.0.0.1. `net_out` and `net_in`: the game's packets to and from other players |
+| `runtime/src/copies.h` | the one real socket. `copies::start({ game, name, friend_address, port })`: copies with the same `game` find each other on the local network, or at `friend_address`. `about(text)`: what the others may know, for example of a hosted game. `neighbours()`, `tell(ip, text)` (arrives once and in order), `hear`. Set `net_out = copies::packet` once |
+| `Options::only_here` | for tests: two copies on one PC, on 127.0.0.1 only, so Windows' firewall does not ask |
+
+Rules: off until the player turns it on. Everything that comes from another copy is foreign data: make numbers of numbers and check texts before the game gets them. Give every player another name, for games tell players apart by it. The host's PC must be reachable over UDP for play over the internet.

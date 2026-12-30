@@ -1,6 +1,8 @@
 // The PlayStation Network libraries of a console on which nobody is signed in, and never will be: the port does not use the network. The libraries start and
 // stop as usual; whatever needs an account or a server answers at once with the error of a signed-out console, so the game never waits for something that cannot come.
+// With net_online (net_wire.h) a player is signed in, for games between PCs: with a name, no friends, and a ticket that only the port's own servers can read. Nothing of it comes from Sony or goes there.
 #include "game.h"
+#include "net_wire.h"
 #include "rt.h"
 
 namespace tmx::rt {
@@ -23,7 +25,7 @@ static bool np_on, basic_on;                                          // the lib
 static bool np_old, np_new;
 static u64 np_start(u8* m, u32 size, u32 pool, bool& mine) {            // (pool size, pool): the least there is, 128 KB
     if (!size || !pool) return NP_INVALID_ARGUMENT; if (size < 0x20000) return NP_INSUFFICIENT_BUFFER; mine = true; if (np_on) return OK;
-    np_on = true; log("PlayStation Network: signed out, the port never connects"); if (game.network_started) game.network_started(m); return OK;
+    np_on = true; log(net_player().empty() ? "PlayStation Network: signed out, the port never connects" : "PlayStation Network: the game is told that a player is signed in, for play between PCs"); if (game.network_started) game.network_started(m); return OK;
 }
 static u64 np_end(bool& mine) { if (!mine) return NP_NOT_INITIALIZED; mine = false; if (!np_old && !np_new) np_on = basic_on = false; return OK; }
 LIB(sceNp2Init) { NpLock l; return np_new ? (u64)NP_ALREADY_INITIALIZED : np_start(m, A(0), A(1), np_new); }
@@ -33,45 +35,53 @@ LIB(sceNpTerm) { NpLock l; return np_end(np_old); }
 
 // ---- manager: who is signed in. The callback is only called when that changes, which it never does.
 #define MANAGER(name, bad_argument, answer) LIB(name) { NpLock l; if (!np_on) return NP_NOT_INITIALIZED; if (bad_argument) return NP_INVALID_ARGUMENT; answer; }
-MANAGER(sceNpManagerRegisterCallback, !A(0), return OK)
-MANAGER(sceNpManagerUnregisterCallback, false, return OK)
-MANAGER(sceNpManagerGetStatus, !A(0), st32(m + A(0), ~0u); return OK)  // SCE_NP_MANAGER_STATUS_OFFLINE
+static u32 told, told_with; static std::string ticket;                // the game's function for news and what it wants to be told with; the ticket that came
+static bool signed_in() { return !net_player().empty(); }
+static void put_np_id(u8* p) { memset(p, 0, 36); const std::string n = net_player(); memcpy(p, n.data(), n.size()); }      // SceNpId: name[16], 0, -[3], then region and platform, here none
+MANAGER(sceNpManagerRegisterCallback, !A(0), told = A(0); told_with = A(1); return OK)
+MANAGER(sceNpManagerUnregisterCallback, false, told = 0; return OK)
+LIB(sceNpManagerGetStatus) { NpLock l; if (!np_on && !signed_in()) return NP_NOT_INITIALIZED; if (!A(0)) return NP_INVALID_ARGUMENT; st32(m + A(0), signed_in() ? 3 : ~0u); return OK; }  // SCE_NP_MANAGER_STATUS_ONLINE, _OFFLINE. Signed in it answers before the library starts too: a game asks between two starts
 MANAGER(sceNpManagerGetCachedInfo, !A(1), return ENOENT_)             // (user, info*): what was kept from the last sign-in. This user has no PSN account; the game says so and leaves its online menu.
 MANAGER(sceNpManagerGetAvatarUrl, !A(0), return NP_OFFLINE)
-MANAGER(sceNpManagerGetNpId, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetNpId, !A(0), if (signed_in()) { put_np_id(m + A(0)); return OK; } return NP_OFFLINE)
 MANAGER(sceNpManagerGetSigninId, !A(0), return NP_OFFLINE)
-MANAGER(sceNpManagerGetPsHandle, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetPsHandle, !A(0), if (signed_in()) { memset(m + A(0), 0, 20); memcpy(m + A(0), net_player().data(), net_player().size()); return OK; } return NP_OFFLINE)
 MANAGER(sceNpManagerGetMyLanguages, !A(0), return NP_OFFLINE)
 LIB(sceNpFriendlist) { NpLock l; return !np_on ? FRIENDLIST_NOT_INITIALIZED : !A(0) ? FRIENDLIST_INVALID_ARGUMENT : NP_OFFLINE; }      // (callback, the game's own, memory container): the console's window with the friends does not open, and its callback is not called
 MANAGER(sceNpManagerGetNetworkTime, !A(0), return NP_OFFLINE)
 MANAGER(sceNpManagerGetAccountRegion, !A(0) || !A(1), return NP_OFFLINE)
-MANAGER(sceNpManagerGetContentRatingFlag, !A(0) || !A(1), return NP_OFFLINE)      // (is there a limit*, age*); this and the next two as in RPCS3, from memory
-MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), return NP_OFFLINE)
-MANAGER(sceNpManagerGetAccountAge, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetContentRatingFlag, !A(0) || !A(1), if (signed_in()) { st32(m + A(0), 0); st32(m + A(1), 21); return OK; } return NP_OFFLINE)      // (is there a limit*, age*); this and the next two as in RPCS3, from memory
+MANAGER(sceNpManagerGetChatRestrictionFlag, !A(0), if (signed_in()) { st32(m + A(0), 0); return OK; } return NP_OFFLINE)
+MANAGER(sceNpManagerGetAccountAge, !A(0), if (signed_in()) { st32(m + A(0), 21); return OK; } return NP_OFFLINE)
 MANAGER(sceNpManagerRequestTicket2, !A(0) || !A(2), return NP_OFFLINE)
-MANAGER(sceNpManagerRequestTicket, !A(0) || !A(1), return NP_OFFLINE)       // (player, service, cookie, its size, entitlement, how many): without the version that the 2 has in front
-MANAGER(sceNpManagerGetTicket, !A(1), return NP_INVALID_STATE)        // no ticket has come
+// The answer comes later as news: event FF with the ticket's size
+static u64 ask_ticket() { if (!signed_in()) return NP_OFFLINE; ticket = "PLAYER " + net_player(); net_later(50000, [n = (u32)ticket.size()](Ppu& c) { u32 f, with; { NpLock l; f = told; with = told_with; } if (f) guest_call(c, f, { 0xFF, n, with }); }); return OK; }
+MANAGER(sceNpManagerRequestTicket, !A(0) || !A(1), return ask_ticket())       // (player, service, cookie, its size, entitlement, how many): without the version that the 2 has in front
+MANAGER(sceNpManagerGetTicket, !A(1), if (ticket.empty() || !signed_in()) return NP_INVALID_STATE; const u32 room = (u32)ld32(m + A(1)); st32(m + A(1), (u32)ticket.size()); if (A(0)) { if (room < ticket.size()) return NP_INSUFFICIENT_BUFFER; memcpy(m + A(0), ticket.data(), ticket.size()); } return OK)        // (to* or 0, size*). Signed out: no ticket has come
 MANAGER(sceNpManagerGetTicketParam, !A(1), return NP_INVALID_STATE)
 MANAGER(sceNpManagerSubSignin, !A(1), return NP_OFFLINE)              // (user, callback, argument, flags) for a second player: refused at once, because after OK the game waits for the callback
 MANAGER(sceNpManagerSubSignout, !A(0), return NP_ID_NOT_FOUND)
-MANAGER(sceNpManagerGetOnlineId, !A(0), return NP_OFFLINE)
+MANAGER(sceNpManagerGetOnlineId, !A(0), if (signed_in()) { memset(m + A(0), 0, 20); memcpy(m + A(0), net_player().data(), net_player().size()); return OK; } return NP_OFFLINE)
 MANAGER(sceNpManagerGetOnlineName, !A(0), return NP_OFFLINE)
 MANAGER(sceNpManagerGetEntitlementIdList, !A(0), return NP_INVALID_STATE)      // read out of a ticket: none has come
 MANAGER(sceNpManagerGetEntitlementById, !A(0), return NP_INVALID_STATE)
 
 // ---- basic: presence, friends, messages
 #define BASIC(name, bad_argument, answer) LIB(name) { NpLock l; if (!np_on) return BASIC_NOT_INITIALIZED; if (!basic_on) return BASIC_NOT_REGISTERED; if (bad_argument) return BASIC_INVALID_ARGUMENT; return answer; }
-LIB(sceNpBasicRegisterContextSensitiveHandler) { NpLock l; if (!np_on) return BASIC_NOT_INITIALIZED; if (basic_on) return BASIC_EXCEEDS_MAX; if (!A(0) || !A(1)) return BASIC_INVALID_ARGUMENT; basic_on = true; return OK; }
-LIB(sceNpBasicRegisterHandler) { return lib_sceNpBasicRegisterContextSensitiveHandler(c, m); }                    // the same arguments; its handler is told a little less, and it is never called
+// Signed in: the console tells who of the friends is there, and then that this was all. Nobody is, so only the end comes (event 6); a game may wait for it before it calls itself online
+static bool presence_over;
+static void tell_presence(u32 handler, u32 with) { presence_over = true; net_later(50000, [=](Ppu& c) { { NpLock l; if (!basic_on) return; } guest_call(c, handler, { 6, 0, 0, with }); }); }
+LIB(sceNpBasicRegisterContextSensitiveHandler) { NpLock l; if (!np_on) return BASIC_NOT_INITIALIZED; if (basic_on) return BASIC_EXCEEDS_MAX; if (!A(0) || !A(1)) return BASIC_INVALID_ARGUMENT; basic_on = true; if (signed_in()) tell_presence((u32)A(1), (u32)A(2)); return OK; }
+LIB(sceNpBasicRegisterHandler) { return lib_sceNpBasicRegisterContextSensitiveHandler(c, m); }                    // the same arguments; its handler is told a little less
 LIB(sceNpBasicUnregisterHandler) { NpLock l; if (!np_on) return BASIC_NOT_INITIALIZED; if (!basic_on) return BASIC_NOT_REGISTERED; basic_on = false; return OK; }
-BASIC(sceNpBasicGetEvent, !A(0) || !A(1) || !A(2) || !A(3), BASIC_NO_EVENT)
+BASIC(sceNpBasicGetEvent, !A(0) || !A(1) || !A(2) || !A(3), presence_over ? (presence_over = false, st32(m + A(0), 6), st32(m + A(3), 0), (u64)OK) : BASIC_NO_EVENT)      // (event*, from*, data*, size*)
 BASIC(sceNpBasicSetPresence, A(1) && !A(0), A(1) > 128 ? BASIC_EXCEEDS_MAX : (u64)OK)   // would be shown to friends after signing in
 BASIC(sceNpBasicSendMessageGui, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicSendMessage, !A(0) || !A(1), BASIC_NOT_CONNECTED)      // (to whom, data, its size)
 BASIC(sceNpBasicAddBlockListEntry, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicAddPlayersHistoryAsync, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicRecvMessageAttachmentLoad, !A(1) || !A(2), BASIC_INVALID_DATA_ID)       // (which, buffer, size*): the game was not started from an invitation
-BASIC(sceNpBasicGetFriendListEntryCount, !A(0), NP_ID_NOT_FOUND)     // the lists belong to an account
+BASIC(sceNpBasicGetFriendListEntryCount, !A(0), signed_in() ? (st32(m + A(0), 0), (u64)OK) : NP_ID_NOT_FOUND)     // the lists belong to an account
 BASIC(sceNpBasicGetFriendPresenceByIndex, !A(1) || !A(2), NP_ID_NOT_FOUND)      // (which, who*, state*, options)
 BASIC(sceNpBasicAddFriend, !A(0), BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicAbortGui, false, BASIC_NOT_CONNECTED)                // no window for messages is open
@@ -79,13 +89,13 @@ BASIC(sceNpBasicRecvMessageCustom, false, BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicGetCustomInvitationEntryCount, !A(0), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetFriendPresenceByIndex2, !A(1) || !A(2), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetFriendPresenceByNpId2, !A(0) || !A(1), NP_ID_NOT_FOUND)
-BASIC(sceNpBasicGetBlockListEntryCount, !A(0), NP_ID_NOT_FOUND)
+BASIC(sceNpBasicGetBlockListEntryCount, !A(0), signed_in() ? (st32(m + A(0), 0), (u64)OK) : NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetBlockListEntry, !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetPlayersHistoryEntryCount, !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetPlayersHistoryEntry, !A(2), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicSetPresenceDetails, !A(0), OK)                        // like sceNpBasicSetPresence
 BASIC(sceNpBasicSetPresenceDetails2, !A(0), OK)
-BASIC(sceNpBasicAddPlayersHistory, !A(0), BASIC_NOT_CONNECTED)
+BASIC(sceNpBasicAddPlayersHistory, !A(0), signed_in() ? (u64)OK : BASIC_NOT_CONNECTED)
 BASIC(sceNpBasicGetFriendListEntry, !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetFriendPresenceByNpId, !A(0) || !A(1), NP_ID_NOT_FOUND)
 BASIC(sceNpBasicGetMessageEntryCount, !A(1), NP_ID_NOT_FOUND)
@@ -186,6 +196,11 @@ COMMERCE(sceNpCommerce2DoProductCodeStartAsync, !A(2), COMMERCE_CTX_NOT_FOUND)
 COMMERCE(sceNpCommerce2DoProductCodeFinishAsync, false, COMMERCE_CTX_NOT_FOUND)
 COMMERCE(sceNpCommerce2ExecuteStoreBrowse, false, NP_OFFLINE)
 COMMERCE(sceNpCommerce2SetBGDLAvailability, false, OK)                // downloads in the background may run: there are none
+// The shop of the first firmwares: no context, so nothing of it can be asked for
+LIB(sceNpCommerceCreateCtx) { return COMMERCE_NOT_INITIALIZED; }        // (version, player, callback, argument, context*): the context stays as it was
+LIB(sceNpCommerceDestroyCtx) { return OK; }
+LIB(sceNpCommerceSetDataFlagStart) { return COMMERCE_NOT_INITIALIZED; }
+LIB(sceNpCommerceSetDataFlagFinish) { return OK; }
 
 // ---- tools
 // Two players are the same if name, region and platform are; an empty platform means the PS3. SceNpId: name[16], 0, -[3], region[4], platform[4], -[8]

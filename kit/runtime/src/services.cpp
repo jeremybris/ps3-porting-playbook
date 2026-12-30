@@ -1,4 +1,5 @@
 // Small system libraries: modules, game data and PARAM.SFO, system settings and events, the clock library.
+#include "net_wire.h"
 #include "tape.h"
 #include "game.h"
 #include "rt.h"
@@ -131,6 +132,7 @@ static u32 area_of_console() { const std::string& t = game_file().title_id; swit
 LIB(cellSysutilGetSystemParamInt) {
     if (A(0) == 0x122) { st32(m + A(1), area_of_console()); return OK; }
     static const std::map<u32, u32> k{ { 0x111, game.language ? game.language() : 1 }, { 0x112, 1 }, { 0x114, 2 }, { 0x115, 0 }, { 0x116, 0 }, { 0x117, 0 }, { 0x121, 0 }, { 0x123, 0 }, { 0x141, 0 }, { 0x151, 4 }, { 0x152, 1 }, { 0x154, 0 }, { 0x155, 0 }, { 0x156, 0 }, { 0x157, 0 }, { 0x158, 0 } };
+    if (A(0) == 0x141 && net_is_online() && A(1)) { st32(m + A(1), 1); return OK; }      // the user of the console has an account
     auto i = k.find(A(0)); if (i == k.end()) stop("cellSysutilGetSystemParamInt: setting %X is not known", A(0)); st32(m + A(1), i->second); return OK;   // US English, French or Spanish, cross confirms, month/day/year, no parental lock, vibration on
 }
 LIB(cellSysutilGetSystemParamString) { if (A(0) != 0x113 && A(0) != 0x131) stop("cellSysutilGetSystemParamString: setting %X is not known", A(0)); put_text(m, A(1), "Player", A(2)); return OK; }
