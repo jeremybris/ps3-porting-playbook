@@ -15,9 +15,9 @@ void main() {
 #ifdef DEPTH
     v = to_number(texelFetch(picture, ivec2(p), 0).r, (mode & 4) != 0) << 8 | texelFetch(stencil, ivec2(p), 0).r;
 #else
-    vec4 c = texelFetch(picture, ivec2(p), 0);
+    vec4 c = clamp(texelFetch(picture, ivec2(p), 0), 0.0, 1.0);      // a scene in floats (light_scene.inc) may be brighter than white: a byte stops there, it does not begin anew
     if (max(kx, ky) > ONE && kx != 0 && mode < 2) {                                                           // a larger picture on its way to memory of the console's size: the mean of all that the console's pixel covers (depth above: one of them, a mean would be no depth). The game keeps a label of the area in alpha: also from one
-        uvec2 a = edge(g + uvec2(x0, y0)), b = edge(g + uvec2(x0, y0) + 1); vec3 m = vec3(0); for (uint y = a.y; y < b.y; y++) for (uint x = a.x; x < b.x; x++) m += texelFetch(picture, ivec2(x, y), 0).rgb; c.rgb = m / float((b.x - a.x) * (b.y - a.y));
+        uvec2 a = edge(g + uvec2(x0, y0)), b = edge(g + uvec2(x0, y0) + 1); vec3 m = vec3(0); for (uint y = a.y; y < b.y; y++) for (uint x = a.x; x < b.x; x++) m += clamp(texelFetch(picture, ivec2(x, y), 0).rgb, 0.0, 1.0); c.rgb = m / float((b.x - a.x) * (b.y - a.y));
     } uvec4 b = uvec4(round(((mode & 1) == 0 ? c.bgra : c.rgba) * 255.0)); v = (b.x | b.y << 8 | b.z << 16 | b.w << 24) & keep | set;
 #endif
     o[o_at + g.y * row + g.x] = turn(v);

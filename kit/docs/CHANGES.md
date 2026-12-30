@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
+Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
+- **`scene_place`, `scene_pitch`, `scene_copy_place`, `scene_copy_pitch` (`gpu.h`):** a game that draws and tone-maps its scene in 8 bits at one place and takes it to the screen with one draw says where. While HDR or a colour of the player is wanted, the pictures there hold floats, and `light_over.frag` puts what is brighter than white on top of what the last draw made of it. Memory, copies and other pictures see the same bytes as before; switching while the game is paused keeps the picture. What is written back as bytes stops at white (`pack.comp`). Test: `edges`.
+- **What such a game mixes with its picture is cut off at white first** (`fill_fragment`, `fog.w`), as the console does. Without it clouds of dust whose colour lies far above white covered the picture with light. The general shaders keep alpha in range there too, and threads that prepare pipelines go by the list, not by what is being drawn (`only_the_list`). Test: `bare`.
+- **The states for a scene in floats** are made in the background when HDR is first wanted, kept every 20 seconds meanwhile, and the log says when they are there. The file is written again only when it has grown.
+- **`hdr::one_white`:** a game with one slider for white: the menus are as bright as the scene. Test: `tests/hdr`.
+- **A row of HDR changed while the game runs** reaches the renderer at once (`connect.cpp`), also in a game without the kit's own calibration page.
+- `tests/gpu/replay`: `TMX_SCENE_PLACE=OFFSET:PITCH,OFFSET:PITCH`.
+- Known: `direct`, `refuse` and `window` fail on an Intel Arc B390 without an HDR display, with and without this change.
+
 ## 30 December 2026: draws with a user clip plane no longer wait, whichever side they keep
 Written by an AI (Claude). In an action game of 2010 the first scene of a level, never seen before, stood still for 1.35 s: 25 pipelines were made while their draws waited, although all their programs were known at the start. `TMX_LATE_PIPES=1` said "vertex program not known" for each.
 - **The reason:** register 0x1478 says for every user clip plane whether what is below it (1) or above it (2) stays. General vertex parts were made for "off" and for 1 only and looked up by the register's value, so a game that uses 2 never found one. 68 of that game's 421 known states use 2.
