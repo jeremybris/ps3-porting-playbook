@@ -451,7 +451,7 @@ static void vertex_special(Random& r, u32 formats) {
         if (!form) { by_bit(17, 4); move(7, 3); move(8, 1); by_bit(17, 7); move(9, 2); { VertexWords w; w.sop = 9; w.jump = true; w.target = 8; w.src[2] = 0; p.add(w); } move(9, 3); move(10, 1); }
         else { by_bit(18, 5); move(8, 1); { VertexWords w; w.sop = 9; w.jump = true; w.target = 7; w.src[2] = 0; p.add(w); } move(7, 3); { VertexWords w; w.sop = 12; w.jump = true; w.src[2] = 0; p.add(w); } move(9, 2); }
         Case& c = vertex_case("branch bits", say("%s, bit %u is to be %u, %s", form ? "CLB" : "BRB", bit, value, taken ? "taken" : "not taken"), p, true, r); c.branches = true; c.registers.push_back({ 0x1FF8, (value == taken) ? 1u << bit : ~(1u << bit) }); }
-    for (u32 i = 0; i < 8; i++) { VertexProgram p; fill(p); vertex_case("clip planes", i == 7 ? "all" : say("%u", i), p, i < 1 || i == 7, r).registers.push_back({ 0x1478, i == 7 ? 0x212121u : i == 6 ? 2u : 1u << i * 4 }); }
+    for (u32 i = 0; i < 8; i++) { VertexProgram p; fill(p); vertex_case("clip planes", i == 7 ? "all" : say("%u", i), p, true, r).registers.push_back({ 0x1478, i == 7 ? 0x212121u : i == 6 ? 2u : 1u << i * 4 }); }
     { VertexProgram p; p.add(vector_op(1, 0, true, 15, v_())); p.add(vector_op(1, 7, true, 3, v_())); p.add(vector_op(1, 1, true, 7, v_())); vertex_case("unwritten", "parts that are never written are 0 0 0 1", p, false, r); }
 }
 
