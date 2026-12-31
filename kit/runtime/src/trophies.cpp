@@ -66,8 +66,11 @@ static u64 now() { FILETIME f; GetSystemTimeAsFileTime(&f); return ((u64)f.dwHig
 
 // ---- RecompLauncher: every start tells it what is there already, so what was earned without it, before it or without the internet is never lost; it keeps each once
 static void tell(u32 id, const Trophy& t, bool earlier) { if (t.grade == 'P') return; if (t.event.empty()) channel::trophy(id, earlier); else channel::event(t.event, earlier); }      // the platinum is not in its list: that is finished with the others
+static void tell_names(const Set& s) {                                // the names of the first language: its website makes one list for everybody of them. What goes by a name of the port's own (event) has its list there
+    std::vector<channel::Named> v; for (auto& [id, t] : s.trophies) if (t.grade != 'P' && t.event.empty()) v.push_back({ id, t.name, t.detail, t.grade == 'G' ? 50 : t.grade == 'S' ? 20 : 10 }); channel::list(v);
+}
 static void use(const std::shared_ptr<Set>& s) {                      // the lock is held
-    open_set = s; changed++; const std::string v = game_file().version; if (channel::start({ "ps3", v.substr(0, v.find(' ')), "", [](const char* line) { log("trophies: %s", line); } }) && getenv("TMX_PRESS")) channel::casual("test");      // a machine presses the buttons
+    open_set = s; changed++; tell_names(*s); const std::string v = game_file().version; if (channel::start({ "ps3", v.substr(0, v.find(' ')), "", [](const char* line) { log("trophies: %s", line); } }) && getenv("TMX_PRESS")) channel::casual("test");      // a machine presses the buttons
     for (auto& [id, t] : s->trophies) if (t.when) tell(id, t, true);
 }
 // ---- the message. The launcher shows one of its own when it has said so, but knows nothing of the platinum: its list is finished with the others. The picture takes some milliseconds, so not on the game's thread

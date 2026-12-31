@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 30 December 2026: RecompLauncher gets the names of the trophies
+Written by an AI (Claude). Asked for by a player: the launcher's Achievements page stayed empty, although every trophy was reported.
+- **`native_list` goes out right after `hello`, on every connection** (`channel::list`, launcher_channel.cpp; `tell_names`, trophies.cpp). A port does nothing for it. The names are those of `TROP.SFM`, whatever language the player speaks, because the launcher's website makes one list for everybody. The platinum is left out, as its paper says.
+- The launcher makes points of `gamerscore`: 10, 20 and 50 for bronze, silver and gold become 5, 10 and 25.
+- A list of the port's own (`own_list`, names of events) is not sent: that one is made on the website.
+- Hidden trophies go out with their names: the message has no field for "hidden".
+- Known: the launcher (0.95.0-beta.3) marks every such list as one of the Xbox 360. A game with two sets of trophies shows the names of the last one.
+- Tests: `trophynames` (a trophy file made there, no game needed), `tests/trophies/run.py --mutants`, `channel_linux.py`. `run.py --mutants` no longer stops in a port without a trophy page. Tried with one real game and a pretended launcher, not with the real one.
+
 ## 30 December 2026: the link between two copies, looked at as a stranger would
 Written by an AI (Claude). Found by a review before the first port with online play was published.
 - **Only who was let in reaches the game** (`copies::play_with(ips)`). Until now everybody who had found the copy could send bytes to the old game's own reader, also somebody whom the host had refused.
