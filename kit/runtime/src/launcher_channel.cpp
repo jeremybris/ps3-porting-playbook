@@ -75,15 +75,19 @@ public:
 
 // ---- what is to be told. A trophy is told again after every break: whether a line that was written has also been read, nobody knows, and the launcher keeps each number once
 struct Told { enum Kind { TROPHY, SAVE, CASUAL } kind; uint32_t number; bool earlier; uint64_t frame; string word; bool sent; };
-static std::mutex guard; static std::vector<Told> told; static Setup who; static string session; static std::thread* talker; static std::atomic<bool> running, on_line, shows; static Line* line; static std::chrono::steady_clock::time_point began;
+static std::mutex guard; static std::vector<Told> told; static string names; static bool names_told; static Setup who; static string session; static std::thread* talker; static std::atomic<bool> running, on_line, shows; static Line* line; static std::chrono::steady_clock::time_point began;
 static uint64_t frame() { static const bool once = (began = std::chrono::steady_clock::now(), true); (void)once; return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count() * 60 / 1000; }      // the paper counts pictures; the port's rate is free, so these are sixtieths of a second
 static string in_quotes(const string& s) { string o = "\""; static const char hex[] = "0123456789abcdef"; for (char c : s) if (c == '"' || c == '\\') { o += '\\'; o += c; } else if ((unsigned char)c < 32) { o += "\\u00"; o += hex[c >> 4]; o += hex[c & 15]; } else o += c; return o + '"'; }
+static string whole(const string& s) {                                // bytes that are no UTF-8 become '?': the launcher would drop the whole line for one of them
+    string o; for (size_t i = 0; i < s.size();) { const unsigned char c = s[i]; const size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0; bool ok = n && i + n <= s.size(); for (size_t k = 1; ok && k < n; k++) ok = ((unsigned char)s[i + k] & 0xC0) == 0x80;
+        if (ok && n > 2) { const unsigned char d = s[i + 1]; ok = !(c == 0xE0 && d < 0xA0) && !(c == 0xED && d > 0x9F) && !(c == 0xF0 && d < 0x90) && !(c == 0xF4 && d > 0x8F); } if (ok) o.append(s, i, n); else o += '?'; i += ok ? n : 1; } return o;
+}
 static string text_of(const Told& t) {
     if (t.kind == Told::TROPHY) return (t.word.empty() ? "{\"t\":\"native\",\"id\":" + std::to_string(t.number) : "{\"t\":\"event\",\"name\":" + in_quotes(t.word)) + (t.earlier ? ",\"earlier\":true}\n" : ",\"frame\":" + std::to_string(t.frame) + "}\n");
     if (t.kind == Told::SAVE) return "{\"t\":\"save_loaded\",\"frame\":" + std::to_string(t.frame) + "}\n"; return "{\"t\":\"casual\",\"reason\":" + in_quotes(t.word) + "}\n";
 }
 static string hello() { return "{\"t\":\"hello\",\"sdk\":1,\"console\":" + in_quotes(who.console) + ",\"memory\":false" + (who.game.empty() ? "" : ",\"game\":" + in_quotes(who.game)) + (who.version.empty() ? "" : ",\"version\":" + in_quotes(who.version)) + "}\n"; }
-static string news() { std::lock_guard l(guard); string s; for (auto& t : told) if (!t.sent) { t.sent = true; s += text_of(t); } return s; }
+static string news() { std::lock_guard l(guard); string s; if (!names_told) { names_told = true; s = names; } for (auto& t : told) if (!t.sent) { t.sent = true; s += text_of(t); } return s; }
 static void say(const string& s) { if (who.say) who.say(s.c_str()); }
 string word_of(const string& s, const string& key) {
     int depth = 0; bool wants = false; size_t i = 0; auto read = [&](string& o) { for (i++; i < s.size() && s[i] != '"'; i++) if (s[i] == '\\' && i + 1 < s.size()) o += s[++i]; else o += s[i]; return i < s.size(); };
@@ -98,7 +102,7 @@ static void heard(const string& s, string& answer) {
 static void talk() {
     for (int misses = 0; running;) {
         if (!line->open(session)) { if (!misses++) say(line->refused ? "the launcher has named its line in a way that is not taken here: it does not hear of trophies" : "the launcher does not answer yet"); line->rest(misses < TRIES ? AGAIN : SELDOM); continue; }
-        misses = 0; string came, goes = hello(), answer; { std::lock_guard l(guard); for (auto& t : told) if (t.kind == Told::TROPHY) t.sent = false; } on_line = true; say("connected with the launcher"); bool skip = false;
+        misses = 0; string came, goes = hello(), answer; { std::lock_guard l(guard); names_told = false; for (auto& t : told) if (t.kind == Told::TROPHY) t.sent = false; } on_line = true; say("connected with the launcher"); bool skip = false;
         while (running) {
             goes += news(); if (!line->step(came, goes, -1)) break;
             for (size_t e; (e = came.find('\n')) != string::npos; came.erase(0, e + 1)) { if (!skip) heard(came.substr(0, e), answer); skip = false; } if (came.size() > LONGEST) { came.clear(); skip = true; } goes += answer; answer.clear(); }
@@ -108,8 +112,13 @@ static void talk() {
 bool start(const Setup& s) {
     const char* e = getenv("RL_SESSION"); if (!e || !*e || running) return false; who = s; session = e; if (!line) line = new Line; running = true; talker = new std::thread(talk); return true;
 }
-static void add(Told t) { if (const char* e = getenv("RL_SESSION"); !running && (!e || !*e)) return; t.frame = frame(); { std::lock_guard l(guard); if (t.kind == Told::TROPHY) for (auto& o : told) if (o.kind == Told::TROPHY && o.number == t.number && o.word == t.word) return; if (t.kind == Told::CASUAL) for (auto& o : told) if (o.kind == Told::CASUAL && o.word == t.word) return; told.push_back(std::move(t)); } if (running) line->wake(); }
+static bool asked_for() { const char* e = getenv("RL_SESSION"); return e && *e; }      // the launcher has started the game
+static void add(Told t) { if (!running && !asked_for()) return; t.frame = frame(); { std::lock_guard l(guard); if (t.kind == Told::TROPHY) for (auto& o : told) if (o.kind == Told::TROPHY && o.number == t.number && o.word == t.word) return; if (t.kind == Told::CASUAL) for (auto& o : told) if (o.kind == Told::CASUAL && o.word == t.word) return; told.push_back(std::move(t)); } if (running) line->wake(); }
+void list(const std::vector<Named>& all) {
+    if (!running && !asked_for()) return; string s; for (auto& n : all) s += (s.empty() ? "" : ",") + ("{\"id\":" + std::to_string(n.number)) + ",\"title\":" + in_quotes(whole(n.title)) + ",\"description\":" + in_quotes(whole(n.text)) + ",\"gamerscore\":" + std::to_string(n.score) + "}";
+    if (!s.empty()) s = "{\"t\":\"native_list\",\"achievements\":[" + s + "]}\n"; { std::lock_guard l(guard); if (s == names) return; names = s; names_told = false; } if (running) line->wake();
+}
 void trophy(uint32_t number, bool earlier) { add({ Told::TROPHY, number, earlier, 0, {}, false }); } void event(const string& name, bool earlier) { add({ Told::TROPHY, 0, earlier, 0, name, false }); } void save_loaded() { add({ Told::SAVE, 0, false, 0, {}, false }); } void casual(const char* reason) { add({ Told::CASUAL, 0, false, 0, reason, false }); }
 bool connected() { return on_line; } bool shows_messages() { return on_line && shows; }
-void stop() { if (!running.exchange(false)) return; line->wake(); talker->join(); delete talker; talker = nullptr; std::lock_guard l(guard); told.clear(); shows = false; }
+void stop() { if (!running.exchange(false)) return; line->wake(); talker->join(); delete talker; talker = nullptr; std::lock_guard l(guard); told.clear(); names.clear(); shows = false; }
 }
