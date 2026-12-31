@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 31 December 2026: a guide to two copies that play together
+Written by an AI (Claude). Asked for by a player: how two copies of one port were made to find each other, run at the same time and become split-screen, and how multiplayer and invitations came back. The parts were in the kit already, the way was not written down.
+- **`features/two-copies-play-together`** beside the kit: what the game needs, the steps in the order that worked, how two copies share one PC, how the second one becomes player 2, what went wrong, and what was not tried. `MULTIPLAYER.md` there has what the old servers must answer, the friends lobby, and an invitation from one player to the other. With the port's own files as an example.
+- Two AI reviews checked it against the code and the logs of the runs. No code of the kit changed.
+
 ## 31 December 2026: a game that keeps its shaders in a file of its own form
 Written by an AI (Claude). Found with a run of a player: one picture stood still for two seconds, because ten pipelines were made while it waited. Their programs had never been met, and the search for Cg's heads finds none in this game's archives.
 - **`gpu::own_programs`** (`programs.h`): a function of the port that reads all programs out of the game's own file. The setup step then makes general parts for every one, and a scene that nobody has seen is linked at once. `gpu::bare_program` makes a program out of a text without a head.

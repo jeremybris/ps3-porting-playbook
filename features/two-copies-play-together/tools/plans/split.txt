@@ -1,0 +1,9 @@
+; Player 1 plays alone; the second controller presses START 12 s after the level; player 2 moves, leaves by SELECT+START, comes again; player 1 pauses
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 2 | 0:cross,2:up,3:cross
+PENT 0 | 14 | pad:0:p2=start
+the picture's shape is 0 | 2 | pad:0:p2=ly-/3,4:p2=triangle
+\n | 10 | pad:0:p2=select/2.2,0:p2=start/2.2
+the picture's shape is 1 | 3 | pad:0:p2=start
+the picture's shape is 0 | 6 | 0:start

@@ -1,0 +1,4 @@
+; QUICK MATCH and FRIENDS LOBBY once the other game is by invitation only: both must find nothing
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 40 | 0:down,1:down,2:cross,5:down,6:cross,13:cross,16:down,17:down,18:cross

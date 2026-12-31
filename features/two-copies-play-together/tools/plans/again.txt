@@ -1,0 +1,4 @@
+; Joins as soon as it is signed in, twice in a row with another copy
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 7 | 0:down,1:down,2:cross,5:down,6:cross,12:cross

@@ -7,7 +7,7 @@ This repository holds a toolkit and a guide for making a native PC port of a PS3
 2. `PLAYBOOK.md`: the steps 0 to 15, each with "done when"
 3. `kit/README.md` and `kit/docs/INTERFACE.md`: how to use the toolkit; its last section is a new game in ten steps
 4. `kit/docs/STILL_OF_TM.md`: what the toolkit can't do yet. **Read this before you promise anything**
-5. When you get there: `LESSONS.md` (before hunting a fault), `PLAYER_STANDARD.md` and `INSTALL_AND_SETTINGS.md` (before menus and setup), `UPSCALING.md` and `features/README.md` (before picture features), `WORKING_WITH_AI.md` (before starting helpers)
+5. When you get there: `LESSONS.md` (before hunting a fault), `PLAYER_STANDARD.md` and `INSTALL_AND_SETTINGS.md` (before menus and setup), `UPSCALING.md` and `features/README.md` (before picture features), `features/two-copies-play-together/README.md` (before online play or split-screen), `WORKING_WITH_AI.md` (before starting helpers)
 
 ## Helpers in this folder
 - Skill `new-ps3-port`: the order of work from the first question to the release. **Use it to start or continue a port.**

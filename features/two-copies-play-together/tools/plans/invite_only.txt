@@ -1,0 +1,6 @@
+; Hosts, sets PRIVACY to invitation only, closes the menu (only then it counts), opens it again, INVITE
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 2 | 0:cross,2:up,3:cross
+PENT 0 | 14 | 0:start,2:down,2.7:down,3.4:down,4.1:down,5:cross,7:down,8:cross,10.5:down,11.5:right,13:start,16:start,18:down,18.7:down,19.4:down,20.1:down,21:cross,23:down,24:cross,26.5:down,27.2:down,28.5:cross
+DIALOG [0-9]+: Do you want | 2 | 0:cross

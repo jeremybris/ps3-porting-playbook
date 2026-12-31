@@ -1,0 +1,6 @@
+; Top and bottom (TMX_SPLIT_LAYOUT=2 from outside): player 1 opens Options, Recomp and sends player 2 away with the last row
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 2 | 0:cross,2:up,3:cross
+PENT 0 | 16 | pad:0:p2=start
+the picture's shape is 3 | 3 | 0:start,1.6:up,2.3:up,3.1:cross,4.5:down,5.0:down,5.5:down,6.0:down,6.5:down,7.5:cross,9.0:up,9.7:up,10.7:right

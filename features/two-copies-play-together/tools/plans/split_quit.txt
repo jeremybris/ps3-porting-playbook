@@ -1,0 +1,6 @@
+; Player 1 goes back to the main menu while player 2 plays
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 2 | 0:cross,2:up,3:cross
+PENT 0 | 16 | pad:0:p2=start
+the picture's shape is 0 | 3 | 0:start,2:up,3:cross,4.5:up,5.5:cross

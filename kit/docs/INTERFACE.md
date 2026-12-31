@@ -289,7 +289,7 @@ A list that is not named reads "no hooks"; an entry that is empty is named behin
 A change of the kit for a new game must not change an older one: its generated code stays the same bytes, and its tests are run again.
 
 ## Games between PCs
-Only for a game that brings the rest: the answers of the servers it used to talk to. Read the head of both files first.
+Only for a game that brings the rest: the answers of the servers it used to talk to. The whole way, step by step, with a finished example: `features/two-copies-play-together` beside the kit. Read the head of both files first.
 | File | What it gives |
 |---|---|
 | `runtime/src/net_wire.h` | `net_online(on, name)`: the console has a cable and `name` is signed in. `net_listen(port)`, `net_accept`, `net_take`, `net_give`, `net_drop`, `net_wait`: servers inside the program, which the game reaches at 127.0.0.1. `net_out` and `net_in`: the game's packets to and from other players. `net_friends(names)`: who counts as a friend and is there. `net_invite` (yours: the player invites somebody), `net_invited`, `net_uninvited` (somebody invites the player, and takes it back) |

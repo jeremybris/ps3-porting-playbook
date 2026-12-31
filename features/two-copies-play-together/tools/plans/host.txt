@@ -1,0 +1,5 @@
+; Hosts, then drives the boat once the other one is there
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+TXN=GetRankedStats stats | 2 | 0:cross,2:up,3:cross
+player 2 is in | 20 | 0:cross/7,2:lx+/2

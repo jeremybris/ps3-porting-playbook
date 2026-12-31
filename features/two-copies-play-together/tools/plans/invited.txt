@@ -1,0 +1,5 @@
+; Waits in the main menu; YES to the notice, VIEW INVITATIONS, accepts, takes the first choices
+EA\.BIK | 2 | *0:start,1.5:cross
+SHELL_MAINMENU\.BIK | 4 | 0:cross
+sends an invitation | 3 | 0:up,1:cross,5:cross
+DIALOG [0-9]+: .*invites | 2 | 0:cross,8:cross,14:cross

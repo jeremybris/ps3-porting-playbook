@@ -14,7 +14,7 @@ If you use another toolkit, most of the guides still apply: the hard parts are w
 | | What is in it |
 |---|---|
 | [`kit/`](kit/README.md) | **The toolkit:** translators for the PS3's main and helper processors, the system layer, the Vulkan renderer, DLSS, FSR 3, FSR 4 and XeSS, HDR and colours, any frame rate, trophies, sound, films, saves, controllers, the one-folder setup for Windows, a standalone setup for Steam Deck and Linux, tests, and an empty game to start from. What is new: [`kit/docs/CHANGES.md`](kit/docs/CHANGES.md) |
-| [`features/`](features/README.md) | What isn't in the toolkit yet: support for several versions of a game; and examples of the parts a game brings itself (saves from RPCS3, picture effects, camera, view distance, photo mode) |
+| [`features/`](features/README.md) | What isn't in the toolkit yet: support for several versions of a game; and examples of the parts a game brings itself (saves from RPCS3, picture effects, camera, view distance, photo mode, [two copies that play together](features/two-copies-play-together/README.md)) |
 | [PLAYBOOK.md](PLAYBOOK.md) | The way from the disc to a release in steps 0 to 15, each with "done when", tests and what went wrong |
 | [INSTALL_AND_SETTINGS.md](INSTALL_AND_SETTINGS.md) | How players install the game (one folder, one button), the settings program outside the game, why both are simple, and how to give your game the same |
 | [UPSCALING.md](UPSCALING.md) | How DLSS, FSR and XeSS get into a port, and what their licences allow |

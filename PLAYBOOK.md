@@ -86,7 +86,7 @@ Do this before promising anything. It only reads files. Survey several candidate
 | Which sleeps and polling loops run in every frame? | They decide speed on the PC and watts on the Deck |
 | How many draws and SPU commands has a heavy frame? | Shows the ceiling of the graphics thread. Our first game: about 2,300 draws |
 | How are the menus made? Where are the button pictures? | Textures, font sheets, Flash, texts, archives: we found five places |
-| What needs a server? | Must get clean offline answers. A mainly online game is a bad candidate (our conclusion) |
+| What needs a server? | Must get clean offline answers. A mainly online game is a bad candidate (our conclusion). A co-op mode whose servers are gone can come back between two copies, also as split-screen: [features/two-copies-play-together](features/two-copies-play-together/README.md) |
 | Does the emulator run it well? Is there good console footage? | You need a reference that is right |
 
 **Done when:** one page with the answers, the three greatest risks, and a yes or no.
