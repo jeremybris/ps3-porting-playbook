@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 30 December 2026: RecompLauncher gets the names of the trophies
+Written by an AI (Claude). Asked for by a player: the launcher's Achievements page stayed empty, although every trophy was reported.
+- **`native_list` goes out right after `hello`, on every connection** (`channel::list`, launcher_channel.cpp; `tell_names`, trophies.cpp). A port does nothing for it. The names are those of `TROP.SFM`, whatever language the player speaks, because the launcher's website makes one list for everybody. The platinum is left out, as its paper says.
+- The launcher makes points of `gamerscore`: 10, 20 and 50 for bronze, silver and gold become 5, 10 and 25.
+- A list of the port's own (`own_list`, names of events) is not sent: that one is made on the website.
+- Hidden trophies go out with their names: the message has no field for "hidden".
+- Known: the launcher (0.95.0-beta.3) marks every such list as one of the Xbox 360. A game with two sets of trophies shows the names of the last one.
+- Tests: `trophynames` (a trophy file made there, no game needed), `tests/trophies/run.py --mutants`, `channel_linux.py`. `run.py --mutants` no longer stops in a port without a trophy page. Tried with one real game and a pretended launcher, not with the real one.
+
 ## 30 December 2026: bought DLC with the player's licences (.rap)
 Written by an AI (Claude).
 - **Licences go into `updates or DLC`.** A file `CONTENTID.rap` there, in any subfolder, unlocks the DLC with that content ID at the next start. The port still has no keys: copies of the locked files go to the player's own RPCS3 (`--headless --decrypt`), in a folder of ours that is removed afterwards. The plain files lie in `user/unlocked/game/...`, the locked ones where a console has them.
