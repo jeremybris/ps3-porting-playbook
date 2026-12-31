@@ -10,6 +10,24 @@ Written by an AI (Claude).
 - Tests: `tests/brought` (its planted mistakes now also reach `licence.h`; two had not been tried since that file was made), `tests/system/sdata.cpp`, and `np.cpp`, which no longer needs a game with an update.
 - Not tried: bought DLC as real packages (.pkg), only made-up ones; licences of the kind that asks the server. DLC that also needs a key of its game cannot be unlocked this way, and free protected files (kind 3) that a game opens with `cellFsOpen` are still given to it as they are.
 
+## 30 December 2026: the link between two copies, looked at as a stranger would
+Written by an AI (Claude). Found by a review before the first port with online play was published.
+- **Only who was let in reaches the game** (`copies::play_with(ips)`). Until now everybody who had found the copy could send bytes to the old game's own reader, also somebody whom the host had refused.
+- **`copies::stay_here()`**: online play switched off while split-screen needs the link. Before, the menu said "Off" and the socket still talked to the network until player 2 had left.
+- Every packet carries the token now, not only the greeting. Both numbers of a pair are heard by everybody on the network, so a false sender could say goodbye or send game packets for a neighbour. The version of the packets is 3: copies of before do not see new ones.
+- At most 1024 packets wait in one socket (`PACKETS`, net.cpp): empty ones never filled it. A name with control characters is refused: it could write lines into the log.
+- `Neighbour::place`: the PC where a copy really is. Count failed attempts by it: `ip` is another one after every goodbye.
+- **recomplauncher.json without a page "Keys"** when a port has no rows for keys: RecompLauncher refuses a page without actions. `launcher/packaging/more_saves.txt` in the port: more folders below `user` that hold saved games, one in a line.
+- Tests: `onlinelink`, four planted mistakes. Not tried between two real PCs. `stay_here` was only read, not run: it needs an address outside this PC, and that brings up the question of the firewall.
+
+## 30 December 2026: a shake for what the game does not make felt
+Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008: it has a rumble system of its own and sends nothing for the player's own shots.
+- **`input::shake(port, large, large_ms, small_ms)`** (`input.h`): a pulse on top of the game's own `rumble()`. The stronger of the two counts, it ends by itself, and a weaker one never cuts a stronger one short. The option "Vibration" sets its strength too, and the lent controller of player 2 gets the shakes of the second copy.
+- **Where to ask what happened:** a game with bullets and health on the screen has a function that looks in each picture whether the number changed. Take that one over and compare behind it: what is felt is then what is seen. Three things are no shot or blow: another gun in the hands (compare the gun's id too), a look after a pause (a level was loaded), and a number that is not shown (-1).
+- Pulses that worked for a gun with ten shots a second: 60 ms each, so that there are 40 ms of rest between two; a single shot 110 ms and stronger.
+- **`TMX_PLUG` says what the motors get** ("TMX_PLUG: the motors: heavy 47, light 100 of 100"), so an automatic run shows the whole way to the controller.
+- Test: `shaken` (input), ten planted mistakes. Not felt with a real controller yet.
+
 ## 30 December 2026: one package for a game with and without its update
 Written by an AI (Claude). Found in a shooter of 2012 whose update most players do not have.
 - **`game_update.txt`** beside `game.txt`: the same port made from the update. One program and one package hold both, and the player's files decide which one the setup makes (`docs/INTERFACE.md`, `[update]`). A port without that file is made as before.
