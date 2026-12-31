@@ -12,4 +12,11 @@ static void sdata_by_fd(Ppu& c) {
     CHECK(L(cellFsSdataOpenByFd, f, 0, out, 0, 0, 0) == EBADF_ && rd(out) == ~0u); CHECK(L(cellFsSdataOpenByFd, f, 0, 0, 0, 0, 0) == EFAULT_); CHECK(!L(cellFsOpendir, str("/dev_bdvd"), fd)); CHECK(L(cellFsSdataOpenByFd, rd(fd), 0, out, 0, 0, 0) == EBADF_); CHECK(!L(cellFsClosedir, rd(fd)));
     CHECK(!L(cellFsSdataOpen, str("/dev_bdvd/Locked.sdat"), 0, out, 0, 0)); CHECK(rd(out) == f && read(f) == "what is in it"); CHECK(!L(cellFsClose, f)); data = before; paths = was;      // by its name, and nothing was left open: the same number again
 }
+static void bought_dlc(Ppu& c) {                                       // DLC that the player's licence has unlocked: opened as a protected file it is the plain one, by a plain open the one that lies there
+    Paths was = paths; paths.user = place("dlc"); std::string d = paths.user; CreateDirectoryA(d.c_str(), nullptr); for (const char* k : { "/dev_hdd0", "/dev_hdd0/game", "/dev_hdd0/game/X", "/unlocked", "/unlocked/game", "/unlocked/game/X" }) CreateDirectoryA((d + k).c_str(), nullptr);
+    const std::string locked = std::string("NPD\0", 4) + std::string(300, 'x'); put(d + "/dev_hdd0/game/X/a.edat", locked); put(d + "/dev_hdd0/game/X/b.edat", locked); put(d + "/dev_hdd0/game/X/c.edat", "never encrypted"); put(d + "/unlocked/game/X/a.edat", "what is in it"); put(d + "/unlocked/game/X/c.edat", "wrong");
+    const u32 fd = mem(16), arg = mem(16), b = mem(64), n = mem(16); st64(g + arg, 2); auto read = [&](const char* name, u32 a, u32 size) { CHECK(!L(cellFsOpen, str(name), 0, fd, a, size)); memset(g + b, 0, 64); const u32 f = rd(fd); CHECK(!L(cellFsRead, f, b, 32, n)); CHECK(!L(cellFsClose, f)); return std::string(text(g, b)); };
+    CHECK(read("/dev_hdd0/game/X/a.edat", arg, 8) == "what is in it"); CHECK(read("/dev_hdd0/game/X/a.edat", 0, 0) == "NPD"); CHECK(read("/dev_hdd0/game/X/b.edat", arg, 8) == "NPD"); CHECK(read("/dev_hdd0/game/X/c.edat", arg, 8) == "never encrypted"); CHECK(L(cellFsOpen, str("/dev_hdd0/game/X/none.edat"), 0, fd, arg, 8) == ENOENT_ && rd(fd) == ~0u); paths = was;
+}
+static Test t2("boughtdlc", bought_dlc);
 static Test t1("sdatabyfd", sdata_by_fd);
