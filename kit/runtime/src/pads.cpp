@@ -56,7 +56,7 @@ static void read_presses() {
     if (FILE* f = fopen(press_text + 1, "rb")) { std::string s; fseek(f, 0, SEEK_END); long n = ftell(f); if (n > seen) { s.resize(n - seen); fseek(f, seen, SEEK_SET); s.resize(fread(s.data(), 1, s.size(), f)); size_t end = s.rfind('\n'); s.resize(end == s.npos ? 0 : end + 1); seen += (long)s.size(); } fclose(f); add_presses(s, seconds()); }   // whole lines only
 }
 // A pretended DualSense that is plugged into this PC, for automatic runs: TMX_PLUG="26:start,40:r2/0.3" (as TMX_PRESS; "40:r2=35/2" pulls the trigger 35 % of its way; TMX_PLUG=@file: two controllers, and the file may grow). Its presses go the whole way of a real one: through SDL, the player's own buttons, and the page that asks for a new button.
-// What the game sends back to its triggers stands in the log. The window counts as in front.
+// What the game sends back to its triggers and motors stands in the log. The window counts as in front.
 static const char* const plug_text = getenv("TMX_PLUG");
 static void plug(u32 port) {
     static const int kCode[16] = { 4, 7, 8, 6, 11, 14, 12, 13, -1, -2, 9, 10, 3, 1, 0, 2 }; SetThreadDescription(GetCurrentThread(), L"pretended controller"); u32 id = input::pretend(input::DUALSENSE); if (!id) { log("TMX_PLUG: no pretended controller"); return; }
@@ -68,6 +68,7 @@ static void plug(u32 port) {
         if (!id) continue; const double now = seconds(); u32 is = 0; u8 give[16]{}; for (auto& x : own) if (now >= x.from && now < x.to) { is |= 1u << x.input; if (x.input < 16) give[x.input] = (u8)(x.percent * 255 / 100); }
         for (u32 i = 0; i < 16; i++) if (give[i] != gave[i]) input::pretend_button(id, kCode[i] < 0 ? input::PAD_L2 + (kCode[i] == -2) : input::PAD_CODE + kCode[i], gave[i] = give[i]);
         for (u32 a = 0; a < 4; a++) if ((is ^ was) >> (16 + 2 * a) & 3) input::pretend_stick(id, (int)a, is >> (16 + 2 * a) & 1 ? -32768 : is >> (17 + 2 * a) & 1 ? 32767 : 0); was = is;
+        { static thread_local u32 motors; const input::Feedback f = input::pretend_feedback(id); if (const u32 x = (u32)f.low << 16 | f.high; x != motors) { motors = x; log("TMX_PLUG: %sthe motors: heavy %u, light %u of 100", port ? "player 2: " : "", f.low * 100u / 65535, f.high * 100u / 65535); } }
         if (const input::Feedback f = input::pretend_feedback(id); f.effects != effects && f.effect.size() >= 32) { effects = f.effects; std::string t; for (int k = 0; k < 2; k++) { t += k ? " | R2" : "L2"; for (int i = 0; i < 11; i++) t += std::format(" {:02X}", f.effect[(k ? 10u : 21u) + i]); } if (t != told) log("TMX_PLUG: %sthe triggers feel %s", port ? "player 2: " : "", (told = t).c_str()); }
     }
 }

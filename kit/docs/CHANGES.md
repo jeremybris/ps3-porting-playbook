@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 30 December 2026: a shake for what the game does not make felt
+Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008: it has a rumble system of its own and sends nothing for the player's own shots.
+- **`input::shake(port, large, large_ms, small_ms)`** (`input.h`): a pulse on top of the game's own `rumble()`. The stronger of the two counts, it ends by itself, and a weaker one never cuts a stronger one short. The option "Vibration" sets its strength too, and the lent controller of player 2 gets the shakes of the second copy.
+- **Where to ask what happened:** a game with bullets and health on the screen has a function that looks in each picture whether the number changed. Take that one over and compare behind it: what is felt is then what is seen. Three things are no shot or blow: another gun in the hands (compare the gun's id too), a look after a pause (a level was loaded), and a number that is not shown (-1).
+- Pulses that worked for a gun with ten shots a second: 60 ms each, so that there are 40 ms of rest between two; a single shot 110 ms and stronger.
+- **`TMX_PLUG` says what the motors get** ("TMX_PLUG: the motors: heavy 47, light 100 of 100"), so an automatic run shows the whole way to the controller.
+- Test: `shaken` (input), ten planted mistakes. Not felt with a real controller yet.
+
 ## 30 December 2026: one package for a game with and without its update
 Written by an AI (Claude). Found in a shooter of 2012 whose update most players do not have.
 - **`game_update.txt`** beside `game.txt`: the same port made from the update. One program and one package hold both, and the player's files decide which one the setup makes (`docs/INTERFACE.md`, `[update]`). A port without that file is made as before.

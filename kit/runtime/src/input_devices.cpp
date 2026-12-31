@@ -207,7 +207,7 @@ static DWORD WINAPI run(void*) {
         if (t - front_at > 0.03) { front_at = t; front = in_front(); if (!remote() && second_there()) if (SecondShared* s = second_shared()) { Lock l; s->front = front || config.background; } DWORD who = 0; GetWindowThreadProcessId(GetForegroundWindow(), &who); if (bool want = front && wanted && who == GetCurrentProcessId(); want != listening) { listening = !listening; raw_on(w, listening); if (!listening) release_keys(); } clip(front && listening && uses_mouse()); }
         if (listening) { raw_read(); MSG m; while (PeekMessageW(&m, w, 0, 0, PM_REMOVE)) DispatchMessageW(&m); lost_releases(t); }
         { static uint32_t told; uint32_t is; { Lock l; is = lost_now; } if (uint32_t news = is ^ told) { told = is; if (host.lost) for (uint32_t p = 0; p < PORTS; p++) if (news >> p & 1) host.lost(p, is >> p & 1); } }
-        if (remote()) remote_step(t);
+        shakes_end(); if (remote()) remote_step(t);
         if (sdl) {
             players_are(host.players ? host.players() : 0); SDL_Event e; while (SDL_PollEvent(&e)) { if (e.type == SDL_EVENT_GAMEPAD_ADDED) { if (!somebody_elses(e.gdevice.which)) arrive(e.gdevice.which); } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) leave(e.gdevice.which); else if (e.type == SDL_EVENT_JOYSTICK_ADDED && !somebody_elses(e.jdevice.which)) unknown(e.jdevice.which); }
             teach_step(now()); if (silence.exchange(false)) { last_word(closing); SetEvent(silent); } t = now(); haptic_line(); for (int k = 0; k < SLOTS; k++) if (open_pads[k].pad) { take(k, t); bool lent; { Lock l; lent = slots[k].lent; } if (lent) second_motors(k, t); haptic(k, t); give(k, t); feel(k, t); } look_for_doubles(t);

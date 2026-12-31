@@ -20,9 +20,10 @@ struct Slot {                                                         // a contr
     bool there = false; Device info; std::string key;                 // key: the same for the same controller when it comes back
     uint8_t value[PAD_CODES]{}, peak[PAD_CODES]{}, seen[PAD_CODES]{}; int16_t axis[4]{}; // peak: the highest it went up to since the last look (not what was held and let go: the gap of a double tap would be a look shorter); seen: the same for hands(), which has looks of its own; axis: left x, left y, right x, right y
     float accel[3]{}, gyro[3]{}; bool motion_seen = false, flick = false; double flick_at = -9;
-    uint8_t small = 0, large = 0; uint32_t rgb = 0xFFFFFFFF; bool fresh = true;   // wanted by the game; fresh: the thread has to send it
+    uint8_t small = 0, large = 0; uint32_t rgb = 0xFFFFFFFF; bool fresh = true, shaken = false;   // wanted by the game; fresh: the thread has to send it; shaken: a shake is in them (input.cpp)
     double used_at = -99; int twin_of = -1; bool lent = false, touched = false, start_was = false, held[PAD_CODES]{}, act_open = false, stood_in = false; double came = -9, start_at = -9, act_at = -9, act_before = -9; uint32_t apart = 0;      // lent: this one is player 2's, who plays in another copy of the program (input_second.h); start_at: when START went down; act_at, act_before: when its last two buttons went down, those that every controller has; came: when it was plugged in; stood_in: it got the first place while player 2 had no controller; act_open: the last one was not compared with the others yet; apart: a bit for each slot that is surely not this one shown by another program; touched: something was pressed on it; held: pressed since before it came back to the game here, counts again after it was let go
 };
+void shakes_end();                                                    // the thread of the devices, in each round: a shake whose time is over
 constexpr int SLOTS = 8;
 extern Slot slots[SLOTS];
 struct KeyState { bool down[CODES_KEYS]{}, spent[CODES_KEYS]{}; uint8_t taps[CODES_KEYS]{}; int dx = 0, dy = 0; double used_at = -99, moved_at = -99; };   // taps: presses since the last look. spent: held since before a menu came or went, counts again after it was let go

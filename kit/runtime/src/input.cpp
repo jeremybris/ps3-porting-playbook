@@ -250,7 +250,18 @@ void look(Pad& o, bool with_keys) {
     if (front && with_keys) for (int t = T_MENU_UP; t <= T_MENU_SELECT; t++) for (int c : config.key[t]) if (c < CODES_KEYS && keys.down[c]) o.press[presses((Target)t, IN_MENU, CLASSIC).a] = 255;
     for (int i = 0; i < 4; i++) o.stick[i] = (uint8_t)std::clamp((int)std::lround(127.5f + x[i] * 127.5f), 0, 255);
 }
-void rumble(uint32_t port, uint8_t small, uint8_t large) { if (port == 0) line_motors = small << 8 | large; { Lock l; Slot* s = pad_at(port); if (!s || ((s->small != 0) == (small != 0) && s->large == large)) return; s->small = small ? 1 : 0; s->large = large; s->fresh = true; } devices_wake(); }
+static struct Motors { uint8_t small = 0, large = 0, by = 0; double large_till = 0, small_till = 0; bool shaking = false; } motors_of[PORTS];      // what the game wants, and a shake on top of it
+static bool motors_give(uint32_t port) {                              // with the lock held. true: the controller has to hear of it
+    Motors& w = motors_of[port]; const double t = now(); const bool a = t < w.large_till, b = t < w.small_till; w.shaking = a || b; const uint8_t large = std::max(w.large, a ? w.by : (uint8_t)0), small = w.small || b; if (port == 0) line_motors = small << 8 | large;
+    Slot* s = pad_at(port); if (s) s->shaken = w.shaking; if (!s || (s->small == small && s->large == large)) return false; s->small = small; s->large = large; return s->fresh = true;
+}
+void rumble(uint32_t port, uint8_t small, uint8_t large) { if (port >= PORTS) return; { Lock l; motors_of[port].small = small ? 1 : 0; motors_of[port].large = large; if (!motors_give(port)) return; } devices_wake(); }
+void shake(uint32_t port, uint8_t large, uint32_t large_ms, uint32_t small_ms) {
+    if (port >= PORTS) return; { Lock l; Motors& w = motors_of[port]; const double t = now(); if (large && (t >= w.large_till || large >= w.by)) w.by = large, w.large_till = t + large_ms / 1000.0; w.small_till = std::max(w.small_till, t + small_ms / 1000.0); if (!motors_give(port)) return; } devices_wake();
+}
+void shakes_end() { Lock l; for (uint32_t p = 0; p < PORTS; p++) if (motors_of[p].shaking) motors_give(p); 
+    for (auto& s : slots) if (s.shaken) { const int p = s.info.port; if (!s.there || s.lent) { s.shaken = false; continue; } if (p >= 0 && motors_of[p].shaking) continue; s.shaken = false; s.small = p < 0 ? 0 : motors_of[p].small; s.large = p < 0 ? 0 : motors_of[p].large; s.fresh = true; }      // one that lost its place in the middle of a shake, or has another one now, would go on with it
+}
 void light(uint32_t port, uint32_t rgb) { Lock l; if (Slot* s = pad_at(port)) if (s->rgb != rgb) { s->rgb = rgb; s->fresh = true; } }
 bool works_behind() { Lock l; return config.background; }
 void pause(bool on) { Lock l; paused_by_us = on; }
@@ -280,7 +291,7 @@ std::string prompt(Input i, uint32_t port) { Pictures p = pictures(port); return
 
 // ---- start and end, and what is fed in from outside
 bool start() { { Lock l; if (running) return sdl_there; running = true; config_init(); if (remote()) config.keyboard_port = -1; shown = -2; for (auto& x : shown_port) x = -2; for (auto& x : lost) x = false; for (auto& x : orphan) x = false; playing = 0; for (auto& x : farewell) x = 0; for (auto& x : wants) x = -2; leader = Leader{}; lesson = {}; lost_now = 0; for (auto& p : players) p = Player{}; keys_menu = keys_were = -1; keys_now = { -1, false }; keys_lead = 0; } bool ok = devices_start(); Lock l; return sdl_there = ok; }
-void stop() { { Lock l; if (!running) return; running = false; } devices_stop(); Lock l; for (auto& s : slots) s = Slot{}; keys = KeyState{}; for (auto& r : remembered) r = {}; }
+void stop() { { Lock l; if (!running) return; running = false; } devices_stop(); Lock l; for (auto& s : slots) s = Slot{}; for (auto& w : motors_of) w = {}; keys = KeyState{}; for (auto& r : remembered) r = {}; }
 // A match is being played (no menu, no pause): the mouse looks, steers or does nothing there, so its pointer has no business on the picture, whoever plays
 bool match_runs() { return !paused_by_us && where_of(host.first_port ? (uint32_t)std::max(host.first_port(), 0) : 0) != IN_MENU; }
 static bool in_play() { const int p = keyboard_port(); return p >= 0 && (!host.menu || keys_now.all) && where_of((uint32_t)p) != IN_MENU; }

@@ -63,6 +63,7 @@ void look(Pad& out, bool with_keys = true);                            // for me
 void forget();                                                        // presses that nobody has looked at yet are dropped: for the time when something else has the controllers
 bool anything_down();                                                 // any key or button at all
 void rumble(uint32_t port, uint8_t small_motor, uint8_t large_motor); // as the console: small on or off, large 0..255; stays until it is changed
+void shake(uint32_t port, uint8_t large_motor, uint32_t large_ms, uint32_t small_ms); // for what the game itself does not make felt (a shot, a blow): added to rumble(), the stronger of the two counts, and it ends by itself. A weaker one never cuts a stronger one short
 void light(uint32_t port, uint32_t rgb);                              // a colour from the game for the light bar, 0xRRGGBB; 0xFFFFFFFF = back to the option
 
 // ---- pictures and names
