@@ -10,7 +10,7 @@ namespace tmx::rt {
 enum NetError : u32 {
     N_BADF = 9, N_ACCES = 13, N_FAULT = 14, N_INVAL = 22, N_MFILE = 24, N_NOSPC = 28, N_PIPE = 32, N_AGAIN = 35, N_DESTADDRREQ = 39, N_MSGSIZE = 40, N_PROTOTYPE = 41, N_NOPROTOOPT = 42, N_PROTONOSUPPORT = 43,
     N_OPNOTSUPP = 45, N_AFNOSUPPORT = 47, N_ADDRINUSE = 48, N_ADDRNOTAVAIL = 49, N_NETUNREACH = 51, N_CONNRESET = 54, N_ISCONN = 56, N_NOTCONN = 57, N_CONNREFUSED = 61 };
-enum : u32 { STREAM = 1, DGRAM = 2, RAW = 3, DGRAM_P2P = 6, STREAM_P2P = 10, SOCKET_LEVEL = 0xFFFF, PEEK = 2, WAITALL = 0x40, DONTWAIT = 0x80, REUSEADDR = 4, BROADCAST = 0x20, REUSEPORT = 0x200, SNDTIMEO = 0x1005, RCVTIMEO = 0x1006, LAST_ERROR = 0x1007, KIND = 0x1008, NONBLOCKING = 0x1100, FULL = 65536 };
+enum : u32 { STREAM = 1, DGRAM = 2, RAW = 3, DGRAM_P2P = 6, STREAM_P2P = 10, SOCKET_LEVEL = 0xFFFF, PEEK = 2, WAITALL = 0x40, DONTWAIT = 0x80, REUSEADDR = 4, BROADCAST = 0x20, REUSEPORT = 0x200, SNDTIMEO = 0x1005, RCVTIMEO = 0x1006, LAST_ERROR = 0x1007, KIND = 0x1008, NONBLOCKING = 0x1100, FULL = 65536, PACKETS = 1024 };      // PACKETS: so many wait in one socket at most: empty ones would never fill it
 static u32 errno_at(Ppu& c) { return (u32)c.r[13] - 0x7030 + 0x2C; }
 static u64 fail(Ppu& c, u32 error) { st32(g + errno_at(c), error); return ~0ull; }
 LIB(_sys_net_errno_loc) { return errno_at(c); }
@@ -111,7 +111,7 @@ static u64 transmit(Ppu& c, u8* m, u32 to, u32 to_size) {             // (socket
     if (size > 65507) return fail(c, N_MSGSIZE); if (ip == ~0u && !s->option(BROADCAST)) return fail(c, N_ACCES); if (online && s->kind == RAW) return size;      // a ping: lost, as behind many routers
     const bool other = online && net_out && s->kind == DGRAM && net_neighbour(ip); if ((!own(ip) && !other) || s->kind != DGRAM) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL); name(*s); if (other) { net_out(s->port, ip, port, text(m, A(1)), size); return size; } u32 me = s->ip ? s->ip : 0x7F000001;
     Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == port && (!x->ip || x->ip == ip) && (!x->connected || (x->to_ip == me && x->to_port == s->port))) o = x; if (!o) { if (s->connected) s->error = N_CONNREFUSED; return size; }   // nobody there: only a connected socket hears of it
-    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + size <= FULL && !o->no_read) o->in.push_back({ me, s->port, std::string(text(m, A(1)), size) }); WakeAllConditionVariable(&changed); return size;   // no room: lost, as on a real network
+    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + size <= FULL && o->in.size() < PACKETS && !o->no_read) o->in.push_back({ me, s->port, std::string(text(m, A(1)), size) }); WakeAllConditionVariable(&changed); return size;   // no room: lost, as on a real network
 }
 LIB(send) { return transmit(c, m, 0, 0); }
 LIB(sendto) { return transmit(c, m, A(4), A(5)); }
@@ -185,7 +185,7 @@ void net_wait(u32 ms) { Net hold; SleepConditionVariableSRW(&changed, &net_lock,
 void net_wake() { WakeAllConditionVariable(&changed); }
 void net_in(u32 ip, u32 from, u32 to, const char* d, size_t n) {
     Net hold; if (!online) return; Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == to && (!x->ip || x->ip == NET_ME) && (!x->connected || (x->to_ip == ip && x->to_port == from))) o = x; if (!o) return;
-    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + n <= FULL && !o->no_read) o->in.push_back({ ip, from, std::string(d, n) }); WakeAllConditionVariable(&changed);
+    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + n <= FULL && o->in.size() < PACKETS && !o->no_read) o->in.push_back({ ip, from, std::string(d, n) }); WakeAllConditionVariable(&changed);
 }
 static SRWLOCK later_lock = SRWLOCK_INIT; static std::deque<Later> later_list;
 void net_later(u64 us, std::function<void(Ppu&)> f) { AcquireSRWLockExclusive(&later_lock); later_list.push_back({ micros() + us, std::move(f) }); ReleaseSRWLockExclusive(&later_lock); }

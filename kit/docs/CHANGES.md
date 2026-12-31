@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 30 December 2026: the link between two copies, looked at as a stranger would
+Written by an AI (Claude). Found by a review before the first port with online play was published.
+- **Only who was let in reaches the game** (`copies::play_with(ips)`). Until now everybody who had found the copy could send bytes to the old game's own reader, also somebody whom the host had refused.
+- **`copies::stay_here()`**: online play switched off while split-screen needs the link. Before, the menu said "Off" and the socket still talked to the network until player 2 had left.
+- Every packet carries the token now, not only the greeting. Both numbers of a pair are heard by everybody on the network, so a false sender could say goodbye or send game packets for a neighbour. The version of the packets is 3: copies of before do not see new ones.
+- At most 1024 packets wait in one socket (`PACKETS`, net.cpp): empty ones never filled it. A name with control characters is refused: it could write lines into the log.
+- `Neighbour::place`: the PC where a copy really is. Count failed attempts by it: `ip` is another one after every goodbye.
+- **recomplauncher.json without a page "Keys"** when a port has no rows for keys: RecompLauncher refuses a page without actions. `launcher/packaging/more_saves.txt` in the port: more folders below `user` that hold saved games, one in a line.
+- Tests: `onlinelink`, four planted mistakes. Not tried between two real PCs. `stay_here` was only read, not run: it needs an address outside this PC, and that brings up the question of the firewall.
+
 ## 30 December 2026: a shake for what the game does not make felt
 Written by an AI (Claude). Asked for by the owner of this copy, for the action game of 2008: it has a rumble system of its own and sends nothing for the player's own shots.
 - **`input::shake(port, large, large_ms, small_ms)`** (`input.h`): a pulse on top of the game's own `rumble()`. The stronger of the two counts, it ends by itself, and a weaker one never cuts a stronger one short. The option "Vibration" sets its strength too, and the lent controller of player 2 gets the shakes of the second copy.

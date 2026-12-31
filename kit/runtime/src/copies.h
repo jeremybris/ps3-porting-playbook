@@ -7,9 +7,11 @@
 namespace tmx::rt::copies {
 constexpr u32 PORTS = 4;                                              // the first free one of so many is taken, for several copies on one PC
 struct Options { std::string game, name, friend_address; u32 port = 0; bool only_here = false; };      // only_here: copies on this PC and nothing else, for tests: no question of the firewall. game: only copies with the same text see each other (title and version of what they say). friend_address: "1.2.3.4", "name.example", either with ":port", or empty
-struct Neighbour { u32 ip = 0; std::string name, about; };             // ip: its address in the game's network (net_wire.h), 10.88.0.2 and on
+struct Neighbour { u32 ip = 0; std::string name, about; u64 place = 0; };      // ip: its address in the game's network (net_wire.h), 10.88.0.2 and on, another one each time it comes. place: the PC where it really is, which stays the same (on this PC: the copy)
 void friend_at(const std::string& address);                              // another address, while it runs: those already found stay
 bool start(const Options& o); void stop(); bool running(); u32 port();  // start: false if no port is free. A second start ends the first one
+void stay_here();                                                     // while it runs: from now on as with only_here, for a player who switches online play off while a second copy on this PC still needs the link
+void play_with(const std::vector<u32>& ips);                          // once called, the game gets packets of these neighbours only. Without it everybody who found this copy can send the game what they like, also somebody who was refused
 void about(const std::string& text);                                  // what this copy tells all of them, at most 1000 bytes; the last one counts
 std::vector<Neighbour> neighbours();
 void tell(u32 ip, const std::string& message);                        // at most 1000 bytes. It arrives once and in order, or the neighbour is lost
