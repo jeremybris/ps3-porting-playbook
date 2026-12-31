@@ -91,7 +91,7 @@ static fs::path new_update(const fs::path& where) { fs::path at = waiting_update
 static std::string update_by;                                         // who chose the update of this preparation: "picked" on RecompLauncher's page, "folder" = it lay in "updates or DLC", empty = the setup's window
 static int locked_files;                                              // left out while something was copied
 static bool locked(const fs::path& p) { if (!rt::locked_dlc_left_out || !rt::needs_licence(p)) return false; locked_files++; return true; }
-static void say_locked() { if (locked_files) say(std::format("{} files of DLC need the licence of the account that bought it and are not copied with the update: this port cannot use one", locked_files)); }
+static void say_locked() { if (locked_files) say(std::format("{} files of DLC need the licence of the account that bought it and are not copied with the update. To use them, put that DLC and its licences (.rap) into \"updates or DLC\"", locked_files)); }
 static void look_again_for_dlc(const fs::path& user) {                // the other version was played: what lies in "updates or DLC" is looked at again. What was refused may fit now, and DLC that was taken in beside an update has no PARAM.SFO of its own (brought.cpp)
     const std::wstring f = (user / "updates_and_dlc.txt").wstring(); std::string s, left; if (!read_file(f, s)) return; for (size_t a = 0; a < s.size();) { const size_t b = std::min(s.find('\n', a), s.size()); const std::string l = s.substr(a, b - a); a = b + 1; if (!l.empty() && !l.ends_with("/") && !(l.size() > 4 && !_stricmp(l.c_str() + l.size() - 4, ".pkg"))) left += l + "\n"; } if (left != s) write_file(f, left);
 }
