@@ -2,9 +2,12 @@
 //     opened_test STORE first     an empty store: the programs are opened, then drawn
 //     opened_test STORE again     the same store: drawn at once, nothing is opened
 //     opened_test STORE step      the same store: the step before the first start is known as done, and doing it once more works. Nothing of all this is in a file of the game
+//     opened_test STORE own       an empty store and a game with a reader of its own (own_programs): nothing is opened, no draw waits, and the list is kept under the reader's number
+//     opened_test STORE own_again the same store: the reader is not asked again; own_newer: with another number it is; own_bad: one that fails serves the run, but nothing is kept, and the step says why it stops
 //     opened_test STORE undrawn   an empty store: opened, never drawn, kept all the same
 #include "assembler.h"
 #include "pipes.h"
+#include "programs.h"
 #include "rsx.h"
 #include <chrono>
 #include <cstdarg>
@@ -31,6 +34,11 @@ static Pipe* draw(const std::vector<u8>& v, const std::vector<u8>& f, u32 blend,
 static void end() { need(!validation_messages, "the validation layer has nothing to say"); device_stop(); printf("%d wrong\n", failed); fflush(stdout); TerminateProcess(GetCurrentProcess(), failed ? 1 : 0); }
 int main(int n, char** a) {
     if (n < 3) return 2; const bool again = !strcmp(a[2], "again"), step = !strcmp(a[2], "step"), undrawn = !strcmp(a[2], "undrawn"); shader_store(a[1]); Settings set; set.window = false; set.vsync = false; set.check = true;
+    if (!strncmp(a[2], "own", 3)) {
+        static u32 asked = 0; const bool first = !strcmp(a[2], "own"), newer = !strcmp(a[2], "own_newer"), bad = !strcmp(a[2], "own_bad"); static bool good; good = !bad; own_programs = { [](const std::vector<std::string>&, std::vector<Program>& to, std::string& why) { asked++; for (auto& p : { vertex("MOV o0, v0; MOV o1, v3", 2), fragment("MOV R0, f1", 2) }) { Program q; if (bare_program(p[10], 0x8400, { p.begin() + 32, p.end() }, q)) to.push_back(q); } if (!good) why = "one is damaged"; return good; }, bad ? 9u : newer ? 8u : 7u };
+        static State s{}; static tmx::rt::gpu::TextMemory none; s.memory = &none; chip_start(s, set); if (!device.device) return 2; need(soon([] { return pipe_stats.ready_after > 0; }), "the start's work is done"); need(asked == (first || newer || bad), first ? "the game's reader is asked, although there are no files to search" : newer ? "a reader with another number is asked again" : "the second time the kept list is enough");
+        if (bad) need(soon([] { return store_has("pipelines"); }) && !store_has("programs_own9") && !pipes_ready(), "a reader that fails: nothing is kept as whole"); else need(store_has(newer ? "programs_own8" : "programs_own7"), "the list is kept"); if (device.libraries) { Pipe* p = draw(vertex("MOV o0, v0; MOV o1, v3", 2), fragment("MOV R0, f1", 2), 0); need(p && p->now && pipe_stats.late.load() == 0, "a program that only the game's reader knows does not wait"); } chip_stop(); if (bad) { std::string why; need(!pipes_prepare(2, [](u32, u32) { return true; }, &why) && why == "one is damaged" && !pipes_ready(), "the step says what is damaged"); } end(); return 0;
+    }
     if (step) {
         if (!device_start(set)) return 2; if (device.libraries) need(pipes_ready(), "a start that prepared everything counts as the step"); std::string why; need(pipes_prepare(2, [](u32, u32) { return true; }, &why) && why.empty(), "the step works with opened programs alone"); need(pipes_ready(), "and is known as done afterwards");
         end(); return 0;

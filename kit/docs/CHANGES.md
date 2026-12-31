@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 31 December 2026: a game that keeps its shaders in a file of its own form
+Written by an AI (Claude). Found with a run of a player: one picture stood still for two seconds, because ten pipelines were made while it waited. Their programs had never been met, and the search for Cg's heads finds none in this game's archives.
+- **`gpu::own_programs`** (`programs.h`): a function of the port that reads all programs out of the game's own file. The setup step then makes general parts for every one, and a scene that nobody has seen is linked at once. `gpu::bare_program` makes a program out of a text without a head.
+- **How to find such a file:** look for one with many small entries and a table in front (here `SHADERS.BIN`). Take programs that were met in play (the store's `programs_met`) and search their bytes, also with the 16-bit halves exchanged. A game can store a fragment program as a list of 8-byte pieces with its constants left out; then no whole program is found anywhere, only its pieces. The reader is right when every program that was met is among those read.
+- **The control register (0x1D60) belongs to a program's number.** One with another value there is another program, and its draw waits as before.
+- Measured in one game (1102 programs, 16 processors, the same input, no scene known beforehand): 247 pipelines made while pictures waited before, 20.8 seconds in all, the longest wait 10.4 seconds. After: none; the longest wait for linking was 48 ms. The step takes 30 seconds once, and the file of pipelines is 95 MB instead of 64.
+- When `read` says false, what it found serves that run and is not kept, and the setup step stops with its message.
+- **Older mistake, found by a review:** when the step had been left out, the whole file of pipelines (95 MB here) was written anew for every new state until the game ended. Now once; after that only the small `pipelines_late` grows. Read, not measured.
+- Tests: `bare` (`bare_program`) and four more starts in `opened`.
+
 ## 30 December 2026: RecompLauncher gets the names of the trophies
 Written by an AI (Claude). Asked for by a player: the launcher's Achievements page stayed empty, although every trophy was reported.
 - **`native_list` goes out right after `hello`, on every connection** (`channel::list`, launcher_channel.cpp; `tell_names`, trophies.cpp). A port does nothing for it. The names are those of `TROP.SFM`, whatever language the player speaks, because the launcher's website makes one list for everybody. The platinum is left out, as its paper says.

@@ -7,6 +7,12 @@
 using namespace tmx::rt::gpu;
 namespace tmx::rt::gpu { u64 bare_code(const u8* p, size_t bytes, bool fragment, size_t& length); bool raw_program(const State& s, bool fragment, u64 code, std::vector<u8>& text); }
 // A scene in floats: what is drawn there must keep its alpha in range, also by the general shaders that stand in while the exact ones are made. And a thread that prepares pipelines goes by the list, whatever is being drawn meanwhile
+static u32 without_heads() {                                           // bare_program: what a game's own reader hands over
+    u32 wrong = 0; auto check = [&](bool ok, const char* what) { if (!ok) wrong++, printf("WRONG %s\n", what); }; const std::vector<u8> f = { 0x1E, 0x81, 0x01, 0, 0xC8, 0, 0x1C, 0x9D, 0, 0, 0, 0, 0, 0, 0, 0 }; std::vector<u8> v(32); v[0] = v[16] = 0x40; v[31] = 1; Program p;
+    check(bare_program(true, 0x8440, f, p) && p.fragment && p.head[10] == 1 && p.control() == 0x40 && p.text == f, "a fragment program, its control only with the bits that count"); check(bare_program(false, 0x8440, v, p) && !p.fragment && p.head[10] == 0 && p.control() == 0 && p.text == v, "a vertex program has none");
+    auto longer = f; longer.resize(32); check(!bare_program(true, 0, longer, p), "bytes behind its end"); auto cut = f; cut[1] &= ~1; check(!bare_program(true, 0, cut, p), "no end"); check(!bare_program(true, 0, {}, p), "nothing"); check(!bare_program(true, 0, { f.begin(), f.begin() + 12 }, p), "a piece of an instruction");
+    std::vector<u8> many(513 * 16); many.back() = 1; check(!bare_program(false, 0, many, p), "more instructions than the chip has room for"); printf("programs without a head: %u wrong\n", wrong); return wrong;
+}
 static u32 light_shaders() {
     u32 wrong = 0; auto check = [&](bool ok, const char* what) { if (!ok) wrong++, printf("WRONG %s\n", what); }; auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); memset(s.get(), 0, sizeof(State)); s->memory = mem.get();
     Program q{}; q.fragment = true; q.head[10] = 1; q.text = { 0x1E, 0x81, 0x01, 0, 0xC8, 0, 0x1C, 0x9D, 0, 0, 0, 0, 0, 0, 0, 0 };      // MOV h0, h0; end
@@ -19,7 +25,7 @@ static u32 light_shaders() {
     printf("a scene in floats: %u wrong\n", wrong); return wrong;
 }
 int main() {
-    const u32 light = light_shaders(); std::mt19937 r(7); auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); u32 wrong = 0, taken = 0, moved = 0, count[2]{}, constants = 0, jumps = 0, early = 0; static u8 file[1200 * 16 + 64];
+    const u32 light = light_shaders() + without_heads(); std::mt19937 r(7); auto s = std::make_unique<State>(); auto mem = std::make_unique<TextMemory>(); u32 wrong = 0, taken = 0, moved = 0, count[2]{}, constants = 0, jumps = 0, early = 0; static u8 file[1200 * 16 + 64];
     for (int turn = 0; turn < 20000; turn++) for (int k = 0; k < 2; k++) {
         for (u8& x : file) x = (u8)r(); const u32 off = r() % 16 * 4 % 64; u8* p = file + off; const u32 n = 1 + r() % (turn % 10 ? 40 : k ? 900 : 500);
         for (u32 i = 0; i < n; i++) {                                 // plausible words; the end's bit only in the last one, or early under a jump beyond it

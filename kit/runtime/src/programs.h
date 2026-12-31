@@ -18,6 +18,16 @@ struct Found { std::vector<Program> programs; u32 files = 0, archives = 0; std::
 // All different programs of the game: `own` are the decrypted programs of the game (all of them, whichever runs), every .psarc below `folders` is looked through. Uses `threads` threads. `step` is told how far it is (bytes) and may say false: stop
 int background_priority();                                            // for threads that prepare something beside the game: never before ordinary programs, also when the game itself goes before them
 Found find_programs(const std::vector<std::string>& own, const std::vector<std::string>& folders, u32 threads, const std::function<bool(u64 done, u64 all)>& step = {}, const std::vector<std::string>& packed = {});          // packed: endings of files that are one stream of zlib, or many of them, behind a head of the game's own (".ff")
+// A game that keeps its programs in files of its own form, without Cg's head or in pieces: a source of the game reads all of them, and then every one is ready before it is drawn for the first time. To be filled before main, as the functions of game.h.
+// read: adds to `to` whatever there is below `folders` (the disc, an update). text: as the game puts it into memory, constants 0; bare_program() fills the head. false: something is wrong with the files, `trouble` says what; what was found counts all the same.
+// form: another number whenever `read` gives something else than before, or what it gave once stays
+struct OwnPrograms { bool (*read)(const std::vector<std::string>& folders, std::vector<Program>& to, std::string& trouble) = nullptr; u32 form = 0; }; inline constinit OwnPrograms own_programs;
+// a program without a head. control: register 0x1D60 (fragment). false: the text is none, or does not end where a program ends
+u64 bare_code(const u8* p, size_t bytes, bool fragment, size_t& length);      // shaders.cpp
+inline bool bare_program(bool fragment, u32 control, std::vector<u8> text, Program& to) {
+    size_t n = 0; if (text.empty() || text.size() & 15 || text.size() > (fragment ? 1024u : 512u) * 16 || !bare_code(text.data(), text.size(), fragment, n) || n != text.size()) return false;
+    to.fragment = fragment; memset(to.head, 0, 32); to.head[10] = fragment; if (fragment) for (int i = 0; i < 4; i++) to.head[24 + i] = (u8)((control & 0x4E) >> (24 - i * 8)); to.text = std::move(text); return true;
+}
 void programs_in(const u8* data, size_t bytes, std::vector<Program>& to);                   // those inside a piece of memory
 bool program_from(const u8* head, Program& to);                       // the one that begins there; false: none does
 bool inflate(const u8* from, size_t bytes, u8* to, size_t room);                            // zlib's format; false: damaged, or not exactly `room` bytes
