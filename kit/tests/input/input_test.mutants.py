@@ -102,6 +102,8 @@
     # who leads, twins, a lost controller, teaching
     ('input_leader.h', 'if (t - since > MOMENT) { x = y = 0; since = t; }', '', 'pointer'), ('input_leader.h', 'need * (t - pad_at < FRESH ? MORE : 1)', 'need', 'pointer'), ('input_leader.h', 'void pad(double t) { mouse = false;', 'void pad(double t) {', 'pointer'), ('input_leader.h', 'COUNTS = 16', 'COUNTS = 1', 'pointer'), ('input_leader.h', 'COUNTS = 16', 'COUNTS = 100', 'pointer'),
     ('input.cpp', 'else if (t - used_at(x) >= kRest) { x = w; w = -2; changes++; }', '', 'pointer'), ('input.cpp', 'if (config.background || in_front()) leader.pad(t);', 'leader.pad(t);', 'pointer'), ('input.cpp', 'leader.mouse_leads() && in_play()', 'leader.mouse_leads()', 'pointer'), ('input.cpp', 'leader.mouse_leads() && in_play()', 'false', 'pointer'), ('input.cpp', 'if (was && !leader.mouse_leads() && host.leads) host.leads(false);', '', 'pointer'),
+    ('input_devices.cpp', 'if (down && !o.played)', 'if (false)', 'first'),
+    ('input_devices.cpp', '{ o.played = true; say(', '{ say(', 'first'),
     ('input_double.h', 'EDGES = 14', 'EDGES = 10', 'twin'),
     ('input_double.h', 'EDGES = 14', 'EDGES = 30', 'two'),
     ('input_double.h', 'STRIKES = 3', 'STRIKES = 99', 'two'),

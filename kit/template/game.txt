@@ -44,6 +44,7 @@ version = 01.00                                  ; the console's system software
 [disc]
 longest_name = 100                               ; letters of the longest path on the disc
 ; sample = 1 PS3_GAME/USRDIR/EBOOT.BIN           ; length and path of files that every good copy has
+; needed = PS3_GAME/USRDIR/EBOOT.BIN            ; path of a file without which the game comes to a stop, of any size
 
 ; [pictures]
 ; states = states.inc

@@ -8,7 +8,7 @@ typedef unsigned __int64 QWORD;                                         // NEXTR
 
 namespace tmx::input {
 static HANDLE thread, wake, ready, silent; static std::atomic<bool> quit, silence, over, closing; static bool sdl, front; static DWORD own_thread;      // over: quiet() was called, nothing goes to a controller any more. front: a window of ours is in front
-struct Open { SDL_Gamepad* pad; SDL_JoystickID id; double sent_at, battery_at, flick_at, feel_at, packet_at; Feels feel; uint8_t packet[2 * FEEL_BYTES]; bool touched; uint8_t press_at[2]{}, let_at[2]{}; bool pressed[2]{}; uint16_t low, high; uint32_t rgb_sent; int port_sent; bool moving, fresh; uint8_t was[PAD_CODES]; bool far_out[4]; int16_t lies[4]{}; double lies_since[4]{}; bool lies_told[4]{}, pushed = false; double came_at; bool centred[4]{}, muted = false, let_go[PAD_CODES]{}; float z_was; double z_at; int way; double haptic_at; bool tones, refused; Feeling feeling; };   // of this thread only, beside slots[]
+struct Open { SDL_Gamepad* pad; SDL_JoystickID id; double sent_at, battery_at, flick_at, feel_at, packet_at; Feels feel; uint8_t packet[2 * FEEL_BYTES]; bool touched; uint8_t press_at[2]{}, let_at[2]{}; bool pressed[2]{}; uint16_t low, high; uint32_t rgb_sent; int port_sent; bool moving, fresh; uint8_t was[PAD_CODES]; bool far_out[4]; int16_t lies[4]{}; double lies_since[4]{}; bool lies_told[4]{}, pushed = false, played = false; double came_at; bool centred[4]{}, muted = false, let_go[PAD_CODES]{}; float z_was; double z_at; int way; double haptic_at; bool tones, refused; Feeling feeling; };   // of this thread only, beside slots[]
 static Open open_pads[SLOTS]; static Doubles doubles;                 // doubles: one controller that is seen twice (input_double.h)
 
 static Kind kind_of(SDL_Gamepad* p) {
@@ -78,7 +78,7 @@ static void watch(Open& o, const Device& info, const int16_t* a, double t) {
     }
 }
 static void take(int k, double t) {  // what the controller does now
-    Open& o = open_pads[k]; uint8_t v[PAD_CODES]{}; int16_t a[4]; float acc[3]{}, gyr[3]{}; bool motion = false; int zone, port; bool labels, swaps; Device info; { Lock l; swaps = config.swap_shoulders && !slots[k].lent; info = slots[k].info; zone = config.trigger_zone; labels = config.nintendo_labels; port = info.port; } (void)port;
+    Open& o = open_pads[k]; uint8_t v[PAD_CODES]{}; int16_t a[4]; float acc[3]{}, gyr[3]{}; bool motion = false; int zone, port; bool labels, swaps; Device info; { Lock l; swaps = config.swap_shoulders && !slots[k].lent; info = slots[k].info; zone = config.trigger_zone; labels = config.nintendo_labels; port = info.port; }
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT && i < 32; i++) v[i] = SDL_GetGamepadButton(o.pad, (SDL_GamepadButton)i) ? 255 : 0;
     for (int i = 0; i < 2; i++) { int x = SDL_GetGamepadAxis(o.pad, i ? SDL_GAMEPAD_AXIS_RIGHT_TRIGGER : SDL_GAMEPAD_AXIS_LEFT_TRIGGER) * 255 / 32767; const int at = std::max<int>(zone, o.pressed[i] ? o.let_at[i] : o.press_at[i]); o.pressed[i] = x * 100 > at * 255; v[32 + i] = (uint8_t)(o.pressed[i] ? std::min(x, 255) : 0); }
     if (info.pressure) { static const uint8_t kOrder[10] = { 0, 1, 2, 3, 9, 10, 11, 12, 13, 14 }; SDL_Joystick* j = SDL_GetGamepadJoystick(o.pad); for (int i = 0; i < 10; i++) if (v[kOrder[i]]) v[kOrder[i]] = (uint8_t)std::max(1, (SDL_GetJoystickAxis(j, 6 + i) + 32768) >> 8); }   // SDL adds the pressures of a DualShock 3 behind the six axes
@@ -91,6 +91,7 @@ static void take(int k, double t) {  // what the controller does now
     watch(o, info, a, t);
     if (info.motion) { motion = SDL_GetGamepadSensorData(o.pad, SDL_SENSOR_ACCEL, acc, 3) && (acc[0] || acc[1] || acc[2]); SDL_GetGamepadSensorData(o.pad, SDL_SENSOR_GYRO, gyr, 3); }
     bool act = false, plain = false; int down = 0; if (o.fresh) { doubles.plug(k, may_be(info.kind)); o.fresh = false; } doubles.sticks(k, a); for (int i = 0; i < PAD_CODES; i++) { bool is = i >= 32 ? v[i] > 100 : v[i] > 0; if (is && !o.was[i]) { act = true; plain |= i < 15 && i != SDL_GAMEPAD_BUTTON_GUIDE; if (!down) down = PAD_CODE + i; } if (is != (bool)o.was[i] && i < 15 && i != SDL_GAMEPAD_BUTTON_GUIDE) doubles.edge(k, labels && info.pictures == NINTENDO && i < 4 ? i ^ 1 : i, is, t); o.was[i] = is; }
+    if (down && !o.played) { o.played = true; say("controls: the first button from \"%s\", %s, player %d%s", info.name.c_str(), key_name(down).c_str(), port + 1, info.twin ? ", a second view of another controller: does not count" : ""); }      // for the log: does a controller that "does nothing" reach us at all?
     for (int i = 0; i < 4; i++) { int m = std::abs((int)a[i]); if (!o.far_out[i] && m > 20000) { act = true; o.far_out[i] = true; } else if (m < 11000) o.far_out[i] = false; }
     // a flick forward: the front goes down fast (a turn around x, minus is down), or for a DualShock 3, which only measures pushes, a sudden push along z either way
     bool flick = false; if (motion && t - o.flick_at > 0.5) { if (gyr[0] || gyr[1] || gyr[2]) flick = gyr[0] < -5; else if (t - o.z_at > 0.015) { flick = o.z_at > 0 && std::fabs(acc[2] - o.z_was) > 6; o.z_was = acc[2]; o.z_at = t; } if (flick) o.flick_at = t; }

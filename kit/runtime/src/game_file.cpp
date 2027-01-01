@@ -22,7 +22,7 @@ const std::vector<Kind>& kinds() {
         { "library", '*', true, { { "file", '1', "prx" }, { "sha1", '1', "sha1" }, { "bytes", '1', "number" }, { "from", '1', "from" }, { "place", '1', "hex" }, { "imports_from", '1', "number" } } },
         { "data", '*', true, { { "file", '1', "path" }, { "sha1", '1', "sha1" }, { "bytes", '1', "number" }, { "from", '1', "from" } } },
         { "update", '0', false, { { "version", '1', "version" }, { "must_have", '*', "sized" }, { "package", '*', "package" } } },
-        { "disc", '1', false, { { "longest_name", '1', "number" }, { "installs", '0', "number" }, { "sample", '*', "sized" } } },
+        { "disc", '1', false, { { "longest_name", '1', "number" }, { "installs", '0', "number" }, { "sample", '*', "sized" }, { "needed", '*', "path" } } },
         { "pictures", '0', false, { { "states", '0', "list" }, { "places", '0', "list" }, { "packed", '0', "words" } } },
         { "spu", '0', false, { { "sizes", '0', "list" }, { "natives", '0', "list" }, { "repairs", '0', "list" }, { "images", '0', "list" }, { "not_in_picture", '0', "words" } } },
         { "threads", '0', false, { { "second_cache", '0', "words" }, { "sound", '0', "words" } } },
@@ -102,7 +102,7 @@ string read_game_file(string_view text, GameFile& o, string* dump) {
         else if (kind == "data") { GameFile::Plain p; plain(p); o.data.push_back(p); }
         else if (kind == "system") o.system_version = one("version");
         else if (kind == "update") { o.has_update = true; o.update_version = one("version"); o.update_must_have = sized("must_have"); for (auto& x : many("package")) { auto w = words(x); o.packages.push_back({ w[0], number(w[1]), w[2] }); } }
-        else if (kind == "disc") { o.longest_name = number(one("longest_name")); o.installs = number(one("installs")); o.samples = sized("sample"); }
+        else if (kind == "disc") { o.longest_name = number(one("longest_name")); o.installs = number(one("installs")); o.samples = sized("sample"); o.needed = many("needed"); }
         else if (kind == "pictures") { o.states = one("states"); o.places = one("places"); } else if (kind == "spu") { o.sizes = one("sizes"); o.natives = one("natives"); o.repairs = one("repairs"); o.images = one("images"); o.not_in_picture = several("not_in_picture"); }
         else if (kind == "threads") { o.second_cache = several("second_cache"); o.sound_threads = several("sound"); }
         else if (kind == "start") for (auto& x : many("set")) { string_view a, b; split(x, a, b); o.start.push_back({ string(a), string(b) }); }

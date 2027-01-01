@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 31 December 2026: a title that no button gets past, because a file is missing
+Written by an AI (Claude). Found with a player's log: "the controller does nothing at the title". The presses arrived. The game looks for fourteen files before its menu, one was not in the player's copy, and it says nothing about that: its title waits for ever.
+- **`needed = PATH`** in `[disc]` of `game.txt` (`GameFile::needed`): a file without which the game comes to a stop, of any size. The setup refuses a copy without it and names the file, and the program looks at each start, so a folder that was set up before is found too. Repair is not offered then: the file is not on the list of files either. Which ones: the files that the game opens before its menu, in the log of a first start; leave one out and try.
+- **Names with two dots in a disc image** (`Image::open`). The first list of an image has one dot in a name by the standard, so some programs write `VOICE.ENGLISH.PWS` as `VOICE_ENGLISH.PWS` there, and only the second list (Joliet) has the right name. It was taken only where both lists agreed. Now a changed name is known by the place of its data. It stays as it is where two files share their data, where a file is empty, and where the second list has cut the name off or is damaged.
+- A copy that has the file under such a name only is told so, with both names.
+- **The log names the first button of each controller** ("controls: the first button from ..."), with the player it counts for. Without it, such a report does not say whether a press arrived at all.
+- Tests: `disc_names` (16 planted mistakes), `game_file`, `input` (`first`; `title`: START and CROSS reach player 1 with motion, with sticks off their middle, and with the controller shown a second time as an Xbox 360 or a DualShock 4).
+- Seen and not changed: a controller that another program shows again as a DualShock 4 is not recognised as the same one and takes player 2's place (only a pretended Xbox 360 is).
+
 ## 31 December 2026: the setup says that an RPCS3 that is there already can be used
 Written by an AI (Claude). Asked for by a player: "Change..." could do it, and nothing said so.
 - **`DiscSlot::have`** (`native_setup.h`): a line to click under something that is missing. It asks for the file at once. The setup uses it for RPCS3: "RPCS3 is on this PC already? Choose your rpcs3.exe...". With the system software installed in it, `PS3UPDAT.PUP` is not asked for, as before.
