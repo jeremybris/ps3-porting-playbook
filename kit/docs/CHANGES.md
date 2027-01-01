@@ -1,5 +1,40 @@
 # What changed in the kit
 
+## 1 January 2027: speed, after a comparison with another recompilation
+Written by an AI (Claude). Asked for by the owner: look through another project's recompilation (named in the pull request) for what makes ports faster, and bring what is missing here. That project has no licence, so its ideas were read and nothing was copied; all code and tests here are our own. Most of what it does was here already.
+
+**What it does for a game: nothing that can be measured in the one that was tried.** A port with an older kit, plus the parts of this change that reach its runtime and its translated code, on the same drive without a limit of pictures, three pairs in turn, only samples while other programs rested: 9.9 ms a picture before, 9.8 after (76 and 81 samples; 16 processors, Intel graphics). That game hardly sends textures while it drives and waits for its SPU programs. With `scratch = yes` 9.7 to 10.2 ms in three runs of their own, so no clear gain either, although its program became 9 % smaller. A run with `--poison` came through the whole drive. So look here for what single parts do, and measure in your own game.
+
+**The main processor's code**
+- **`scratch = yes` in `game.txt`** keeps registers that nobody reads any more out of memory (r0, r11, r12, f0, v0, v1, CTR, CA, five fields of CR). Off as made; without it the translated code is the same byte for byte. The look was there, but only an environment variable turned it on, no test covered it, and it made mistakes that the new tests found, now repaired: bits taken out of a copy of CR, r12 handed over through a pointer, calls that come back after all, an overflow bit that a called function sets. What is left: an assembler function with two entries behind a last call may still be misjudged. So **play a build of `ppu.exe --scratch --poison` first**: it fills everything that counts as dead with nonsense. (In a function that works in memory it spoiled the counter before the jump through it, and the game stopped; repaired, with a case in `t_scratch`.)
+- **The large header is compiled once per program** (`tools/build_game.py` and the setup on the player's PC): 15 to 25 % less time with the players' compiler, the same objects. About 14 MB more while it compiles, deleted at the end. Without it everything goes the old way. Not in the Linux setup yet.
+
+**SPU programs**
+- **A compiler's `switch` is followed in every program**, not only in those translated closely. Only tables that can be proved; anything else goes the old way. A small function with a switch in a loop takes about a third of the time. Over one port's real programs with random data there was no clear gain: single ones 10 to 15 % quicker, others up to 8 % slower, code 2 to 8 % larger. `TMX_SPU_TABLES=0` while translating turns it off. A loop that waits for another thread and goes round through a switch reads local store anew each time; without that it waited for ever.
+- **Something huge times 0 no longer needs double precision**: about half the time for `fma`, the same bits. A multiplication that really overflows takes 7 to 14 % longer.
+- **Off as made: `TMX_FLAGS=-DTMX_SPU_DIVIDE`** for `build_spu.py`: 1 / x as one division, two to four times as quick, but other last bits.
+
+**The graphics card**
+- **A texture whose bytes changed gets another image, and its bytes go ahead** of the picture's other commands, so it no longer waits for what was drawn before or cuts a pass in two. Made-up scene with 300 small textures changed in every picture: the card works 0.2 to 0.45 ms instead of 0.7 to 2.4. The whole picture took as long as before there, because the processor was the limit. With graphics memory full, a texture stays in its own image as before.
+- **Images of textures rest and are used again**, at most 4096 and a 16th of the limit, none longer than 300 pictures. The price: up to three images for a small texture that changes in every picture.
+- **`gpu::textures_moved`**: whoever keeps the view of a texture has to ask `bind_texture` again when this number has changed.
+- **Fixed:** a crash when graphics memory was full just as a new texture was made.
+- `TMX_STATS` tells images made, used again, and waits for a free list of commands. `PLAYBOOK.md` step 9 says what the switches that need no code do. The relay is off unless `TMX_RELAY=1`; the comment in `relay.h` said otherwise.
+
+**Threads and waits**
+- **Neighbouring reservations no longer share a cache line of the PC**: threads that each have a lock of their own do 4 to 38 times as many stores in a small test with 2 to 6 threads, the same with one.
+- **Who waits long for a line steps aside, then sleeps**: four threads at a line held for 100 ms used 395 ms of processor time, now about 5. Code in `tmx_code.dll` still waits as before.
+- **The next picture above the console's rate** is awaited resting instead of spinning: 0.3 instead of 0.6 ms on a processor for each, as exact.
+- **The display's signal comes within a few microseconds** (middle 2 instead of 269), with more than 8 processors and signals at least 2 ms apart; its thread then goes before ordinary ones.
+- What every SPU reads of the others has a cache line of its own, and shaders are prepared by as many threads as the game may use processors.
+- **`kSplitVersion` is 9: after an update players choose Repair or run the setup once**, and developers build the game's libraries again.
+
+**System libraries:** an SPU program inside one lost zeros at its end that belong to it, and its translation stopped. Seen in one port, which had the repair; it had never reached this place.
+
+**What was looked at and left out**, so that nobody tries again without a new reason: fibres instead of threads, a native SPURS kernel, threads tied to fast cores, more workers or longer spinning, dense jump tables, one sample instead of four, a host square root (slower on some cores), more than 16 lists of commands. Worth a look later: all PPU registers kept out of memory, not only those nobody reads, and reading the controller as late as possible in a picture.
+
+**Tests:** `tests/scan/library_test.py`, `tests/build_game_test.py`, `launcher/tests/header_test.py`, `tests/ppu/scratch_test.py`, `tests/ppu/programs/run.sh` (now also with `--scratch` and nonsense) and `mutate.py` (20 planted mistakes), `tests/spu/switch_test.py` (6), `surfaces changing`, `gone` (13), and in `tests/system`: `picturesexact holdexact signalexact lineheld linebusy lineplaces pipeworkers spuputs` (9). Not tried: AMD processors, NVIDIA and AMD cards, AVX-512, Linux.
+
 ## 1 January 2027: a disc image packed as `.chd` is taken like an `.iso`
 Written by an AI (Claude). Asked for by the owner, after RPCS3 learned it (https://github.com/RPCS3/rpcs3/pull/19459). The same library and commit as there: libchdr, `third_party/libchdr`.
 - **Both setups find and read it by themselves:** in the one folder, chosen by hand, dropped on the window, or where RPCS3 has noted it. It is read as it is, nothing is unpacked beside it. `launcher/src/chd.c` is the only way to the library; `Image` (`sources.cpp`) and `Iso` (`ps3.py`) use it. What is in the file counts, not its name.

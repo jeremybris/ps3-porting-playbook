@@ -61,6 +61,7 @@ A list that is named has to be there, else every script stops.
 | `sounds_like` | 0..1 | words of small letters and digits. A file that cannot be looked into (an archive) is noticed if its name holds one of them; blanks, `_`, `-` and dots are left out before that |
 | `profile` | 0..1 | list: how often each part of the translated program runs, from `llvm-profdata merge --function=NAMES` of runs with a build that counts (`TMX_FLAGS_MORE`, `TMX_PROFILE`). The compiler on the player's PC uses it. Names of functions and numbers, no code |
 | `careful_waits` | 0..1 | `yes`: a loop that waits through a small function (is it done yet?, a short delay) is protected from the compiler, which else takes it out. For every new game. The first game was translated without it and keeps its code; `ppu.exe` says how many such loops there are |
+| `scratch` | 0..1 | `yes`: a look at the whole program finds what nobody reads any more of r0, r11, r12, f0, v0, v1, CTR, CA and the fields 0, 1, 5, 6, 7 of the condition register, and keeps it out of memory. Without it every comparison is stored. The choice is the translator's (`ppu.exe --scratch`), so the program is translated and compiled anew when it changes. Play with a build of `ppu.exe --scratch --poison` first: there everything that the look calls dead is filled with nonsense, and a mistake in it shows at once. That build is slow and for tests only |
 | `lost_by_leaving` | 0..1 | one sentence for the question when a player leaves in the middle of something (`in_match`) |
 | `copy_size` | 0..1 | what is saved when the disc's copy is used where it lies, like `13 GB` |
 | `storage` | 0..1 | the free space that the game needs, in the same words as the README, for recomplauncher.json. Without it that is worked out from `copy_size` |
@@ -274,6 +275,10 @@ Lines in the `.txt` lists: what stands behind `;` is explanation, empty lines co
 | images | `ADDRESS BYTES SHA-1 module PLACE ENTRY` or `ADDRESS BYTES SHA-1 policy A00 A00`, hexadecimal: a raw image without a header, as the jobs of a game's own scheduler are. `ADDRESS BYTES SHA-1 job 0 0`: a SPURS job without a JOBCRT header, which may stand anywhere (BYTES: a multiple of 10). PLACE and ENTRY (local store) have to be read in the code that loads it | `tools/scan/spu_programs.py --images` | another image at that address, a place that makes no sense, or an image that overlaps another program, is refused |
 
 Each program has its own hooks and patches. Addresses hold for one version of one program.
+
+**Two switches for the SPU programs**, both set while building:
+- `TMX_SPU_TABLES=0` for `tools/translate_game.py` (or `tools/spu/translate.py`): the tables of a compiler's `switch` are not followed. The results are the same with and without; it is there to find out whether a fault comes from that.
+- `TMX_FLAGS=-DTMX_SPU_DIVIDE` for `tools/build_spu.py`: an estimate of 1 / x with its second step (`frest`, `fi`) is one true division. Off as made, because the last bits of results become others: the kit's own table is not used then, but the exact version of the code and the interpreter go on using it. Don't use it where two copies of the game have to calculate the same.
 
 **The line at the start of the log** (`runtime/src/brings.cpp`) says what is at work:
 

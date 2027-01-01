@@ -71,8 +71,9 @@ inline u32 jump_target(u32 at, u32 w) {               // op 16 and 18
 
 struct Scratch {                                       // scratch.cpp
     struct Info { u32 li = 0, ret = 0; bool local = false; std::vector<u32> live; };      // live: what is read from each instruction on
-    std::vector<Info> f; std::map<u32, size_t> index; u32 any_li = 0, any_ret = 0; size_t rounds = 0, locals = 0, with_li = 0, with_ret = 0, never = 0;
+    std::vector<Info> f; std::map<u32, size_t> index; u32 any_li = 0, any_ret = 0; size_t rounds = 0, locals = 0, with_li = 0, with_ret = 0, never = 0; bool poison = false, so_set = false;      // poison: a test, see noise(). so_set: some function sets the overflow bit (mtxer), so a call may change it
     void find(const Program& p); u32 li_of(u32 start) const; std::string out(u32 x) const, in(u32 x) const; std::string rewrite(std::string s, const Program& p, const Info& y, u32 a, u32 w, u32 next) const; void tails(std::string& s, const Info& y) const; void names(std::string& s) const;
+    std::string noise(char where, u32 unless) const; std::string spoil(std::string s, const Info& y, u32 a, u32 w, u32 next) const; static std::string noise_code();
 };
 struct Emitter {
     const Scratch* scratch = nullptr;                 // the option scratch: registers that nobody reads any more stay out of memory

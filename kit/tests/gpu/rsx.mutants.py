@@ -259,4 +259,6 @@
  ('rsx.cpp', 'c.indexed = c.cut = false;', 'c.indexed = false;', 'rsx'),
  ('rsx.cpp', 'if (!depth && (!on ||', 'if ((!on ||', 'rsx'),
  ('rsx.cpp', 'c.primitive == 5 ? 3 : c.primitive == 8', 'c.primitive == 5 ? 1 : c.primitive == 8', 'rsx'),
+ ('rsx.cpp', 'if (c.moved != textures_moved) { c.moved = textures_moved; c.unit_bound = 0; } else if (round) break;', 'if (round) break;', 'rsx'),
+ ('rsx.cpp', 'c.unit_bound = 0; } else if (round) break;', 'c.unit_bound = 0; } if (round) break;', 'rsx'),
 ]

@@ -57,8 +57,17 @@ extern u32* g_line;                                                   // in tmx_
 inline u32 g_line[0x10000];
 #endif
 
-TM_INLINE u32& line_version(u32 ea) { return g_line[ea >> 7 & 0xFFFF]; }
+// The number is turned by 4 bits: neighbours on the console then lie 64 bytes apart here. Side by side, 16 of them were one cache line of the PC, and threads that each had a lock of their own took it from each other (4 threads: 12 million stores a second instead of 170).
+// Translated code has this inside: another way of counting is another kSplitVersion (launcher/code/parts.h)
+TM_INLINE u32& line_version(u32 ea) { return g_line[__builtin_rotateleft16((u16)(ea >> 7), 4)]; }
+#ifdef TMX_MODULE
 TM_INLINE u32 line_read(u32 ea) { u32 v; while ((v = *(volatile u32*)&line_version(ea)) & 1) _mm_pause(); _ReadWriteBarrier(); return v; }
+#else
+inline void (*line_held)(u32 round) = nullptr;                        // threads.cpp: lets others run. A pointer, so that tests of translated code need no runtime
+// The same odd number for longer than some 200 pauses (a line that many want is odd nearly always, but with a new number each time: that is no reason to sleep): whoever changes the line has lost its processor, perhaps to this very loop. Everybody who reads would use up a whole turn of Windows' for nothing
+inline __declspec(noinline) u32 line_waits(u32 ea) { for (u32 n = 0, was = 0;; n++) { const u32 v = *(volatile u32*)&line_version(ea); if (!(v & 1)) return v; if (v != was) was = v, n = 0; if (n >= 200 && line_held) line_held(n - 200); else _mm_pause(); } }
+TM_INLINE u32 line_read(u32 ea) { u32 v = *(volatile u32*)&line_version(ea); if (v & 1) [[unlikely]] v = line_waits(ea); _ReadWriteBarrier(); return v; }
+#endif
 bool store_conditional(Ppu& c, u8* m, u32 ea, u64 value, u32 size);
 void* jump_buffer(Ppu& c, u32 guest_buffer);                          // the host's jmp_buf that belongs to a guest one
 [[noreturn]] void long_jump(Ppu& c, u32 guest_buffer);

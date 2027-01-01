@@ -323,11 +323,19 @@ TM_INLINE V narrow(__m256d x) { // truncates; too small becomes +0, too large th
     r = _mm256_and_si256(_mm256_or_si256(_mm256_blendv_epi8(r, _mm256_set1_epi64x(0x7FFFFFFF), big), s), ok);
     return _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(r, _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6)));
 }
-__declspec(noinline) inline V exact_fma(V x, V y, V z) { return narrow(_mm256_fmadd_pd(wide(x), wide(y), wide(z))); }
-__declspec(noinline) inline V exact_add(V x, V y) { return narrow(_mm256_add_pd(wide(x), wide(y))); }
-__declspec(noinline) inline V exact_mul(V x, V y) { return narrow(_mm256_mul_pd(wide(x), wide(y))); }
 TM_INLINE bool fits(__m128 r) { return !_mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(_mm_and_si128(vi(r), i32(0x7FFFFFFF)), i32(0x7F7FFFFE)))); }
 TM_INLINE V plus_zero(__m128 r) { return vi(_mm_and_ps(r, _mm_cmpneq_ps(r, _mm_setzero_ps()))); }
+// Most of what the host cannot do is a number with exponent 255 times 0, which is 0 here: such a pair is made 0 * 0, and if the host's result is a usual one then, it is right. All else in double precision
+TM_INLINE V no_product(V x, V y) { const V e = i32(0x7F800000); return _mm_or_si128(_mm_cmpeq_epi32(_mm_and_si128(x, e), zero()), _mm_cmpeq_epi32(_mm_and_si128(y, e), zero())); }
+__declspec(noinline) inline V exact_fma(V x, V y, V z) {
+    if (const V none = no_product(x, y); _mm_movemask_epi8(none)) { __m128 r = _mm_fmadd_ps(vf(_mm_andnot_si128(none, x)), vf(_mm_andnot_si128(none, y)), vf(z)); if (fits(r)) return plus_zero(r); }
+    return narrow(_mm256_fmadd_pd(wide(x), wide(y), wide(z)));
+}
+__declspec(noinline) inline V exact_add(V x, V y) { return narrow(_mm256_add_pd(wide(x), wide(y))); }
+__declspec(noinline) inline V exact_mul(V x, V y) {
+    if (const V none = no_product(x, y); _mm_movemask_epi8(none)) { __m128 r = _mm_mul_ps(vf(_mm_andnot_si128(none, x)), vf(_mm_andnot_si128(none, y))); if (fits(r)) return plus_zero(r); }
+    return narrow(_mm256_mul_pd(wide(x), wide(y)));
+}
 TM_INLINE V flip(V x) { return _mm_xor_si128(x, i32(0x80000000)); }
 TM_INLINE V add(V x, V y) { __m128 r = _mm_add_ps(vf(x), vf(y)); if (fits(r)) [[likely]] return plus_zero(r); return exact_add(x, y); }
 TM_INLINE V fused(V x, V y, V z) { __m128 r = _mm_fmadd_ps(vf(x), vf(y), vf(z)); if (fits(r)) [[likely]] return plus_zero(r); return exact_fma(x, y, z); }
@@ -436,7 +444,14 @@ TM_INLINE V pick(V a, V b, V m, V n) { return _mm_or_si128(_mm_shuffle_epi8(a, m
 // fi(a, frest(a)) and fi(a, frsqest(a)), a raw or not and below 2^125, when the result is below 2^60: larger ones are also larger here, by which they are noticed. The difference
 // of the base and the slope's share is never negative for these tables (tests/spu/run.py goes through all of them), so fi has nothing to shift
 TM_INLINE V line_at(V a, V t) { return _mm_srli_epi32(_mm_sub_epi32(_mm_and_si128(t, i32(0xFFF80000)), _mm_mullo_epi32(_mm_and_si128(t, i32(0x3FF)), _mm_and_si128(a, i32(0x7FFFF)))), 9); }
+// rest_divide: the true quotient in place of the fitted line, quicker than the table (one division), but with other last bits than `fi` gives in the plain version and the interpreter: what a game calculates then depends a
+// little on which version ran. Only with -DTMX_SPU_DIVIDE (docs/INTERFACE.md). The same conditions; 0 becomes infinity, which is noticed too. The square root is not quicker this way on every processor
+TM_INLINE V rest_divide(V a) { return vi(_mm_div_ps(_mm_set1_ps(1.0f), vf(a))); }
+#ifdef TMX_SPU_DIVIDE
+TM_INLINE V rest_fi(V a) { return rest_divide(a); }
+#else
 TM_INLINE V rest_fi(V a) { return _mm_add_epi32(_mm_sub_epi32(i32(253u << 23), _mm_and_si128(a, i32(0xFF800000))), line_at(a, look32(kEstimates.re2, _mm_srli_epi32(a, 18)))); }
+#endif
 TM_INLINE V rsqest_fi(V a) { V k = _mm_sub_epi32(i32(126), _mm_srai_epi32(_mm_sub_epi32(_mm_and_si128(_mm_srli_epi32(a, 23), i32(255)), i32(127)), 1)); return _mm_add_epi32(_mm_slli_epi32(k, 23), line_at(a, look64(kEstimates.rsqrt2, _mm_srli_epi32(a, 18)))); }
 #ifdef __AVX512VBMI__
 TM_INLINE V cuflt(V a, s32 i) { __m128 x = _mm_cvtepu32_ps(a); return vi(i == 155 ? x : _mm_mul_ps(x, _mm_castsi128_ps(i32((u32)(127 - (155 - i)) << 23)))); }   // i from 29 to 155

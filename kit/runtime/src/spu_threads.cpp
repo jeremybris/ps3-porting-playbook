@@ -38,7 +38,9 @@ struct SpuThread {
     struct Asked { u32 line; bool gave_back; u64 looked; V regs[48]; alignas(32) u8 kept[128]; } asked[2];      // the last two lines it looked at. gave_back: it wrote the line back as it was read, and has done nothing else since. looked: when that look ended. regs: r80 to r127 at that look
     u32 mask, latched, windows; u64 dec_from; u32 dec_value; bool dec_armed;
     SRWLOCK lock; std::deque<u32> in; u32 out, sig[2]; bool out_full, sig_full[2]; bool sig_waits[2], sig_handed[2]; u32 sig_given[2]; u32 sig_or; u32 ports[64];   // lock: what other threads change
-    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at; std::atomic<u32> sleeps_on; std::atomic<u64> watches; std::atomic<const Asked*> also; std::atomic<bool> dying; Doing doing; u64 moved, commands;
+    volatile LONG poke; volatile bool sleeps; volatile u64 poked_at;
+    alignas(64) std::atomic<u32> sleeps_on; std::atomic<u64> watches; std::atomic<const Asked*> also;      // every SPU reads these of all others after each of its transfers: a cache line of their own. Beside what this one writes with every command (`moved`, `commands`) five SPUs wrote 23 million small pieces a second instead of 146, and only luck kept them apart before
+    alignas(64) std::atomic<bool> dying; Doing doing; u64 moved, commands;
     // also: the second line that it sleeps on besides sleeps_on. quick: how many looks came within 4 us of the one before; one that did not costs 40 of them (Windows holds a thread up for longer than that about once in a millisecond). woke: it has slept just now, and its first steps after that take longer
     u32 quick; bool woke;
     // watches: address << 32 | bytes of main memory that spu_wait_news waits for, 0: none
@@ -46,6 +48,7 @@ struct SpuThread {
     struct Sent { u32 pc, link, op, lsa, ea, size, tag, when; } sent[256]; u32 sent_count;     // the last transfers, for looking into a stop. when: the processor's own counter in steps of 4096 (to ask Windows or Linux for the time cost 4 % of an SPU's work); milliseconds in the file
     u64 code_map[4];                                                  // a bit for every KB of local store in which code of a loaded program lies
 };
+static_assert(offsetof(SpuThread, sleeps_on) % 64 == 0 && offsetof(SpuThread, also) / 64 == offsetof(SpuThread, sleeps_on) / 64 && offsetof(SpuThread, poked_at) / 64 < offsetof(SpuThread, sleeps_on) / 64 && offsetof(SpuThread, dying) / 64 > offsetof(SpuThread, also) / 64);      // others read it all the time, nobody writes beside it
 struct Group {
     u32 id; char name[40]; u32 count; s32 priority; u32 kind; SpuThread* t[8];      // t: by the number that the game gave a thread. That is a name from 0 to 7, not a place among `count`: a group of one thread may have number 3
     enum State { EMPTY, READY, RUNNING } state; u32 running, cause, status; bool ended, joining; u32 on_run, on_exception, on_module;
