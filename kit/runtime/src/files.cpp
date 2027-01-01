@@ -124,7 +124,9 @@ static u64 transfer(File& f, bool write, u8* data, u64 size, u64 at, u64& done) 
     if (tell_pieces(f)) if (const u64 end = file_size(f); at + size > end || std::any_of(f.pieces->begin(), f.pieces->end(), [&](const Piece& p) { return p.at < at + size && at < p.at + p.bytes.size(); })) log("pieces: read %llX bytes at %llX, got %llX (the file ends at %llX)", size, at, done, end);
     return OK;
 }
+// TMX_SLOW_READ=MS or MS@SECONDS, for tests: each read of the disc takes so much longer, like on a slow drive, from that second on. Shows what a game does while its world is not loaded yet
 static u64 file_move(u32 fd, bool write, u32 at, u64 size, u32 out) {
+    static const std::pair<DWORD, u64> slow = [] { unsigned ms = 0; double from = 0; if (const char* e = getenv("TMX_SLOW_READ")) sscanf(e, "%u@%lf", &ms, &from); return std::pair{ (DWORD)ms, micros() + (u64)(from * 1e6) }; }(); if (slow.first && !write && micros() >= slow.second) Sleep(slow.first);
     auto f = find(fd); if (!f || f->folder) return EBADF_; if (write && !f->write) return EBADF_; AcquireSRWLockExclusive(&f->lock); if (write && f->append) f->at = file_size(f->h); u64 n, r = transfer(*f, write, g + at, size, f->at, n); f->at += n; ReleaseSRWLockExclusive(&f->lock); if (out) st64(g + out, n); return r;
 }
 static u64 file_close(u32 fd, bool folder) { std::shared_ptr<File> f; AcquireSRWLockExclusive(&files_lock); auto i = files.find(fd); bool ok = i != files.end() && i->second->folder == folder; if (ok) { f = i->second; files.erase(i); } ReleaseSRWLockExclusive(&files_lock); return ok ? OK : EBADF_; }

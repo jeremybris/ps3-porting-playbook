@@ -305,6 +305,8 @@ In our first game it read 1.49 million changing values: 774 went steadily by tim
 
 **Look here first:** opponents that look for targets once per frame, damage by touch, fire rates, and SPU jobs that receive a time step. Still open in our first game: at 144 FPS the player probably takes about 30 % more damage a minute than at 30 (measured +30 ± 16 %, cause not known).
 
+**Patience counted in pictures.** Look for loading code that gives something up after a number of turns, one turn in each picture. Mercenaries 2 gives up a piece of ground after 32 pictures, which is 1.07 s on the console and 0.27 s at 120, and never asks for it again: the player falls through the world, and only on other people's PCs. Count such turns in real time. To see it on a fast PC: `TMX_SLOW_READ=MS@SECONDS` makes each read of the disc longer from that second on. Start it after the menus. Then move the player quickly over the map and log whether there is ground below. Look also whether the game has a net for a player below the world; often it has one only for things.
+
 ## 12. Controllers, keyboard, button pictures
 
 - One input layer (we use SDL). Plugging in and out while playing.
