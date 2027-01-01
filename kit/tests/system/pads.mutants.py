@@ -18,7 +18,7 @@
     ('pads', 'hush(); input::forget();', 'input::forget();', 'padrumble'),
     ('pads', 'letting_go = false; input::forget(); }', 'letting_go = false; }', 'playerdialogs'),
     ('pads', 'if (!intercepted()) input::rumble', 'input::rumble', 'padrumble'),
-    ('pads', 'input::rumble(A(0), p[0], p[1])', 'input::rumble(A(0), p[1], p[0])', 'padrumble'),
+    ('pads', 'shake(A(0), p[0], p[1])', 'shake(A(0), p[1], p[0])', 'padrumble'),
     ('pads', 'press[i] = x.press[i];', 'press[i] = x.press[i] ? 255 : 0;', 'paddata'),
     ('pads', 'b[20 + i] = x.motion[i];', 'b[20 + i] = 512;', 'paddata'),
     ('pads', 'if (press_text || plug_text || input::works_behind()) return false;', 'if (press_text) return false;', 'padkeys'),

@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 31 December 2026: small numbers for the processor without waiting for the card, and vibration that a port adds itself
+Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do. Most of it is cured by `scratch_memory`, the rest by the first point here; races went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
+- **`late_pixels` takes pictures of up to 4x4**, when all of it can have been drawn. The first one, when memory still holds only zeros, comes at once: a game may divide by its mean brightness. Tests: `holes` 14, `rsx`.
+- **A picture that grows keeps its note of parts that nobody brought** (`hollow`). Before, such parts counted as real from then on. The shortcut for compressed blocks is not taken where there are such parts. Test: `surfaces`.
+- **`pads_rumble(port, light, heavy)`** (`pads.h`) lets a port shake a controller by itself, for a game that never did; it stops while another program is in front. Test: `padrumble`.
+- **A cause to think of when the graphics commands lead nowhere:** a game that puts a draw with its indices among the commands writes all of them after asking for room once, and its own function for a full buffer may make room for one piece only. A count that is wrong then runs over commands that nobody has read yet. Here it was a list that another pass had not filled while an event was loading. What showed it: the distance from PUT to the first broken word, taken apart into the sizes of the commands.
+
 ## 31 December 2026: XInput as the backup for SDL
 Written by an AI (Claude). Asked for by the owner: SDL 3 first, then XInput, as close to RPCS3 as it makes sense.
 - **SDL 3 was and stays the standard.** New: when it does not start, or sees no controller for two seconds although XInput has one, Windows' XInput serves (`input_xinput.h`, `backup` in `input_devices.cpp`). Before, only keyboard and mouse were left. The first controller that SDL opens ends the backup under one hold of the lock, never the same controller twice. A single one is taken over where it stands: same player (player 2's in another copy too), no pause. With two and more nobody knows which of them SDL has, so the first free place is given.
