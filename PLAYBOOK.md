@@ -222,7 +222,12 @@ In the first game a frame of 52.5 ms was one row of SPU stages, 40 ms of it on t
 1. Slow one of them down on purpose: `TMX_SLOW_DRAW=NS` makes each draw so many nanoseconds longer. Then make the game's main thread longer by the same time. If **both** make the frame longer, they work one after the other, and no work on either alone helps much. Our second game was like that: its main thread waited for the answers of the last frame's visibility tests. Using the last answer and asking again at once brought 7.79 ms to 6.19 ms per frame (`marked`, `asked` and `reported` in `kit/runtime/src/game.h`).
 2. Measure one game alone, at the rate it will be played, and write down the card's state (`nvidia-smi`: pstate, memory clock). A strong card with little to do saves power, and then everything the drawing thread writes into the card's own memory takes about twice as long. `TMX_RING=ram` keeps the vertices in the PC's memory instead: 7.5 ms to 4.6 ms of drawing in one place. Several test games at once keep the card awake and hide this.
 3. `TMX_SKIP_DRAW=SECONDS` stops drawing after that time and shows the most that can be won on that side.
-
+4. **Look for waits for the card before you look at the card.** They are the cheapest thing to win: one game went from about 42 to about 94 pictures a second (single runs, on different tracks) and draws the same pictures.
+   - `TMX_STATS=1` writes a line every 300 pictures: "a flip takes 23 ms: ... works 21; ... waits for the chip 3600" means 12 waits in every picture. If the card itself needs only 4 to 5 ms, the drawing thread stands still most of the time.
+   - `TMX_STORES=PICTURE` (a number of a picture in the middle of play) names every picture that is fetched back from then on, the one it was fetched for, and how long that took. The same few places come back in every picture.
+   - Small pictures of other shapes in the same graphics memory: `gpu::scratch_memory`. A tiny picture in main memory that the processor reads: `gpu::late_pixels`. What each asks of the game stands in `kit/docs/INTERFACE.md`, under "Places that the game names". Read in the game's code who else uses that memory before you name it.
+   - Look in more than one kind of level. Ours had a further picture at a lower address that came up in stadiums only, and there 3 ms a picture were left until the range began lower.
+   - Record frames (`TMX_CAPTURE`) in each kind of level and compare the pictures with the switch on and off. They have to be the same.
 
 In the order that helped us:
 1. Quicker translated SPU code: registers in variables, ordinary floats assumed and checked. 2.4 times faster with AVX2, 3.1 times with AVX-512.

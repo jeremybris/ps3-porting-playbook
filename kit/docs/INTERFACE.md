@@ -230,6 +230,15 @@ Pictures:
 | `standard` | at every start, for every setting of the kit's table: it counts where `user/settings.ini` says nothing that can be used, goes into the first file, and is the menu's default | the value that this game wants there; nullptr, or one that the setting does not take: the kit's |
 | `option` | a setting of `[picture]` that the kit does not know was changed while the game runs. On any thread: a menu, "graphics" in tests | false: there is no such option or value |
 
+Places that the game names for the renderer, so that the drawing does not wait for the card (`runtime/src/gpu.h`, where each is described in full; filled before `main` begins; empty: every older game is as it was). How to find them: `PLAYBOOK.md`, step 9.
+
+| Name | What it is for | Name it only if | Off, to compare |
+|---|---|---|---|
+| `gpu::scratch_memory` | two offsets in graphics memory, first byte and first byte behind it. In between the game makes small pictures (glow, halves and quarters, a shadow map), one over the other in other shapes. An old one is not saved when a new one is drawn over it | nothing in there is still needed once something of another shape lies over it | `TMX_SCRATCH=0` |
+| `gpu::late_pixels` | up to 4 offsets in main memory with a picture of one pixel to 4x4, such as the mean brightness. The processor gets it a picture or so later | only the card writes there, and no label guards it for somebody who needs this picture's number. See what the game does with a zero: some divide by it | `TMX_LATE_PIXELS=0` |
+| `gpu::fence_pixels` | up to 4 offsets of a pixel with a counter that the processor looks at again and again until the card has come that far. It is copied at once and written by a thread of its own, and the drawing goes on | the processor does wait for it in such a loop | `TMX_FENCE_PIXELS=0` |
+| `gpu::chip_alone` | targets in main memory that only the card reads, each drawn out of the last one | neither the processor nor an SPU holds their address | `TMX_CHIP_ALONE=0` |
+
 Players. A port is a controller of the console, 0 to 6:
 
 | Name | When, on which thread | Notes |

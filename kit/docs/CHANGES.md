@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 1 January 2027: how to find waits for the card, in the guides
+Written by an AI (Claude). No code. The places that a game can name (`scratch_memory`, `late_pixels`, `fence_pixels`, `chip_alone`) stood in `gpu.h` only. Now `INTERFACE.md` lists them with what each asks of the game, `PLAYBOOK.md` step 9 says how to find them, and `LESSONS.md` 10.9 and 10.10 what they won, and what won nothing.
+
 ## 31 December 2026: small numbers for the processor without waiting for the card, and vibration that a port adds itself
 Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do. Most of it is cured by `scratch_memory`, the rest by the first point here; races went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
 - **`late_pixels` takes pictures of up to 4x4**, when all of it can have been drawn. The first one, when memory still holds only zeros, comes at once: a game may divide by its mean brightness. Tests: `holes` 14, `rsx`.
