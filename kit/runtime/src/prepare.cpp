@@ -8,6 +8,7 @@
 #include "game_file.h"
 #include "rt.h"
 #include "pipes.h"
+#include "waits.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -19,7 +20,7 @@ static void write_progress(const std::string& file, u32 done, u32 all, int left)
     if (FILE* f = _wfopen(wide(part).c_str(), L"wb")) { fprintf(f, "%u %u\n%d\n", done, all, left); fclose(f); for (int i = 0; i < 10 && !MoveFileExW(wide(part).c_str(), wide(file).c_str(), MOVEFILE_REPLACE_EXISTING); i++) Sleep(2); }
 }
 int prepare_shaders(int argc, char** argv) {                          // -1: not asked for, the game starts
-    bool build = false, check = false; std::string file; std::vector<std::string> programs = game_file().program_files(); u32 threads = std::max(1u, std::thread::hardware_concurrency());
+    bool build = false, check = false; std::string file; std::vector<std::string> programs = game_file().program_files(); u32 threads = processors();
     auto value = [](const char* a, const char* name) -> const char* { size_t n = strlen(name); return !strncmp(a, name, n) ? a[n] == '=' ? a + n + 1 : a[n] ? nullptr : "true" : nullptr; }; auto yes = [](const char* v) { return !strcmp(v, "true") || !strcmp(v, "1"); };
     for (int i = 1; i < argc; i++) { if (const char* v = value(argv[i], "--build_shaders")) build = yes(v); else if (const char* c = value(argv[i], "--check_shaders")) check = yes(c); else if (const char* p = value(argv[i], "--shader_build_progress_file")) file = p; else if (const char* t = value(argv[i], "--shader_build_threads")) threads = std::clamp(atoi(t), 1, 256); else if (argv[i][0] != '-') programs = { argv[i] }; }
     if (const char* v = getenv("TMX_BUILD_SHADERS")) build |= yes(v); if (const char* v = getenv("TMX_CHECK_SHADERS")) check |= yes(v); if (const char* v = getenv("TMX_SHADER_PROGRESS")) if (file.empty()) file = v;

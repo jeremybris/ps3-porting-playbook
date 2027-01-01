@@ -80,3 +80,4 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN; constants as numbers)
     python tests/spu/switch_test.py --mutate    (a `switch` in an SPU program, its table as it is and overwritten, at its place and loaded anywhere, a loop that waits for another thread; a compiler, a minute or two)
     python ../kit/tests/ppu/run.py --strings    (instructions whose words the test makes itself, against the model; needs build/tools/ppu.exe)
+    python ../kit/tests/system/run.py picturesexact holdexact signalexact lineheld linebusy lineplaces pipeworkers spuputs    (in the folder of a game, `template` is enough: waits that end at their time, threads that do not work while they wait for one that stands still, and how fast five SPUs write; through tools/run_queue.py, it measures time)

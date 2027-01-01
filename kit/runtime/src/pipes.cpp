@@ -10,6 +10,7 @@
 #include <thread>
 #include <unordered_set>
 #include "rsx.h"
+#include "waits.h"
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
 namespace tmx::rt { void log(const char* format, ...); double seconds(); }
 namespace tmx::rt::gpu {
@@ -306,8 +307,9 @@ void program_opened(const u8* head) {                                 // TMX_PRO
 void pipes_files(const std::vector<std::string>& own, const std::vector<std::string>& where) { program_files = own; folders = where; }
 u32 pipes_listed() { u32 n = 0; for (auto& r : kStates) for (u32 x : r) if (x) { n++; break; } return n; }
 bool pipes_ready() { if (!clears) look(); std::vector<u32> w; return store_has("pipelines") && (read_programs() || store_has("programs_met")) && stored("ready", w) && w == stamp(); }
+u32 pipe_workers(bool prepared) { const u32 cores = processors(); return std::clamp(prepared ? cores / 2 : cores - cores / 4, 2u, 16u); }      // of those the game may use
 void pipes_start() {
-    saved_at = made_by_draws(); began = Clock::now(); filled = false; ending = false; if (halted) ending = true; pipe_stats.ready_after = 0; programs_added = false; read_failed = big_kept = false; begin(); step_done = mode != PLAIN && pipes_ready(); u32 cores = std::max(2u, std::thread::hardware_concurrency()), n = std::clamp(step_done ? cores / 2 : cores - cores / 4, 2u, 16u); keep_threads = n;       // while nothing is prepared most processors work at it, with low priority. They stay and sleep: a game that loads opens many programs at once
+    saved_at = made_by_draws(); began = Clock::now(); filled = false; ending = false; if (halted) ending = true; pipe_stats.ready_after = 0; programs_added = false; read_failed = big_kept = false; begin(); step_done = mode != PLAIN && pipes_ready(); const u32 n = pipe_workers(step_done); keep_threads = n;       // while nothing is prepared most processors work at it, with low priority. They stay and sleep: a game that loads opens many programs at once
     double t = std::chrono::duration<double>(Clock::now() - began).count();
     log("shaders: %zu states in the list, %zu learned here, %zu programs; %s%s; %.0f ms", recipes.size(), learned.size(), programs.size(), step_done ? "prepared" : "not prepared", libraries ? dynamic_raster ? ", general parts" : ", general parts (fixed polygon mode)" : ", no general parts", t * 1000);
     pool.emplace_back([] { low_priority(); only_the_list = true; if (mode != PLAIN && !read_programs() && (!program_files.empty() || own_programs.read)) { Found f = find_all(2, [](u64, u64) { return !ending; }); for (auto& t : f.trouble) log("shaders: %s", t.c_str()); if (!ending) { programs = std::move(f.programs); if (!programs.empty() && !read_failed) store(program_list(), pack_programs(programs)); } } if (!ending) fill(); });       // the step was left out: do it now, behind the game

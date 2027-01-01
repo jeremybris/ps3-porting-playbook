@@ -341,8 +341,17 @@ static void signal_comes() {
 }
 // This thread woke up late. A game that counts many short signals for each picture takes them for time: those that are missing follow at once, or its world goes slower than the clock on a busy PC. After a long stop they are forgotten
 bool signal_made_up(u64 late, u32 told) { return rate_by_signal && told && late < 50000; }
+// Up to this moment. Windows ends a sleep up to half a millisecond late, and each time by another amount: the end of the wait is rested then, and the thread goes before ordinary ones. Measured with 24 busy threads on 16 processors: with the one and not the other signals come 20 to 90 ms late, with both 2 to 5 microseconds.
+// Not with few processors, where the game needs every one, and not for signals that follow each other quickly (four for each of 500 pictures): the rests would be all of the time, a whole processor that goes before the game. Linux sleeps exactly
+static void signal_waits(u64 next, u64 now, u64 step) {
+#ifdef _WIN32
+    static const bool many = processors() > 8; static bool first; const bool exact = many && step >= 2000;
+    if (exact != first) { first = exact; SetThreadPriority(GetCurrentThread(), exact ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL); } if (exact) return sleep_to(next, 600);
+#endif
+    (void)step; sleep_micros(next - now);
+}
 static void run_vblank(Thread& t) {
-    u64 next = micros(); for (;;) { const u32 told = signals_a_second; next += signal_step(rate_now(), told); u64 now = micros(); if (next > now) sleep_micros(next - now); else if (!signal_made_up(now - next, told)) next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
+    u64 next = micros(); for (;;) { const u32 told = signals_a_second; const u64 step = signal_step(rate_now(), told); next += step; u64 now = micros(); if (next > now) signal_waits(next, now, step); else if (!signal_made_up(now - next, told)) next = now; signal_comes(); if (u32 f = vblank_handler) guest_call(t.cpu, f, { 1 }); second_v(t); }  // 59.94 a second
 }
 
 // ---- writing commands: { begin, end, current, function for a full buffer }
