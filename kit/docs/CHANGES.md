@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 31 December 2026: effects that lie one over the other, and small numbers for the processor, without waiting for the card
+Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do; without that a race went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
+- **`gpu::passing_from`, `passing_to`**, off unless a game names a piece of graphics memory where small pictures of effects and shadow maps are used up before one of another shape is drawn over them: the old one is neither saved nor brought to the new one. Copies and textures still get the right bytes. Only for memory that nothing but drawing writes. `TMX_PASSING=0` switches it off, `=FROM:TO` tries another piece. Test: `surfaces`.
+- **`late_pixels` takes pictures of up to 4x4**, when all of it can have been drawn. The first one, when memory still holds only zeros, comes at once: a game may divide by its mean brightness. Tests: `holes` 14, `rsx`.
+- **A picture that grows keeps its note of parts that nobody brought** (`hollow`). Before, such parts counted as real from then on.
+- **The pretended controller (`TMX_PLUG`) says what its motors do.** `pads_rumble(port, light, heavy)` (`pads.h`) lets a port shake a controller by itself, for a game that never did; it stops while another program is in front. Test: `padrumble`.
+- **Two faults in pictures on their way:** one that arrives late no longer writes its neighbours' bytes into others that are still coming, and the shortcut for compressed blocks is not taken where parts of the picture were never brought. Test: `surfaces`.
+- **When the graphics commands lead nowhere, the log also says how the reader came there:** its last 64 jumps and stops at PUT. `TMX_LOST=FILE` keeps the first 4 MB of what the chip sees of main memory. A cause to think of: a game that puts a draw with its indices among the commands writes all of them after asking for room ONCE, and its own function for a full buffer may make room for one piece only. A count that is wrong then runs over commands that nobody has read yet.
+
 ## 31 December 2026: a game that opens its programs itself: fewer waits at the start and while it saves
 Written by an AI (Claude). Found in a game that keeps its programs in packed files of its own form and hands each one over when it opens it (`program_opened`).
 - **What earlier runs met is read before the game program is searched** (`fill`). The search for programs without a head looked for all of them, found none, and took 2.5 s; until it was over nothing was prepared and every draw made its pipeline itself, about a tenth of a second each. Test: `opened`, start `twice`.
