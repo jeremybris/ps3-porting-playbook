@@ -1,3 +1,5 @@
+A fork of the original, https://github.com/Simon3Sarkis/ps3-porting-playbook , with 300+ changes to make porting easier, faster, and better. I tried to contribute to the original, but the changes were, understandably, too many and too fast to merge.
+
 # PS3 porting playbook and toolkit
 
 How to turn a PlayStation 3 game **that you own** into a native PC program by static recompilation: the tools we made for it, the order of the steps, how to tell that a step is finished, and the mistakes that cost us the most time.
