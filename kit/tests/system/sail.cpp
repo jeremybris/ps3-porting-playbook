@@ -42,6 +42,30 @@ static void play_film(Ppu& c) {
     CHECK(state() == 4); CHECK(samples + 3 * 1152 >= FRAMES * 1152 && samples <= FRAMES * 1152 + 1152 + 256);      // both pieces were played, to the end, once
     st64(g + t, 90000); CHECK(!L(cellSailSoundAdapterPtsToTimePosition, sound, 90000, out)); CHECK(ld64(g + out) == 1000);
     CHECK(!L(cellSailPlayerDestroyDescriptor, player, d)); CHECK(!L(cellSailPlayerFinalize, player)); CHECK(!L(cellSailSoundAdapterFinalize, sound)); CHECK(!L(cellSailGraphicsAdapterFinalize, pictures)); CHECK(opened == closed && opened == 2); CHECK(taken == given);
+    CHECK(!L(cellSailPlayerInitialize2, player, alloc, native_descriptor(f_event), 9, t, t)); CHECK(!L(cellSailPlayerFinalize, player));      // the next film may use the same place
     std::vector<std::array<u64, 2>> want = { { 3ull << 32, 2 }, { 2ull << 32 | 1, 0 }, { 3ull << 32, 4 }, { 2ull << 32 | 2, 0 }, { 3ull << 32, 6 }, { 2ull << 32 | 13, 0 }, { 7ull << 32, 1 }, { 7ull << 32, 0 }, { 3ull << 32, 4 } }; CHECK(said.size() == want.size()); for (size_t i = 0; i < std::min(said.size(), want.size()); i++) CHECK(said[i][0] == want[i][0] && said[i][1] == want[i][1]);
 }
 static Test t1("film", play_film);
+
+// A PAMF film with two tracks of sound, the way an early game plays it: the older form of the player, pictures as Y, U, V, both sound adapters asked in turn. The film is one of the player's own disc (TMX_TEST_PAMF); without it, or without FFmpeg, there is nothing to test, and that is said
+static std::vector<u32> frames_of;
+static u64 y_frames(Ppu& c, u8* m) { CHECK(A(1) == 1280 * 720 * 3 / 2); frames_of.clear(); for (u32 i = 0; i < 6; i++) { frames_of.push_back(mem(A(1))); st32(m + A(3) + 4 * i, frames_of.back()); } return 6; }
+static u64 y_event(Ppu& c, u8*) { std::lock_guard l(said_lock); said.push_back({ A64(1), A64(2), A64(3) }); return 0; }
+static void play_pamf(Ppu& c) {
+    const char* e = getenv("TMX_TEST_PAMF"); if (!e || !*e) { printf("  NOT TESTED: TMX_TEST_PAMF names no film\n"); return; } struct Disc { std::string was = paths.disc; ~Disc() { paths.disc = was; } } disc; const std::string whole = e; const size_t cut = whole.find_last_of("/\\"); CHECK(cut != std::string::npos); paths.disc = whole.substr(0, cut); const std::string uri = "x-cell-fs:///dev_bdvd/" + whole.substr(cut + 1); said.clear(); u32 player = mem(0x400), sound[2] = { mem(0x100), mem(0x100) }, pictures = mem(0x100), alloc = mem(16), t = mem(256), out = mem(64); auto table = [&](std::initializer_list<Native*> f) { u32 a = mem(64), i = 0; for (Native* q : f) st32(g + a + 4 * i++, q ? native_descriptor(q) : 0); return a; };
+    CHECK(!L(cellSailMemAllocatorInitialize, alloc, table({ f_take, f_give }), 5)); CHECK(!L(cellSailPlayerInitialize, player, 1, alloc, native_descriptor(y_event), 0, 2, 1, 0));
+    for (u32 i = 0; i < 2; i++) { CHECK(!L(cellSailSoundAdapterInitialize, sound[i], table({ f_none, f_none, f_none }), 0)); CHECK(!L(cellSailPlayerSetSoundAdapter, player, i, sound[i])); }
+    CHECK(!L(cellSailGraphicsAdapterInitialize, pictures, table({ f_none, f_none, f_none, y_frames, f_none }), 0)); memset(g + t, 0xFF, 32); g[t] = 3; CHECK(!L(cellSailGraphicsAdapterSetPreferredFormat, pictures, t)); CHECK(!L(cellSailPlayerSetGraphicsAdapter, player, 0, pictures));
+    auto wait = [&](u32 what) { for (int i = 0; i < 5000; i++) { { std::lock_guard l(said_lock); for (auto& x : said) if (x[0] == (2ull << 32 | what)) { CHECK(!x[1]); return; } } Sleep(1); } CHECK(!"the order was not said to be done"); };
+    CHECK(!L(cellSailPlayerBoot, player, 0)); wait(1); CHECK(!L(cellSailPlayerCreateDescriptor, player, 0, 0, str(uri.c_str()), out)); const u32 d = rd(out); CHECK(!L(cellSailPlayerAddDescriptor, player, d)); CHECK(!L(cellSailPlayerOpenStream, player, 0)); wait(2); CHECK(!L(cellSailPlayerStart, player, t, 0)); wait(10);
+    u64 heard[2] = {}, shown = 0, again = 0, last = 0, first = micros(); float loud[2] = {}; double light = 0; auto state = [&] { std::lock_guard l(said_lock); u64 s = 0; for (auto& x : said) if (x[0] >> 32 == 3) s = x[1]; return s; };
+    while (state() == 6 && micros() - first < 60000000) {                       // two seconds at the pace of a listener, then as fast as the film gives sound
+        while (heard[0] < 96000 && (micros() - first) * 48 / 1000 < heard[0]) Sleep(1);
+        bool any = false; for (u32 i = 0; i < 2; i++) { const u64 n = L(cellSailSoundAdapterGetFrame, sound[i], 1024, out); if (n == 1024) { any = true; heard[i] += n; for (u32 k = 0; k < 2048; k++) loud[i] = std::max(loud[i], std::abs((float)ldf(g + rd(out) + 4 * k))); } else CHECK(!rd(out)); }
+        st32(g + out, 1); const u64 n = L(cellSailGraphicsAdapterGetFrame2, pictures, out, 0, out + 40, 2); if (n == 720) { CHECK(std::count(frames_of.begin(), frames_of.end(), rd(out))); const u64 pts = ld64(g + out + 16); CHECK(!shown || pts >= last); if (shown && pts == last) { again++; if (!any) Sleep(1); continue; } last = pts; CHECK((double)pts / 90000 < (double)heard[0] / 48000 + 0.3); shown++; u64 sum = 0; for (u32 k = 0; k < 1280 * 720; k += 97) sum += g[rd(out) + k]; light = std::max(light, (double)sum / (1280 * 720 / 97)); } else { CHECK(!rd(out)); CHECK(!shown || state() != 6); } if (!any) Sleep(1);
+    }
+    printf("  heard %.2f and %.2f s, loudest %.2f and %.2f, %llu pictures up to %.2f s, brightest %.0f\n", (double)heard[0] / 48000, (double)heard[1] / 48000, loud[0], loud[1], shown, (double)last / 90000, light);
+    CHECK(state() == 4); CHECK(heard[0] == heard[1] && heard[0] > 48000 * 5); CHECK(getenv("TMX_FFMPEG") ? loud[0] > 0.05f && loud[0] <= 1.5f && loud[1] > 0.05f : loud[0] == 0 && loud[1] == 0); CHECK(std::abs((double)last / 90000 - (double)heard[0] / 48000) < 0.5); CHECK(shown > 20 && light > 40 && again > 20);
+    CHECK(!L(cellSailPlayerStop, player, 0)); wait(11); CHECK(!L(cellSailPlayerCloseStream, player, 0)); wait(3); CHECK(!L(cellSailPlayerDestroyDescriptor, player, d)); CHECK(!L(cellSailPlayerFinalize, player)); for (u32 a : sound) CHECK(!L(cellSailSoundAdapterFinalize, a)); CHECK(!L(cellSailGraphicsAdapterFinalize, pictures));
+}
+static Test t2("pamf", play_pamf);

@@ -1,8 +1,12 @@
 // cellSail: the system's film player. A game gives it a file, a sound adapter and a graphics adapter; the player opens the file, decodes it ahead and says what happens through one callback; the game fetches sound and pictures.
-// Written: AVI files with MPEG-4 part 2 pictures (DivX, Xvid) and MP3 sound, one sound track of several, both decoded by Windows' own decoders. The other containers (MP4, PAMF) stop the program with their name.
+// Also written: PAMF files with MPEG-2 pictures and one or two tracks of ATRAC3plus (sail_pamf.h).
+// Written: AVI files with MPEG-4 part 2 pictures (DivX, Xvid) and MP3 sound, one sound track of several, both decoded by Windows' own decoders. MP4 stops the program with its name.
 // One thread for each player carries out the game's orders one after the other and calls the game back, as the console does; between them it reads and decodes. The sound that the game fetches is the clock. Without a sound track (or if nobody fetches it) the time of day is.
 // From memory and not checked against a console: the numbers of the commands in "command done", of the errors, the fields of the formats that no game has read yet, and which colour matrix a film without a note of its own gets (BT.709, as the standard says)
 #include "rt.h"
+#include "mpeg2.h"
+#include <mutex>
+#include "sail_pamf.h"
 #ifdef _WIN32
 #include <initguid.h>
 #include <mfapi.h>
@@ -25,11 +29,11 @@ using Microsoft::WRL::ComPtr;
 using std::string;
 static const u64 SAIL_BAD = 0xFFFFFFFF80610701ull, SAIL_STATE = 0xFFFFFFFF80610702ull, SAIL_UNSUPPORTED = 0xFFFFFFFF80610703ull, SAIL_RANGE = 0xFFFFFFFF80610704ull, SAIL_EMPTY = 0xFFFFFFFF80610705ull, SAIL_CANCEL = 0xFFFFFFFF80610709ull, SAIL_MEMORY = 0xFFFFFFFF806107F0ull;
 enum Major : u32 { CALL_DONE = 2, STATE_CHANGED = 3, PAUSE_CHANGED = 7 }; enum State : u32 { INITIALIZED = 0, CLOSED = 2, OPENED = 4, RUNNING = 6 }; enum Command : u32 { BOOT = 1, OPEN_STREAM = 2, CLOSE_STREAM = 3, START = 13, STOP = 14 };
-enum : u32 { AVI = 2, SOUND_ES = 0, PICTURE_ES = 1, FS_READ_PARAMETER = 0x21, BLOCK = 256, RATE = 48000, PCM_FLOAT = 1, FCC_VIDS = 0x76696473, FCC_AUDS = 0x61756473 };
+constexpr u32 RATE = 48000; enum : u32 { PAMF = 0, AVI = 2, SOUND_ES = 0, PICTURE_ES = 1, FS_READ_PARAMETER = 0x21, BLOCK = 256, PCM_FLOAT = 1, YUV420 = 3, FCC_VIDS = 0x76696473, FCC_AUDS = 0x61756473 };
 
 namespace sail {                                                      // the file and the two decoders: nothing of the console, so that a test can use them alone
 struct Stream { u32 type, handler, scale, rate, length, tag; u32 channels, frequency; };      // type and handler: four letters
-struct Avi { u32 bytes_a_second, flags, streams, suggested, width, height; u64 movie; std::vector<Stream> stream; };
+struct Avi { u32 bytes_a_second, flags, streams, suggested, width, height; u64 movie; std::vector<Stream> stream; bool pamf = false; };
 static u32 le32(const u8* p) { u32 x; memcpy(&x, p, 4); return x; } static u16 le16(const u8* p) { u16 x; memcpy(&x, p, 2); return x; } static u32 letters(const u8* p) { return _byteswap_ulong(le32(p)); }
 constexpr u32 four(const char (&s)[5]) { return (u32)(u8)s[0] << 24 | (u32)(u8)s[1] << 16 | (u32)(u8)s[2] << 8 | (u8)s[3]; }
 // the first bytes of the file. movie: where the chunks with pictures and sound begin
@@ -45,6 +49,12 @@ bool read_header(const u8* d, u64 size, Avi& a) {
         at += 8 + (u64)n + (n & 1);
     }
     return false;
+}
+// the same for a PAMF file: its table of streams, and size and rate of the pictures from their first bytes
+bool read_pamf(const u8* d, u64 size, Avi& a) {
+    a = {}; if (size < 0x1000 || letters(d) != four("PAMF")) return false; auto be = [&](u64 at) { return _byteswap_ulong(le32(d + at)); }; a.pamf = true; a.movie = (u64)be(8) * 2048; const u32 n = be(0x84) & 0xFFFF, ticks = be(0x5E) - be(0x58); if (!n || 0x88 + n * 0x30 > size) return false;
+    static const u32 rates[9][2] = { {}, { 24000, 1001 }, { 24, 1 }, { 25, 1 }, { 30000, 1001 }, { 30, 1 }, { 50, 1 }, { 60000, 1001 }, { 60, 1 } }; bool seen = false; Stream v{}; for (u64 i = a.movie; i + 8 <= size && !seen; i++) if (be(i) == 0x1B3) { const u32 x = be(i + 4), k = x & 15; a.width = x >> 20; a.height = x >> 8 & 0xFFF; if (!k || k > 8) return false; v.rate = rates[k][0]; v.scale = rates[k][1]; seen = true; } if (!seen) return false;
+    v.type = FCC_VIDS; v.handler = v.tag = four("mpg2"); v.length = (u32)((u64)ticks * v.rate / v.scale / 90000); for (u32 i = 0; i < n; i++) { const u8* e = d + 0x88 + i * 0x30; if (e[0] == 2 && e[4] == 0xE0) a.stream.push_back(v); else if (e[0] == 0xDC && e[4] == 0xBD && e[5] < 2) a.stream.push_back({ FCC_AUDS, 0, 1, RATE, (u32)((u64)ticks * RATE / 90000), 0xDC, 2, RATE }); else { log("film: a PAMF stream of kind %02X (%02X %02X) is not written yet", e[0], e[4], e[5]); return false; } } a.streams = n; return true;
 }
 // a chunk's name: "01wb" = sound of stream 1, "00dc" or "00db" = a picture of stream 0
 bool chunk_of(u32 id, u32& stream, bool& sound) { const u32 a = id >> 24, b = id >> 16 & 255; if (a < '0' || a > '9' || b < '0' || b > '9') return false; stream = (a - '0') * 10 + b - '0'; const u32 k = id & 0xFFFF; sound = k == 0x7762; return sound || k == 0x6463 || k == 0x6462; }
@@ -129,17 +139,18 @@ struct Sound : SoundDecoder {                                              // MP
 };
 }
 
+
 // ---- the game's side
 static u32 rd(u32 a) { return (u32)ld32(g + a); }
 namespace {
 struct Order { u32 command; u64 user; }; struct Shown { std::vector<u8> pixels; double when; u64 pts; };
 struct Player {
-    std::mutex lock; std::condition_variable news; u32 at = 0, allocate = 0, release = 0, allocator_arg = 0, handler = 0, handler_arg = 0, session = 0; State state = INITIALIZED; bool paused = false, repeat = false, leave = false, gone = false; std::deque<Order> orders; u32 sound = 0, graphics = 0, descriptor = 0, files[7]{}; bool own_files = false;
+    std::mutex lock; std::condition_variable news; u32 at = 0, allocate = 0, release = 0, allocator_arg = 0, handler = 0, handler_arg = 0, session = 0; State state = INITIALIZED; bool paused = false, repeat = false, leave = false, gone = false; std::deque<Order> orders; u32 sound = 0, graphics = 0, descriptor = 0, files[7]{}; bool own_files = false, old = false; u32 sound2 = 0;      // old: made by cellSailPlayerInitialize, whose orders have other numbers. sound2: the adapter for the film's second track
     // the film that runs. The clock is in seconds since its start and never goes back when it begins anew
-    double heard = 0, since = 0; u64 since_at = 0, asked_at = 0; bool sound_there = false, all_read = false; std::deque<float> samples; std::deque<Shown> pictures; double last_due = 0;
+    double heard = 0, since = 0; u64 since_at = 0, asked_at = 0; bool sound_there = false, all_read = false; std::deque<float> samples, samples2; std::deque<Shown> pictures; double last_due = 0;
 };
 struct Descriptor { u32 player = 0, type = 0; string uri; sail::Avi avi; int sound = -1, picture = -1; bool open = false; };
-struct Adapter { u32 make_up = 0, clean_up = 0, changed = 0, allocate = 0, release = 0, arg = 0; u8 wanted[32]{}; u32 player = 0; std::vector<u32> buffers; u32 next = 0, tag = 0, width = 0, height = 0; };
+struct Adapter { u32 make_up = 0, clean_up = 0, changed = 0, allocate = 0, release = 0, arg = 0; u8 wanted[32]{}; u32 player = 0; std::vector<u32> buffers; u32 next = 0, tag = 0, width = 0, height = 0; u8 shown[24]{}; bool is_shown = false; };
 }
 static std::mutex all; static std::map<u32, std::shared_ptr<Player>> players; static std::map<u32, std::shared_ptr<Descriptor>> descriptors; static std::map<u32, std::shared_ptr<Adapter>> adapters;
 template <class T> static std::shared_ptr<T> find(std::map<u32, std::shared_ptr<T>>& list, u32 at) { std::lock_guard l(all); auto i = list.find(at); return i == list.end() ? nullptr : i->second; }
@@ -164,7 +175,7 @@ struct FilmFile {                                                     // through
     void seek(u64 to) { at = to; if (host) _fseeki64(host, (s64)to, SEEK_SET); else if (const u64 r = guest_call(c, p.files[5], { fd, to, 0, result }); r) log("film: seeking failed (error %08X)", (u32)r); }
 };
 }
-static bool read_film(Ppu& c, Player& p, Descriptor& d) { FilmFile f(c, p); if (!f.open(d.uri)) return false; std::vector<u8> head(0x10000); const u32 n = f.read(head.data(), (u32)head.size()); if (!sail::read_header(head.data(), n, d.avi)) { log("film: %s is no AVI file that can be read", d.uri.c_str()); return false; } return true; }
+static bool read_film(Ppu& c, Player& p, Descriptor& d) { FilmFile f(c, p); if (!f.open(d.uri)) return false; std::vector<u8> head(0x10000); const u32 n = f.read(head.data(), (u32)head.size()); if (!(d.type == PAMF ? sail::read_pamf(head.data(), n, d.avi) : sail::read_header(head.data(), n, d.avi))) { log("film: %s cannot be read", d.uri.c_str()); return false; } return true; }
 
 static double clock_now(Player& p) {                                  // the lock is held
     const u64 now = micros(); if (p.state != RUNNING || p.paused) return p.heard; const bool by_sound = p.sound_there && (!p.all_read || !p.samples.empty()) && now - p.asked_at < 1000000;
@@ -174,11 +185,28 @@ namespace {
 struct Film {                                                         // what the player's thread needs while a film is open
     FilmFile file; std::shared_ptr<Descriptor> d; sail::Pictures pictures; sail::Sound sound; std::deque<std::vector<u8>> waiting; std::vector<u8> chunk; double length = 0, offset = 0; u32 number = 0, shown = 0; bool ended = false; bool has_sound = false;
     Film(Ppu& c, Player& p, std::shared_ptr<Descriptor> x) : file(c, p), d(std::move(x)) {}
+    mpeg2::Decoder moving; sail::AvDecoder track[2]; sail::Split split; bool drained = false;      // of a PAMF film
+    bool idle() { return waiting.empty() && (!d->avi.pamf || (split.units.empty() && drained)); }
+    void flush() { if (d->avi.pamf) { moving.reset(); track[0].flush(); track[1].flush(); } else { pictures.flush(); sound.flush(); } }
     const sail::Stream& video() { return d->avi.stream[(size_t)d->picture]; }
-    bool begin() { const sail::Avi& a = d->avi; if (!file.open(d->uri)) return false; const sail::Stream& v = video(); pictures.start(a.width, a.height, v.tag ? v.tag : v.handler); if (has_sound = d->sound >= 0; has_sound) { const sail::Stream& s = a.stream[(size_t)d->sound]; if (s.tag != 0x55) stop("a film has sound of kind %X, which is not written yet (MP3 is 55)", s.tag); sound.start(s.frequency, s.channels); } length = (double)v.length * v.scale / v.rate; rewind(); return true; }
-    void rewind() { file.seek(d->avi.movie); number = shown = 0; ended = false; waiting.clear(); }
+    bool begin() { const sail::Avi& a = d->avi; if (!file.open(d->uri)) return false; if (a.pamf) { moving.reset(); has_sound = false; for (auto& x : a.stream) has_sound |= x.type == FCC_AUDS; length = (double)video().length * video().scale / video().rate; rewind(); return true; } const sail::Stream& v = video(); pictures.start(a.width, a.height, v.tag ? v.tag : v.handler); if (has_sound = d->sound >= 0; has_sound) { const sail::Stream& s = a.stream[(size_t)d->sound]; if (s.tag != 0x55) stop("a film has sound of kind %X, which is not written yet (MP3 is 55)", s.tag); sound.start(s.frequency, s.channels); } length = (double)v.length * v.scale / v.rate; rewind(); return true; }
+    void rewind() { file.seek(d->avi.movie); number = shown = 0; ended = drained = false; waiting.clear(); split.clear(); }
     void add(Player& p, std::vector<u8>&& x, LONGLONG n) { const sail::Stream& v = video(); const double t = (double)n * v.scale / v.rate; shown = std::max(shown, (u32)n + 1); std::lock_guard l(p.lock); p.last_due = offset + (double)(n + 1) * v.scale / v.rate; p.pictures.push_back({ std::move(x), offset + t, (u64)(t * 90000) }); }
-    bool step(Player& p) {                                             // one piece of work; false: there is enough ahead
+    void planes(Player& p, const mpeg2::Frame& f) {      // Y, U, V behind each other, without gaps
+        const u32 w = d->avi.width, h = d->avi.height; if (f.info.width != w || f.info.height != h) stop("a film's pictures of %ux%u in a film of %ux%u", f.info.width, f.info.height, w, h); std::vector<u8> x((size_t)w * h * 3 / 2); u8* o = x.data();
+        for (int k = 0; k < 3; k++) for (u32 y = 0, pw = k ? w / 2 : w; y < (k ? h / 2 : h); y++, o += pw) memcpy(o, f.plane[k].data() + (size_t)y * f.stride[k], pw); add(p, std::move(x), number++);
+    }
+    bool step_pamf(Player& p) {
+        size_t ready; double ahead; { std::lock_guard l(p.lock); ready = p.pictures.size(); ahead = (double)p.samples.size() / 2 / RATE; } std::vector<std::shared_ptr<mpeg2::Frame>> got; auto show = [&] { for (auto& f : got) planes(p, *f); };
+        if (ready < 6 && !split.units.empty()) { auto x = std::move(split.units.front()); split.units.pop_front(); if (!moving.feed(x.data(), x.size(), 0, got)) log("film: picture %u is damaged", number); show(); return true; }
+        if (ended) { if (!split.units.empty()) return false; if (!drained) { drained = true; moving.drain(got); show(); return true; } if (ready >= 6) return false; std::unique_lock l(p.lock); if (p.repeat) { l.unlock(); offset += length; flush(); rewind(); return true; } if (p.all_read) return false; p.all_read = true; return true; }
+        if (!split.units.empty() && (!has_sound || ahead > 0.4)) return false;
+        chunk.resize(0x10000); const u32 n = file.read(chunk.data(), (u32)chunk.size()); for (u32 i = 0; i + 2048 <= n && !ended; i += 2048) if (!split.pack(&chunk[i], 2048)) ended = true; if (n != chunk.size()) ended = true; if (ended) split.cut(true);
+        for (int t = 0; t < 2; t++) for (; !split.blocks[t].empty(); split.blocks[t].pop_front()) { auto& b = split.blocks[t].front(); const bool heard = sail::Ffmpeg::get().there; if (heard && !track[t].x && !track[t].open("atrac3plus", (int)b.size())) stop("FFmpeg has no decoder for a film's sound"); std::vector<float> y; if (!heard) y.resize(2 * 2048); /* a block is 2048 samples: silence of the same length, so the film keeps its time */ else if (!track[t].feed(b.data(), (u32)b.size(), [&](u8* const* a, const int*, const int* form) { if (form[3] != 8) stop("a film's sound of form %d", form[3]); auto *l = (const float*)a[0], *r = (const float*)a[1]; for (int i = 0; i < form[2]; i++) y.push_back(l[i]), y.push_back(r[i]); })) log("film: a block of sound track %d is damaged", t); std::lock_guard l(p.lock); auto& to = t ? p.samples2 : p.samples; if (!t || p.sound2) to.insert(to.end(), y.begin(), y.end()); }
+        return true;
+    }
+    bool step(Player& p) { return d->avi.pamf ? step_pamf(p) : step_avi(p); }
+    bool step_avi(Player& p) {                                             // one piece of work; false: there is enough ahead
         size_t ready; double ahead; { std::lock_guard l(p.lock); ready = p.pictures.size(); ahead = (double)p.samples.size() / 2 / RATE; }
         if (ready < 6 && !waiting.empty()) { std::vector<u8> x = std::move(waiting.front()); waiting.pop_front(); if (x.size() > 8 && !pictures.picture(x.data(), (u32)x.size(), number, [&](std::vector<u8>&& y, LONGLONG n) { add(p, std::move(y), n); })) log("film: picture %u is damaged", number); number++; return true; }
         if (ended) { if (ready >= 6) return false; bool again; { std::lock_guard l(p.lock); again = p.repeat; if (!again && !p.all_read) { p.all_read = true; } else if (!again) return false; } pictures.end([&](std::vector<u8>&& y, LONGLONG n) { add(p, std::move(y), n); }); if (again) { offset += length; pictures.flush(); rewind(); return true; } return true; }
@@ -191,26 +219,26 @@ struct Film {                                                         // what th
     }
 };
 }
-static void quiet(Player& p) { std::lock_guard l(p.lock); p.samples.clear(); p.pictures.clear(); p.heard = p.since = p.last_due = 0; p.since_at = 0; p.all_read = false; p.asked_at = 0; }
+static void quiet(Player& p) { std::lock_guard l(p.lock); p.samples.clear(); p.samples2.clear(); p.pictures.clear(); p.heard = p.since = p.last_due = 0; p.since_at = 0; p.all_read = false; p.asked_at = 0; }
 static void run_player(Thread& t, std::shared_ptr<Player> p) {
     Ppu& c = t.cpu; std::unique_ptr<Film> film;
     for (;;) {
-        Order o{}; bool order = false, over = false, runs; { std::unique_lock l(p->lock); if (p->leave) break; if (!p->orders.empty()) { o = p->orders.front(); p->orders.pop_front(); order = true; } runs = p->state == RUNNING; if (runs && film && p->all_read && film->waiting.empty()) over = p->pictures.empty() && p->samples.empty() && clock_now(*p) >= p->last_due; }
+        Order o{}; bool order = false, over = false, runs; { std::unique_lock l(p->lock); if (p->leave) break; if (!p->orders.empty()) { o = p->orders.front(); p->orders.pop_front(); order = true; } runs = p->state == RUNNING; if (runs && film && p->all_read && film->idle()) over = p->pictures.empty() && p->samples.empty() && clock_now(*p) >= p->last_due; }
         if (order) {
             u64 r = OK; switch (o.command) {
             case BOOT: change(c, *p, CLOSED); break;
             case OPEN_STREAM: { auto d = find(descriptors, p->descriptor); film.reset(); quiet(*p); if (!d) { r = SAIL_BAD; break; } if (d->avi.stream.empty() && !read_film(c, *p, *d)) { r = SAIL_UNSUPPORTED; break; } for (int i = 0; i < (int)d->avi.stream.size(); i++) { if (d->picture < 0 && d->avi.stream[(size_t)i].type == FCC_VIDS) d->picture = i; } if (d->picture < 0) { r = SAIL_UNSUPPORTED; break; }
                 film = std::make_unique<Film>(c, *p, d); if (!film->begin()) { film.reset(); r = SAIL_UNSUPPORTED; break; } p->sound_there = film->has_sound; const sail::Avi& a = d->avi; log("film: %s, %ux%u, %.1f s, sound track %d of %u", d->uri.c_str(), a.width, a.height, film->length, d->sound, (u32)a.stream.size() - 1);
-                if (auto k = find(adapters, p->graphics)) { if (k->width != a.width || k->height != a.height || k->buffers.empty()) { if (!k->allocate) stop("cellSail: a graphics adapter without memory of its own is not written yet"); st32(g + film->file.result, 0); const u32 size = a.width * a.height * 4; for (u32 i = 0; i < 16; i += 4) st32(g + film->file.result + i, 0);
+                if (auto k = find(adapters, p->graphics)) { if (k->width != a.width || k->height != a.height || k->buffers.empty()) { if (!k->allocate) stop("cellSail: a graphics adapter without memory of its own is not written yet"); st32(g + film->file.result, 0); const bool yuv = k->wanted[0] == YUV420; if (yuv != a.pamf) stop("cellSail: this kind of film with pictures of coding %u is not written yet", k->wanted[0]); const u32 size = yuv ? a.width * a.height * 3 / 2 : a.width * a.height * 4; for (u32 i = 0; i < 16; i += 4) st32(g + film->file.result + i, 0);
                         const s32 n = (s32)guest_call(c, k->allocate, { k->arg, size, 4, film->file.result }); if (n < 1) { log("film: the game has no memory for pictures of %u bytes (%d)", size, n); film.reset(); r = SAIL_MEMORY; break; } std::lock_guard l(p->lock); k->buffers.clear(); for (s32 i = 0; i < std::min(n, 4); i++) k->buffers.push_back(rd(film->file.result + (u32)i * 4)); k->width = a.width; k->height = a.height; } }
                 p->session++; for (int i = 0; i < 12 && film->step(*p); i++) {} change(c, *p, OPENED); break; }
             case CLOSE_STREAM: film.reset(); quiet(*p); change(c, *p, CLOSED); break;
             case START: if (!film) { r = SAIL_STATE; break; } while (film->step(*p)) { std::lock_guard l(p->lock); if (p->pictures.size() >= 2) break; } change(c, *p, RUNNING); break;
-            case STOP: if (film) { quiet(*p); film->pictures.flush(); film->sound.flush(); film->offset = 0; film->rewind(); } change(c, *p, film ? OPENED : CLOSED); break;
+            case STOP: if (film) { quiet(*p); film->flush(); film->offset = 0; film->rewind(); } change(c, *p, film ? OPENED : CLOSED); break;
             }
-            if (r) log("film: order %u failed (%08X)", o.command, (u32)r); say(c, *p, CALL_DONE, o.command, r, o.user); continue;
+            if (r) log("film: order %u failed (%08X)", o.command, (u32)r); say(c, *p, CALL_DONE, p->old && o.command >= START ? o.command - 3 : o.command, r, o.user); continue;
         }
-        if (over) { log("film: the end"); quiet(*p); film->offset = 0; film->pictures.flush(); film->sound.flush(); film->rewind(); change(c, *p, OPENED); continue; }
+        if (over) { log("film: the end"); quiet(*p); film->offset = 0; film->flush(); film->rewind(); change(c, *p, OPENED); continue; }
         if (runs && film && film->step(*p)) continue; std::unique_lock l(p->lock); if (p->orders.empty() && !p->leave) p->news.wait_for(l, std::chrono::milliseconds(runs ? 3 : 100));
     }
     film.reset(); { std::lock_guard l(p->lock); p->gone = true; } p->news.notify_all();
@@ -229,10 +257,12 @@ LIB(cellSailFutureGet) {  // (future, microseconds (0 = for ever), result*)
 LIB(cellSailFutureIsDone) { if (!A(0)) return SAIL_BAD; if (!rd(A(0) + 8)) return 0; if (A(1)) st32(m + A(1), rd(A(0) + 12)); return 1; }
 LIB(cellSailMemAllocatorInitialize) { if (!A(0) || !A(1)) return SAIL_BAD; st32(m + A(0), A(1)); st32(m + A(0) + 4, A(2)); return OK; }      // (allocator*, { take(arg, boundary, size), give(arg, boundary, address) }*, arg)
 
-LIB(cellSailPlayerInitialize2) {  // (player*, allocator*, handler(arg, event (64 bits), 64 bits, 64 bits), arg, attributes*, resources*)
-    if (!A(0) || !A(1) || !A(2)) return SAIL_BAD; auto p = std::make_shared<Player>(); p->at = A(0); const u32 f = rd(A(1)); p->allocate = rd(f); p->release = rd(f + 4); p->allocator_arg = rd(A(1) + 4); p->handler = A(2); p->handler_arg = A(3); { std::lock_guard l(all); if (players.contains(A(0))) return SAIL_STATE; players[A(0)] = p; }
+static u64 new_player(u32 at, u32 allocator, u32 handler, u32 arg, bool old) {
+    if (!at || !allocator || !handler) return SAIL_BAD; auto p = std::make_shared<Player>(); p->at = at; p->old = old; const u32 f = rd(allocator); p->allocate = rd(f); p->release = rd(f + 4); p->allocator_arg = rd(allocator + 4); p->handler = handler; p->handler_arg = arg; { std::lock_guard l(all); if (players.contains(at)) return SAIL_STATE; players[at] = p; }
     Thread* t = thread_create("film", 0, 0, 500, 0x20000, false, [p](Thread& t) { run_player(t, p); }); if (!t) return SAIL_MEMORY; thread_start(t); return OK;
 }
+LIB(cellSailPlayerInitialize2) { return new_player(A(0), A(1), A(2), A(3), false); }      // (player*, allocator*, handler(arg, event (64 bits), 64 bits, 64 bits), arg, attributes*, resources*)
+LIB(cellSailPlayerInitialize) { return new_player(A(0), A(2), A(3), A(4), true); }        // the older form: (player*, kind, allocator*, handler, arg, tracks of sound, of pictures, of others, flags). Its orders "start" and "stop" are 10 and 11 when they are said to be done: read in a game
 LIB(cellSailPlayerFinalize) {
     const u32 at = A(0); auto p = find(players, at); if (!p) return SAIL_BAD; { std::unique_lock l(p->lock); p->leave = true; p->news.notify_all(); Thread& t = self(c); t.doing = "the end of the film player"; p->news.wait(l, [&] { return p->gone; }); t.doing = nullptr; }
     for (u32 a : { p->graphics, p->sound }) if (auto k = find(adapters, a); k && k->release && !k->buffers.empty()) { const u32 list = take(c, *p, 32); for (u32 i = 0; i < k->buffers.size(); i++) st32(m + list + i * 4, k->buffers[i]); guest_call(c, k->release, { k->arg, k->buffers.size(), list }); give(c, *p, list); k->buffers.clear(); }
@@ -242,7 +272,7 @@ LIB(cellSailPlayerFinalize) {
 LIB(cellSailPlayerSetParameter) {  // (player, which, 64 bits, 64 bits). 21: the game's own functions for files, { what they can, open, open a second time, close, state, read, seek, cancel }
     auto p = find(players, A(0)); if (!p) return SAIL_BAD; if (A(1) == FS_READ_PARAMETER) { for (u32 i = 0; i < 7; i++) p->files[i] = rd(A(2) + 4 + i * 4); p->own_files = true; } else log("film: parameter %X = %llX, %llX has no use here", A(1), A64(2), A64(3)); return OK;
 }
-LIB(cellSailPlayerSetSoundAdapter) { auto p = find(players, A(0)); if (!p || A(1)) return p ? (u64)OK : SAIL_BAD; p->sound = A(2); if (auto k = find(adapters, A(2))) k->player = A(0); return OK; }      // (player, number, adapter): only the first one plays
+LIB(cellSailPlayerSetSoundAdapter) { auto p = find(players, A(0)); if (!p || A(1) > 1) return p ? (u64)OK : SAIL_BAD; (A(1) ? p->sound2 : p->sound) = A(2); if (auto k = find(adapters, A(2))) k->player = A(0); return OK; }      // (player, number, adapter): only the first one plays
 LIB(cellSailPlayerSetGraphicsAdapter) { auto p = find(players, A(0)); if (!p || A(1)) return p ? (u64)OK : SAIL_BAD; p->graphics = A(2); if (auto k = find(adapters, A(2))) k->player = A(0); return OK; }
 LIB(cellSailPlayerBoot) { return order(A(0), BOOT, A64(1)); }
 LIB(cellSailPlayerOpenStream) { return order(A(0), OPEN_STREAM, A64(1)); }
@@ -253,7 +283,7 @@ LIB(cellSailPlayerSetPaused) { auto p = find(players, A(0)); if (!p) return SAIL
 LIB(cellSailPlayerIsPaused) { auto p = find(players, A(0)); return p && p->paused; }
 LIB(cellSailPlayerSetRepeatMode) { auto p = find(players, A(0)); if (!p) return SAIL_BAD; std::lock_guard l(p->lock); p->repeat = A(1) != 0; return OK; }
 LIB(cellSailPlayerCreateDescriptor) {  // (player, container (0 PAMF, 1 MP4, 2 AVI), info*, address of the file, descriptor**)
-    auto p = find(players, A(0)); if (!p || !A(3) || !A(4)) return SAIL_BAD; if (A(1) != AVI) stop("cellSail: container %u of %s is not written yet", A(1), text(m, A(3))); auto d = std::make_shared<Descriptor>(); d->player = A(0); d->type = A(1); d->uri = text(m, A(3)); const u32 to = A(4), a = take(c, *p, 256); if (!a) return SAIL_MEMORY; std::lock_guard l(all); descriptors[a] = d; st32(m + to, a); return OK;
+    auto p = find(players, A(0)); if (!p || !A(3) || !A(4)) return SAIL_BAD; if (A(1) != AVI && A(1) != PAMF) stop("cellSail: container %u of %s is not written yet", A(1), text(m, A(3))); auto d = std::make_shared<Descriptor>(); d->player = A(0); d->type = A(1); d->uri = text(m, A(3)); const u32 to = A(4), a = take(c, *p, 256); if (!a) return SAIL_MEMORY; std::lock_guard l(all); descriptors[a] = d; st32(m + to, a); return OK;
 }
 LIB(cellSailPlayerDestroyDescriptor) { auto p = find(players, A(0)); if (!p) return SAIL_BAD; const u32 a = A(1); { std::lock_guard l(all); if (!descriptors.erase(a)) return SAIL_BAD; } give(c, *p, a); return OK; }
 LIB(cellSailPlayerAddDescriptor) { auto p = find(players, A(0)); if (!p || !find(descriptors, A(1))) return SAIL_BAD; p->descriptor = A(1); return OK; }
@@ -280,20 +310,24 @@ LIB(cellSailSoundAdapterFinalize) { return end_adapter(A(0)); }
 LIB(cellSailSoundAdapterSetPreferredFormat) { auto a = find(adapters, A(0)); if (!a) return SAIL_BAD; memcpy(a->wanted, m + A(1), 24); if (const u32 hz = rd(A(1) + 4); hz != ~0u && hz != RATE) stop("cellSail: sound at %u Hz is not written yet", hz); return OK; }      // { coding, channels, samples (16 bits), rate, layout, -, - }
 LIB(cellSailSoundAdapterGetFormat) { if (!find(adapters, A(0)) || !A(1)) return SAIL_BAD; memset(m + A(1), 0, 24); m[A(1)] = PCM_FLOAT; m[A(1) + 1] = 2; st16(m + A(1) + 2, BLOCK); st32(m + A(1) + 4, RATE); st32(m + A(1) + 8, 1); return OK; }
 LIB(cellSailSoundAdapterGetFrame) {  // (adapter, how many samples, { samples*, session, tag, state, time (64 bits) }*) -> how many there are
-    auto a = find(adapters, A(0)); if (!a || !A(2) || !A(1) || A(1) > 4096) return SAIL_BAD; auto p = find(players, a->player); if (!p) return SAIL_STATE; const u32 n = A(1);
-    if (a->buffers.empty()) for (u32 i = 0; i < 4; i++) { const u32 b = library_memory.take(4096 * 8, 128); if (!b) return SAIL_MEMORY; a->buffers.push_back(b); } const u32 to = a->buffers[a->next % a->buffers.size()]; { std::lock_guard l(p->lock); p->asked_at = micros(); if (p->state != RUNNING || p->paused) return SAIL_EMPTY; if (p->samples.empty()) return SAIL_EMPTY;
-        const double at = p->heard; const u32 have = (u32)std::min<size_t>(p->samples.size() / 2, n); if (have < n && !p->all_read) return SAIL_EMPTY; for (u32 i = 0; i < n * 2; i++) { float x = 0; if (i < have * 2) { x = p->samples.front(); p->samples.pop_front(); } stf(m + to + i * 4, x); } p->heard += (double)n / RATE; st64(m + A(2) + 16, (u64)std::llround(at * 90000)); st32(m + A(2) + 4, p->session); }
+    auto a = find(adapters, A(0)); if (!a || !A(2) || !A(1) || A(1) > 4096) return SAIL_BAD; auto p = find(players, a->player); if (!p) return SAIL_STATE; const u32 n = A(1); st32(m + A(2), 0); const bool second = A(0) == p->sound2; auto& from = second ? p->samples2 : p->samples;
+    if (a->buffers.empty()) for (u32 i = 0; i < 4; i++) { const u32 b = library_memory.take(4096 * 8, 128); if (!b) return SAIL_MEMORY; a->buffers.push_back(b); } const u32 to = a->buffers[a->next % a->buffers.size()]; { std::lock_guard l(p->lock); if (!second) p->asked_at = micros(); if (p->state != RUNNING || p->paused) return SAIL_EMPTY; if (from.empty()) return SAIL_EMPTY;
+        const double at = p->heard; const u32 have = (u32)std::min<size_t>(from.size() / 2, n); if (have < n && !p->all_read) return SAIL_EMPTY; for (u32 i = 0; i < n * 2; i++) { float x = 0; if (i < have * 2) { x = from.front(); from.pop_front(); } stf(m + to + i * 4, x); } if (!second) p->heard += (double)n / RATE; st64(m + A(2) + 16, (u64)std::llround(at * 90000)); st32(m + A(2) + 4, p->session); }
     a->next++; st32(m + A(2), to); st32(m + A(2) + 8, a->tag += n); st32(m + A(2) + 12, 0); p->news.notify_all(); return n;
 }
 LIB(cellSailSoundAdapterPtsToTimePosition) { return position(m, A64(1), A(2)); }
 LIB(cellSailSoundAdapterUpdateAvSync) { return OK; }                    // (adapter, tag, when it was heard): the store of the sound output is a few blocks and always the same
 LIB(cellSailGraphicsAdapterInitialize) { return new_adapter(m, A(0), A(1), A(2), true); }
 LIB(cellSailGraphicsAdapterFinalize) { return end_adapter(A(0)); }
-LIB(cellSailGraphicsAdapterSetPreferredFormat) { auto a = find(adapters, A(0)); if (!a) return SAIL_BAD; memcpy(a->wanted, m + A(1), 32); if (m[A(1)] != 1) stop("cellSail: pictures of coding %u are not written yet", m[A(1)]); return OK; }      // { coding, order of lines, bits a colour, rate, width, height (16 bits), bytes a line, alpha, matrix, aspect, range, -, -, - }
-LIB(cellSailGraphicsAdapterGetFormat) { auto a = find(adapters, A(0)); if (!a || !A(1)) return SAIL_BAD; memcpy(m + A(1), a->wanted, 32); if (a->width) { st16(m + A(1) + 4, (u16)a->width); st16(m + A(1) + 6, (u16)a->height); st32(m + A(1) + 8, a->width * 4); } return OK; }
+LIB(cellSailGraphicsAdapterSetPreferredFormat) { auto a = find(adapters, A(0)); if (!a) return SAIL_BAD; memcpy(a->wanted, m + A(1), 32); if (m[A(1)] != 1 && m[A(1)] != YUV420) stop("cellSail: pictures of coding %u are not written yet", m[A(1)]); return OK; }      // { coding, order of lines, bits a colour, rate, width, height (16 bits), bytes a line, alpha, matrix, aspect, range, -, -, - }
+LIB(cellSailGraphicsAdapterGetFormat) { auto a = find(adapters, A(0)); if (!a || !A(1)) return SAIL_BAD; memcpy(m + A(1), a->wanted, 32); if (a->width) { st16(m + A(1) + 4, (u16)a->width); st16(m + A(1) + 6, (u16)a->height); st32(m + A(1) + 8, a->width * (a->wanted[0] == YUV420 ? 1 : 4)); } return OK; }
 LIB(cellSailGraphicsAdapterGetFrame) {  // (adapter, { pixels*, session, tag, state, time (64 bits) }*): the newest picture whose time has come, each one once. -> like the one for sound not 0 but how much there is: a game takes a picture only if that is 256 or more. Which number the console gives is not known; here the lines
     auto a = find(adapters, A(0)); if (!a || !A(1)) return SAIL_BAD; auto p = find(players, a->player); if (!p) return SAIL_STATE; Shown x; u32 session; { std::lock_guard l(p->lock); if (p->state != RUNNING || a->buffers.empty()) return SAIL_EMPTY; const double now = clock_now(*p); session = p->session; while (!p->pictures.empty() && p->pictures.front().when <= now) { x = std::move(p->pictures.front()); p->pictures.pop_front(); } } if (x.pixels.empty()) return SAIL_EMPTY;
     if (!(a->tag % 250)) log("film: picture %u at %.1f s, sound heard for %.1f s", a->tag, (double)x.pts / 90000, p->heard); p->news.notify_all(); const u32 to = a->buffers[a->next++ % a->buffers.size()]; memcpy(m + to, x.pixels.data(), x.pixels.size()); st32(m + A(1), to); st32(m + A(1) + 4, session); st32(m + A(1) + 8, ++a->tag); st32(m + A(1) + 12, 0); st64(m + A(1) + 16, x.pts); return a->height;
+}
+LIB(cellSailGraphicsAdapterGetFrame2) {  // (adapter, frame*, 0, 64 bits*, 2): the picture that is to be seen now, so the same one again until the next is due. A game takes a pointer of 0 after the first picture for the end of the film (read in its code). What the 64 bits hold is not known; they stay as they are
+    auto a = find(adapters, A(0)); if (!a || !A(1)) return SAIL_BAD; st32(m + A(1), 0); const u64 r = lib_cellSailGraphicsAdapterGetFrame(c, m); if (ld32(m + A(1))) { memcpy(a->shown, m + A(1), 24); a->is_shown = true; return r; }
+    auto p = find(players, a->player); if (!p) return r; std::lock_guard l(p->lock); if (p->state != RUNNING || !a->is_shown || (u32)ld32(a->shown + 4) != p->session) return r; memcpy(m + A(1), a->shown, 24); return a->height;
 }
 LIB(cellSailGraphicsAdapterPtsToTimePosition) { return position(m, A64(1), A(2)); }
 LIB(cellSailGraphicsAdapterUpdateAvSync) { return OK; }

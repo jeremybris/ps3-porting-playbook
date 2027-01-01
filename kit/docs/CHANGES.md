@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 31 December 2026: PAMF films, buttons that the player moves, and overlays of SPU programs
+Written by an AI (Claude), for a game of 2008. Not in `main` yet: this is the state that the port was released with.
+- **cellSail plays PAMF** (`sail_pamf.h`, `sail.cpp`): MPEG-2 pictures by `mpeg2.cpp`, one or two tracks of ATRAC3plus by FFmpeg if the player has put it beside the program (`TMX_FFMPEG` or the folder `ffmpeg`), otherwise silence of the same length. The older `cellSailPlayerInitialize`, pictures as Y, U, V, `GetFrame2`. Test `pamf` with a film of one's own disc (`TMX_TEST_PAMF`).
+- **`game.keys_go`**: the player has moved the buttons in the game's own menu; the keys of `own_keys` keep their job.
+- **`overlays.cpp`** (cellOvis): the image of the overlay pieces. No game has used it yet.
+- **When keyboard and controller share again** (`keyboard_shares` from off to on), the controllers move up to the keyboard's place without gaps (`shares_again`); before, they stayed where they were until plugged in anew. Whoever is in a game for two keeps their place until that player has left for two seconds, or nobody has played for ten. Test `twin`.
+- `TMX_PRESS`: `p2.out` pulls the second made-up controller out, once in a run.
+
 ## 31 December 2026: the controller of player 2 comes back to player 2
 Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
 - **A controller that comes back goes to its own player if that one is in the game** (`give_ports`, asks `host.players`). Before, when player 1 had only the keyboard, the controller of player 2 came back as that of player 1, and player 2 had none until it was plugged in anew. Test `twin`.

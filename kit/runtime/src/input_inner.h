@@ -48,7 +48,7 @@ extern bool capturing; extern int captured_code; extern bool paused_by_us;
 double now();                                                         // seconds
 void say(const char* f, ...); bool in_front();
 void used(int slot, double t);                                        // slot -1 = keyboard and mouse: this one was used just now (with the lock held)
-void give_ports();                                                    // after a controller came or went (with the lock held)
+void give_ports(); void shares_again();                                                    // after a controller came or went (with the lock held)
 void leaves(int slot);                                                // this one is about to go (with the lock held)
 bool devices_start(); void devices_stop(); void devices_wake();
 extern bool (*is_pretended)(uint32_t id);                                // is this controller made up by a test? (input_devices.cpp) For tests
