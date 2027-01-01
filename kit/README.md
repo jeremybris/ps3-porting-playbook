@@ -70,5 +70,6 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/starter/starter_test.py        (the program of tools/make_exe.py: made and started for a made-up game; Windows)
     python ../kit/tests/ppu/barrier_test.py    (a store, a barrier and a load on two threads; needs build/tools/ppu.exe)
     python tests/spu/module_test.py             (SPU programs with a header, and what the translator leaves out)
-    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN)
+    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN; constants as numbers)
+    python tests/spu/switch_test.py --mutate    (a `switch` in an SPU program, its table as it is and overwritten, at its place and loaded anywhere, a loop that waits for another thread; a compiler, a minute or two)
     python ../kit/tests/ppu/run.py --strings    (instructions whose words the test makes itself, against the model; needs build/tools/ppu.exe)
