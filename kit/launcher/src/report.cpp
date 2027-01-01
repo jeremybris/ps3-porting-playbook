@@ -41,7 +41,7 @@ void Cleaner::place(const fs::path& p, const string& instead) { if (p.empty()) r
 // Where a path that begins at `at` ends. Names of folders may have anything in them, also spaces, commas and dots: so everything up to the line's last / or \ goes, and then the name of the file up to an ending that programs use.
 // Without such an ending the rest of the line goes too. Rather too much than a name too many
 static size_t path_end(const string& s, size_t at) {
-    static const char* const endings[] = { ".txt", ".log", ".ini", ".exe", ".dll", ".elf", ".iso", ".pkg", ".sys", ".zip", ".png", ".cpp", ".h", ".self", ".sprx", ".prx", ".bin", ".dat", ".json", ".yml", ".mp4", ".lib", ".obj", ".pdb", ".sfo", ".py", ".trp", ".lnk" };
+    static const char* const endings[] = { ".txt", ".log", ".ini", ".exe", ".dll", ".elf", ".iso", ".chd", ".pkg", ".sys", ".zip", ".png", ".cpp", ".h", ".self", ".sprx", ".prx", ".bin", ".dat", ".json", ".yml", ".mp4", ".lib", ".obj", ".pdb", ".sfo", ".py", ".trp", ".lnk" };
     size_t stop = s.find_first_of("\"<>|*?\t\r\n", at); if (stop == s.npos) stop = s.size(); size_t name = s.find_last_of("/\\", stop - 1); if (name == s.npos || name < at) name = at; size_t best = stop;
     for (auto e : endings) for (size_t i = name; i < stop; i++) if (size_t n = strlen(e); same_at(s, i, e, false) && i + n <= stop && (i + n == stop || !letter(s[i + n])) && i + n < best) best = i + n; return best;
 }

@@ -42,7 +42,7 @@ struct DiscSlot {
   // (check_disc gets the folder; checked the same way).
   bool folder_ok = false;
   bool file_ok = true;           // a "Browse..." button for a file
-  std::string filter_name = "Disc images (*.iso)", filter = "*.iso";
+  std::string filter_name = "Disc images (*.iso, *.chd)", filter = "*.iso;*.chd";
   std::string empty_note;        // while nothing is chosen
 };
 

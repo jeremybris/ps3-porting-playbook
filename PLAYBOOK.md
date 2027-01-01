@@ -106,7 +106,7 @@ Do this before promising anything. It only reads files. Survey several candidate
 
 ## 2. Bring in the game
 
-1. Copy disc and update, compare names and sizes.
+1. Copy disc and update, compare names and sizes. A disc image packed as `.chd` is unpacked with `python kit/tools/chd_to_iso.py IN.chd OUT.iso`, which also checks every byte against the sum in it.
 2. **Unpack every archive once and check every block.** Our copy had 16 damaged bytes in one level file, and that level could not load.
 3. The player's own RPCS3 decrypts the player's own files. No keys in the project, ever.
 4. Note edition, update and SHA-1 of every program. The setup checks exactly these later.

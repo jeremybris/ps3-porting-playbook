@@ -1,4 +1,5 @@
 #include "sources.h"
+#include "chd.h"
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -42,8 +43,9 @@ Library library_kind(std::string& b, const std::string& sha) {
     if (sha1_in(c) != sha) return Library::OTHER; b = std::move(c); return Library::SAME;
 }
 // ---- disc images
-Image::~Image() { if (handle) CloseHandle(handle); }
-bool Image::raw(uint64_t at, void* to, size_t n) { while (n) { OVERLAPPED o{}; o.Offset = (DWORD)at; o.OffsetHigh = (DWORD)(at >> 32); DWORD got = 0, want = (DWORD)std::min<size_t>(n, 1 << 26); if (!ReadFile(handle, to, want, &got, &o) || !got) return false; at += got; n -= got; to = (char*)to + got; } return true; }
+void Image::close() { disc_chd_close(chd); chd = nullptr; if (handle) CloseHandle(handle); handle = nullptr; } Image::~Image() { close(); }
+static int from_file(void* handle, uint64_t at, void* to, size_t n) { while (n) { OVERLAPPED o{}; o.Offset = (DWORD)at; o.OffsetHigh = (DWORD)(at >> 32); DWORD got = 0, want = (DWORD)std::min<size_t>(n, 1 << 26); if (!ReadFile(handle, to, want, &got, &o) || !got) return 0; at += got; n -= got; to = (char*)to + got; } return 1; }
+bool Image::raw(uint64_t at, void* to, size_t n) { return chd ? disc_chd_read(chd, at, to, n) : from_file(handle, at, to, n); }
 static std::string wide_name(const uint8_t* p, int bytes) {           // a name of the second list: UTF-16, the big end first
     std::wstring w; for (int k = 0; k + 1 < bytes; k += 2) w += (wchar_t)(p[k] << 8 | p[k + 1]); const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr); std::string s((size_t)n, 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr); return s;
 }
@@ -56,7 +58,9 @@ bool Image::folder(uint32_t sector, uint32_t bytes, const std::string& path, int
     } return true;
 }
 bool Image::open(const fs::path& p, bool only_head) {
-    files.clear(); head = only_head; end = 0; if (handle) CloseHandle(handle); handle = CreateFileW(far_name(p).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (handle == INVALID_HANDLE_VALUE) { handle = nullptr; error = "The disc image cannot be opened."; return false; }
+    files.clear(); head = only_head; end = size = 0; close(); handle = CreateFileW(far_name(p).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (handle == INVALID_HANDLE_VALUE) { handle = nullptr; error = "The disc image cannot be opened."; return false; }
+    LARGE_INTEGER long_{}; GetFileSizeEx(handle, &long_); size = (uint64_t)long_.QuadPart; char magic[8];
+    if (from_file(handle, 0, magic, 8) && disc_chd_is(magic, 8)) { int why = 0; chd = disc_chd_open(from_file, handle, size, &why); if (!chd) { error = why == DISC_CHD_OTHER_KIND ? "This CHD file is not one that can be used. It has to be made from the decrypted .iso with \"chdman createdvd\", and whole in itself." : why == DISC_CHD_NO_MEMORY ? "There is not enough memory to open this CHD file." : "This CHD file is damaged or not complete."; return false; } size = disc_chd_bytes(chd); }
     uint8_t v[2048]; if (!raw(16 * 2048, v, 2048) || memcmp(v + 1, "CD001", 5) || v[0] != 1) { error = "This file is not a disc image."; return false; } if (!folder(le(v + 156 + 2, 4), le(v + 156 + 10, 4), "", 0)) { error = "The disc image is damaged: its list of files cannot be read."; return false; }
     // The first list may have capitals only. The second one (Joliet) has the names as they were written: only the spelling is taken from it, and only for the same name with the same data
     std::vector<File> first; first.swap(files); const uint64_t last = end; auto low = [](std::string x) { for (char& c : x) if (c >= 'A' && c <= 'Z') c += 32; return x; };
@@ -75,7 +79,7 @@ bool Image::read(const File& f, uint64_t at, void* to, size_t n) { for (auto& p 
 static const char kTooLong[] = "The names of the folders above it are too long for Windows. Move it nearer to the beginning of the drive, for example to D:\\Games.";
 static std::string which(std::map<std::string, std::string>& s) { return s["TITLE_ID"] + (s["TITLE"].empty() ? "" : " (" + s["TITLE"] + ")"); }
 static bool about_disc(std::map<std::string, std::string> s, Found& f) {
-    if (s.empty()) { f.message = f.image ? "This disc image is encrypted: this program can see that it is a PlayStation 3 disc, but not read what is in it. A decrypted copy of your disc is needed: an .iso, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too." : "PS3_GAME\\PARAM.SFO cannot be read: the copy is not complete."; return false; } std::string id = s["TITLE_ID"];
+    if (s.empty()) { f.message = f.image ? "This disc image is encrypted: this program can see that it is a PlayStation 3 disc, but not read what is in it. A decrypted copy of your disc is needed: an .iso or .chd, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too." : "PS3_GAME\\PARAM.SFO cannot be read: the copy is not complete."; return false; } std::string id = s["TITLE_ID"];
     if (id != title_id()) { f.id = id; f.message = (other_edition(s["TITLE"]) ? "This is another edition of " + game_file().title + ": " : "This is another game: ") + which(s) + ". The port is made from " + game_file().edition + ", " + title_id() + ", and works only with that one."; return false; } f.id = id; return true;
 }
 bool store_edition(const fs::path& d, Found& f) {
@@ -89,8 +93,8 @@ Found check_disc(const fs::path& p) {
     Found f; std::error_code e; if (p.empty()) return f; if (is_file(p)) {
         auto x = utf8(p.extension()); std::transform(x.begin(), x.end(), x.begin(), ::tolower); if (x == ".sfb" || x == ".sfo" || x == ".bin") { fs::path q = p.parent_path(); for (int i = 0; i < 3 && !q.empty(); i++, q = q.parent_path()) if (is_dir(q / "PS3_GAME")) return check_disc(q); }
         if (x == ".pkg") { f.message = "This is a package, not the disc. Choose the disc image or the folder with PS3_GAME."; return f; } f.image = true; Image i; if (!i.open(p)) { f.message = i.error; return f; } auto* s = i.find("PS3_GAME/PARAM.SFO"); if (!s) { f.message = "This disc image is not a PlayStation 3 disc: it has no PS3_GAME folder."; return f; }
-        std::string b((size_t)std::min<uint64_t>(s->bytes, 1 << 16), 0); if (!i.read(*s, 0, b.data(), b.size())) { f.message = "The disc image ends too early: it is not complete."; return f; } if (!about_disc(read_sfo(b), f)) { if (f.id.empty()) f.id = sfb_id(i); return f; } if (size_of(p) < i.end) { f.message = "The disc image ends too early: it is not complete."; return f; }
-        for (auto& k : game_file().samples) { auto* q = i.find(k.path); if (!q || q->bytes != k.bytes) { f.message = k.path + (q ? " has another size than on the disc" : " is missing") + ": the disc image is damaged or not complete."; return f; } } auto* q = i.find("PS3_GAME/USRDIR/EBOOT.BIN"); char m[4] = {}; if (!q || !i.read(*q, 0, m, 4) || memcmp(m, "SCE\0", 4)) { f.message = "This disc image is encrypted: this program can see that it is a PlayStation 3 disc, but not read what is in it. A decrypted copy of your disc is needed: an .iso, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too."; return f; }
+        std::string b((size_t)std::min<uint64_t>(s->bytes, 1 << 16), 0); if (!i.read(*s, 0, b.data(), b.size())) { f.message = "The disc image ends too early: it is not complete."; return f; } if (!about_disc(read_sfo(b), f)) { if (f.id.empty()) f.id = sfb_id(i); return f; } if (i.size < i.end) { f.message = "The disc image ends too early: it is not complete."; return f; }
+        for (auto& k : game_file().samples) { auto* q = i.find(k.path); if (!q || q->bytes != k.bytes) { f.message = k.path + (q ? " has another size than on the disc" : " is missing") + ": the disc image is damaged or not complete."; return f; } } auto* q = i.find("PS3_GAME/USRDIR/EBOOT.BIN"); char m[4] = {}; if (!q || !i.read(*q, 0, m, 4) || memcmp(m, "SCE\0", 4)) { f.message = "This disc image is encrypted: this program can see that it is a PlayStation 3 disc, but not read what is in it. A decrypted copy of your disc is needed: an .iso or .chd, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too."; return f; }
         for (auto& k : i.files) if (k.path.compare(0, 11, "PS3_UPDATE/")) f.bytes += k.bytes; f.at = p; f.ok = true; f.message = game_file().title + ", " + game_file().edition_short + " (" + title_id() + "): a disc image."; return f;
     }
     if (!is_dir(p)) { f.message = "This folder is not there any more."; return f; } fs::path r = p; std::string n = utf8(r.filename()); if (is_dir(r / "PS3_GAME")) {} else if (!_stricmp(n.c_str(), "PS3_GAME")) r = r.parent_path(); else if (!_stricmp(n.c_str(), "USRDIR") && !_stricmp(utf8(r.parent_path().filename()).c_str(), "PS3_GAME")) r = r.parent_path().parent_path();

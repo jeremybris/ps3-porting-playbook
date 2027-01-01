@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "game_file.h"
+struct DiscChd;
 namespace tmx::ui {
 namespace fs = std::filesystem;
 constexpr bool kFetches = true;                                       // the setup offers to download what is missing (fetch.h)
@@ -40,12 +41,13 @@ bool too_long(const fs::path& folder, size_t longest_below);          // the nam
 std::string utf8(const fs::path&);
 bool has_old_folders(const fs::path& data);                           // one of the folders that game.txt calls `renamed` is there under its old name
 std::vector<std::string> take_over_folders(const fs::path& data);     // gives them their names of today, so that nothing that an older version of the port has made is made again. What was done or could not be done, for the log. Overwrites nothing
-struct Image {                                                        // a disc image (ISO 9660, files in several pieces as PS3 discs have them)
+struct Image {                                                        // a disc image (ISO 9660, files in several pieces as PS3 discs have them), as it is or packed as a CHD (chd.h). What is in the file counts, not its name
     struct Piece { uint64_t at, bytes; }; struct File { std::string path; uint64_t bytes; std::vector<Piece> pieces; }; std::vector<File> files; std::string error;
     ~Image(); bool open(const fs::path&, bool only_head = false); const File* find(const std::string& path) const; bool read(const File&, uint64_t at, void* to, size_t bytes);
+    uint64_t size = 0;                                                // of the image; of a CHD, unpacked
     uint64_t end = 0;                                                 // where the last file ends: a shorter image is not complete. only_head: just what lies directly in the disc and in PS3_GAME, for a quick look at whose it is
 private:
-    void* handle = nullptr; bool head = false, wide = false; bool raw(uint64_t at, void* to, size_t bytes); bool folder(uint32_t sector, uint32_t bytes, const std::string& path, int depth);
+    void* handle = nullptr; DiscChd* chd = nullptr; bool head = false, wide = false; void close(); bool raw(uint64_t at, void* to, size_t bytes); bool folder(uint32_t sector, uint32_t bytes, const std::string& path, int depth);
 };
 // What the texts say about the game: all of it comes from game.txt
 const std::string& title_id(); std::string update_number(), system_number();      // "1.23", "4.56"

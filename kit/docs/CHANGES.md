@@ -1,5 +1,29 @@
 # What changed in the kit
 
+## 1 January 2027: a disc image packed as `.chd` is taken like an `.iso`
+Written by an AI (Claude). Asked for by the owner, after RPCS3 learned it (https://github.com/RPCS3/rpcs3/pull/19459). The same library and commit as there: libchdr, `third_party/libchdr`.
+- **Both setups find and read it by themselves:** in the one folder, chosen by hand, dropped on the window, or where RPCS3 has noted it. It is read as it is, nothing is unpacked beside it. `launcher/src/chd.c` is the only way to the library; `Image` (`sources.cpp`) and `Iso` (`ps3.py`) use it. What is in the file counts, not its name.
+- **What is taken:** version 5, as `chdman createdvd` makes it from a decrypted image, with any of its ways of packing. **What is refused, with a sentence:** a CHD of a CD or a hard disk, one that is only the difference to another, a damaged one. Encrypted images are refused as before. Every block is checked against its sum.
+- **For a finished port:** build the setup again. A game with its own `launcher/packaging/LICENCES.txt` has to name libchdr there. RecompLauncher hears of `.chd` through `make_manifest.py`. The Linux setup needs `libdiscchd.so` beside `ps3.py` (`LINUX_SETUP.md`).
+- **`tools/chd_to_iso.py IN.chd OUT.iso`** unpacks one for the work on a new port and compares all of it with the sum in its head.
+- Speed: about 60 MB a second on one thread, so a disc of 25 GB takes some seven minutes, more than an `.iso` on a fast drive.
+- Tests: `disc_names` (made-up CHDs with every way of packing, 100 damaged ones, ten planted mistakes) and `linux_setup/tests/find_test.py`. A real CHD of 2.7 GB came out right, byte for byte.
+
+## 1 January 2027: a copy of the disc that lacks a file can be played
+Written by an AI (Claude). Asked for by the owner: support damaged copies, as before `needed`, but with a way around what is missing.
+- **`borrowed = OTHER > PATH` and `blank = LENGTH PATH`** in `[disc]` of `game.txt` (`GameFile::stand_ins`, `stand_in.h`): what the game gets for a file that the player's copy lacks. Another file of the disc, or zeros. `files.cpp` makes it up while the game reads, so nothing is written to the disk. The log names each one. Only files that `game.txt` names: for any other one the game still hears that it is missing.
+- **The setup says what is missing and goes on.** It refuses a copy only for a `needed` file, or when nothing that could take the place is there either. If it finds several copies of the game, a whole one comes first, then the one that lacks the fewest files. Without a window (`--prepare`) it prints the same words.
+- **A file with one dot in its name** (`VOICE_ENGLISH.PWS` for `VOICE.ENGLISH.PWS`) is read under that name now. Before, the copy was refused.
+- **From an incomplete copy to a whole one.** Some games copy files to the hard disk and compare them with the disc at each start; they call their data broken after such a change and end. `forget_old_copies` (`files.cpp`, asked in `cellGameDataCheckCreate`) deletes what was copied when a file with a stand-in is another one now, and the game copies anew. Test: `oldcopies`.
+- **An empty file counts as missing**, if `game.txt` names it: a copy that broke off leaves such files, and a game that copies its files to the hard disk may wait for ever on a length of 0.
+- **What we learned:** zeros of the right length were right for sound. Silent MP3 was not: the game never got into the level. Zeros have a price: MultiStream says "could not be decoded" (what = 5) for every piece, also for a voice that the game has just closed, and then without an owner. The game looked into it and crashed in about one of seven short runs. The port leaves such a message out (a function in `hooks.txt`). So play several times, not once.
+- Tests: `disc_names` (setup) and `standins` (`tests/system`, what the game reads), both with planted mistakes. Tried in one game, in hidden runs.
+
+## 1 January 2027: how to find waits for the card, in the guides
+Written by an AI (Claude). No code. The places that a game can name (`scratch_memory`, `late_pixels`, `fence_pixels`, `chip_alone`) stood in `gpu.h` only. Now `INTERFACE.md` lists them with what each asks of the game, `PLAYBOOK.md` step 9 says how to find them, and `LESSONS.md` 10.9 and 10.10 what they won, and what won nothing.
+
+## 31 December 2026: small numbers for the processor without waiting for the card, and vibration that a port adds itself
+Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do. Most of it is cured by `scratch_memory`, the rest by the first point here; races went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
 ## 31 December 2026: effects that lie one over the other, and small numbers for the processor, without waiting for the card
 Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do; without that a race went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
 - **`gpu::passing_from`, `passing_to`**, off unless a game names a piece of graphics memory where small pictures of effects and shadow maps are used up before one of another shape is drawn over them: the old one is neither saved nor brought to the new one. Copies and textures still get the right bytes. Only for memory that nothing but drawing writes. `TMX_PASSING=0` switches it off, `=FROM:TO` tries another piece. Test: `surfaces`.
