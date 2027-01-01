@@ -18,6 +18,7 @@ What a player of our first port does, how it is built, and how you give your own
 3. **Press INSTALL.** For our first game it usually takes 5 to 15 minutes. It can be stopped and goes on later. Then the game starts, and from then on the program opens the game at once.
 
 4. **DLC?** Put its packages (.pkg) or unpacked folders into the folder `updates or DLC` beside the installed program. The game takes them in at its next start, each one once; RPCS3 unpacks them, unseen. An update belongs into the folder of step 1: the game is made from it, and one that changes the game's program cannot be added afterwards. The program says so then.
+   **Is it installed in RPCS3 already?** Then nothing has to be put anywhere. The setup looks into the folder `dev_hdd0` of the RPCS3s on this PC by itself and takes updates, DLC and their licences for this game from it, now and at every later start. Another one can be chosen in the line "RPCS3's hard disk", or none ("Leave out"). It is only read.
 
 That's all. No command line, no Python, no compiler to install, no folders to choose.
 

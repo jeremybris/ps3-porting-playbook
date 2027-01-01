@@ -1,5 +1,6 @@
 #include "sources.h"
 #include "stand_in.h"
+#include "../../runtime/src/rpcs3_drive.h"
 #include "chd.h"
 #include <algorithm>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <bcrypt.h>
 #include <shlobj.h>
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "advapi32.lib")
 namespace tmx::ui {
 const std::string& title_id() { return game_file().title_id; } std::string update_number() { return short_version(with_update().update_version); } std::string system_number() { return short_version(game_file().system_version); }
 std::string in_words(size_t n) { static const char* const w[] = { "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" }; return n < std::size(w) ? w[n] : std::to_string(n); }
@@ -19,6 +21,7 @@ std::string utf8(const fs::path& p) { auto u = p.u8string(); return { u.begin(),
 static bool slurp(const fs::path& p, std::string& o, size_t most = 1 << 20) { HANDLE h = CreateFileW(far_name(p).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) return false; o.resize(most); DWORD n = 0; bool ok = ReadFile(h, o.data(), (DWORD)most, &n, nullptr); o.resize(n); CloseHandle(h); return ok; }
 static uint64_t size_of(const fs::path& p) { std::error_code e; auto n = fs::file_size(far_name(p), e); return e ? 0 : n; }
 static bool is_file(const fs::path& p) { std::error_code e; return fs::is_regular_file(far_name(p), e); } static bool is_dir(const fs::path& p) { std::error_code e; return fs::is_directory(far_name(p), e); }
+static bool ends_in(const fs::path& p, const char* x) { return !_stricmp(utf8(p.extension()).c_str(), x); }
 static uint32_t le(const void* p, int n) { uint32_t v = 0; memcpy(&v, p, n); return v; }
 std::map<std::string, std::string> read_sfo(const std::string& b) {
     std::map<std::string, std::string> r; if (b.size() < 20 || memcmp(b.data(), "\0PSF", 4)) return r; uint32_t keys = le(&b[8], 4), data = le(&b[12], 4), n = le(&b[16], 4);
@@ -102,8 +105,18 @@ static bool not_all_there(const char* copy, Found& f, const std::function<bool(c
     if (other.empty() && blank.empty()) return true; f.warning = true; f.help = "You can go on. For the whole game, copy your disc again."; f.message = std::string("The ") + copy + " is not complete, but the game can be played.";
     if (!other.empty()) f.message += " Another file of the disc takes the place of " + other + "."; if (!blank.empty()) f.message += " What is in these files will be missing in the game: " + blank + "."; return true;
 }
+static Found check_installed(const fs::path& p) {                     // GameFile::on_hard_disk: a game of the PlayStation Store, as RPCS3 has installed it. The same folder holds its update and DLC, if there are any
+    Found f; if (p.empty()) return f; std::vector<fs::path> places; if (is_file(p)) { if (ends_in(p, ".pkg")) { f.message = "This is a package. Let RPCS3 install it (File, Install Packages), and choose RPCS3's hard disk: the folder dev_hdd0."; return f; } for (fs::path q = p.parent_path(); places.size() < 3 && !q.empty(); q = q.parent_path()) places.push_back(q); } else if (!is_dir(p)) { f.message = "This folder is not there any more."; return f; } else places = { p, p / title_id() };
+    if (!_stricmp(utf8(p.filename()).c_str(), "USRDIR")) places.push_back(p.parent_path()); if (const fs::path d = drive_at(p); !d.empty()) places.push_back(d / "game" / title_id());
+    for (auto& r : places) {
+        std::string b; if (!slurp(r / "PARAM.SFO", b)) continue; auto s = read_sfo(b); if (s["TITLE_ID"] != title_id()) { if (f.message.empty() && r == p) f.id = s["TITLE_ID"], f.message = (other_edition(s["TITLE"]) ? "This is another edition of " + game_file().title + ": " : "This is another game: ") + which(s) + ". The port is made from " + game_file().edition + ", " + title_id() + ", and works only with that one."; continue; } f = {}; f.id = title_id();
+        if (!rt::on_disk_whole(s["CATEGORY"])) { f.message = "This is what belongs to a disc, not the game itself. The port is made from " + game_file().edition + ", " + title_id() + ", as the PlayStation Store has it."; return f; } if (too_long(r, (size_t)game_file().longest_name)) { f.message = kTooLong; return f; }
+        for (auto& k : game_file().samples) if (size_of(r / fs::u8path(k.path)) != k.bytes) { f.message = k.path + (is_file(r / fs::u8path(k.path)) ? " has another size than in the version that the port was made from" : " is missing") + ". Let RPCS3 install the game and its last update again."; return f; } if (!is_file(r / "USRDIR/EBOOT.BIN")) { f.message = "USRDIR\\EBOOT.BIN is missing: the game is not complete. Let RPCS3 install it again."; return f; }
+        if (!not_all_there("copy", f, [&](const std::string& x) { return size_of(r / fs::u8path(x)) > 0; })) return f; f.at = r; f.ok = true; if (!f.warning) f.message = game_file().title + ", " + game_file().edition_short + " (" + title_id() + "): installed."; return f; }
+    if (f.message.empty()) f.message = "The game is not in this folder. Choose the folder " + title_id() + " in dev_hdd0\\game, or RPCS3's folder."; return f;
+}
 Found check_disc(const fs::path& p) {
-    Found f; std::error_code e; if (p.empty()) return f; if (is_file(p)) {
+    if (game_file().on_hard_disk()) return check_installed(p); Found f; std::error_code e; if (p.empty()) return f; if (is_file(p)) {
         auto x = utf8(p.extension()); std::transform(x.begin(), x.end(), x.begin(), ::tolower); if (x == ".sfb" || x == ".sfo" || x == ".bin") { fs::path q = p.parent_path(); for (int i = 0; i < 3 && !q.empty(); i++, q = q.parent_path()) if (is_dir(q / "PS3_GAME")) return check_disc(q); }
         if (x == ".pkg") { f.message = "This is a package, not the disc. Choose the disc image or the folder with PS3_GAME."; return f; } f.image = true; Image i; if (!i.open(p)) { f.message = i.error; return f; } auto* s = i.find("PS3_GAME/PARAM.SFO"); if (!s) { f.message = "This disc image is not a PlayStation 3 disc: it has no PS3_GAME folder."; return f; }
         std::string b((size_t)std::min<uint64_t>(s->bytes, 1 << 16), 0); if (!i.read(*s, 0, b.data(), b.size())) { f.message = "The disc image ends too early: it is not complete."; return f; } if (!about_disc(read_sfo(b), f)) { if (f.id.empty()) f.id = sfb_id(i); return f; } if (i.size < i.end) { f.message = "The disc image ends too early: it is not complete."; return f; }
@@ -117,7 +130,6 @@ Found check_disc(const fs::path& p) {
     f.at = r; f.ok = true; if (!f.warning) f.message = game_file().title + ", " + game_file().edition_short + " (" + title_id() + "): a folder."; return f;
 }
 // ---- the update, installed (a folder with PARAM.SFO) or still in its packages (packages.cpp)
-static bool ends_in(const fs::path& p, const char* x) { return !_stricmp(utf8(p.extension()).c_str(), x); }
 static std::string versions(std::vector<std::string> v) { for (auto& x : v) x = short_version(x); return listed(v); } static std::string all_versions() { std::vector<std::string> v; for (auto& p : with_update().packages) v.push_back(p.version); return versions(v); }
 static bool one_package() { return with_update().packages.size() < 2; }
 static Found check_packages(const fs::path& p) {                      // empty message: there are none of ours
@@ -151,9 +163,18 @@ static const char* const kRpcs3Folders[] = { "", "rpcs3", "Emulators", "Emulator
 std::vector<fs::path> usual_places() {
     std::vector<fs::path> places; auto known = [&](REFKNOWNFOLDERID id) { PWSTR w = nullptr; if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &w))) places.push_back(w); CoTaskMemFree(w); }; known(FOLDERID_Desktop); known(FOLDERID_Documents); known(FOLDERID_Downloads); known(FOLDERID_ProgramFiles); known(FOLDERID_LocalAppData); known(FOLDERID_Profile); wchar_t d[] = L"A:\\"; DWORD drives = GetLogicalDrives(); for (int i = 0; i < 26; i++) { d[0] = L'A' + i; if (drives >> i & 1 && GetDriveTypeW(d) == DRIVE_FIXED) places.push_back(d); } return places;
 }
-fs::path rpcs3_of_player(const std::vector<fs::path>& places, const fs::path& not_below) {
+// Windows notes the name of every program that a user starts, with the way to it. Of that list only the entries that end in rpcs3.exe are looked at: so one in an unusual folder is found too
+static std::vector<fs::path> started_before() {
+    std::vector<fs::path> v; HKEY k; if (getenv("TMX_LOOK_ONLY_HERE") || RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache", 0, KEY_READ, &k)) return v; static const std::wstring end = L"\\rpcs3.exe.friendlyappname"; std::vector<wchar_t> n(16384);
+    for (DWORD i = 0;; i++) { DWORD l = (DWORD)n.size(); if (const LSTATUS r = RegEnumValueW(k, i, n.data(), &l, nullptr, nullptr, nullptr, nullptr); r == ERROR_MORE_DATA) continue; else if (r) break; const std::wstring s(n.data(), l); if (s.size() > end.size() && !_wcsicmp(s.c_str() + s.size() - end.size(), end.c_str())) v.push_back(s.substr(0, s.size() - end.size())); } RegCloseKey(k); return v;
+}
+std::vector<fs::path> all_rpcs3(const std::vector<fs::path>& places, const fs::path& not_below) {
     std::error_code e; std::vector<fs::path> v; auto add = [&](const fs::path& d) { const fs::path x = d / "rpcs3.exe"; if (!is_file(x)) return; if (!not_below.empty()) { const std::wstring a = fs::absolute(x, e).lexically_normal().wstring(), b = (fs::absolute(not_below, e).lexically_normal() / "").wstring(); if (a.size() > b.size() && !_wcsnicmp(a.c_str(), b.c_str(), b.size())) return; } if (std::none_of(v.begin(), v.end(), [&](auto& y) { std::error_code w; return fs::equivalent(x, y, w); })) v.push_back(x); };
     for (auto& p : places) for (const char* n : kRpcs3Folders) add(p / n); for (auto& p : places) for (auto i = fs::directory_iterator(p, fs::directory_options::skip_permission_denied, e); !e && i != fs::directory_iterator(); i.increment(e)) if (std::error_code w; !_wcsnicmp(i->path().filename().c_str(), L"rpcs3", 5) && i->is_directory(w)) add(i->path());
+    for (auto& d : started_before()) add(d); return v;
+}
+fs::path rpcs3_of_player(const std::vector<fs::path>& places, const fs::path& not_below) {
+    std::error_code e; const std::vector<fs::path> v = all_rpcs3(places, not_below);
     fs::path best; auto newest = fs::file_time_type::min(); for (auto& x : v) for (auto i = fs::directory_iterator(rpcs3_drive(x, "/dev_hdd0/") / "home", e); !e && i != fs::directory_iterator(); i.increment(e)) { std::error_code w; for (auto k = fs::directory_iterator(i->path() / "savedata", w); !w && k != fs::directory_iterator(); k.increment(w)) if (!_wcsnicmp(k->path().filename().c_str(), fs::u8path(title_id()).c_str(), 9) && is_file(k->path() / "PARAM.SFO")) { std::error_code t; if (const auto when = fs::last_write_time(k->path() / "PARAM.SFO", t); !t && (best.empty() || when > newest)) best = x, newest = when; } }
     if (best.empty() && !v.empty()) best = v[0]; return best.lexically_normal().make_preferred();
 }
@@ -162,9 +183,29 @@ fs::path find_rpcs3(const std::vector<fs::path>& beside) {
     for (fs::path p : beside) for (int i = 0; i < 6 && !p.empty(); i++) { if (auto r = look(p); !r.empty()) return r; for (const char* n : { "rpcs3", "RPCS3" }) if (auto r = look(p / n); !r.empty()) return r; if (p == p.root_path()) break; p = p.parent_path(); }
     if (getenv("TMX_LOOK_ONLY_HERE")) return any;                     // tests: not what else is on this PC
     const std::vector<fs::path> places = usual_places(); std::error_code e; for (auto& p : places) for (const char* n : kRpcs3Folders) if (auto r = look(p / n); !r.empty()) return r;
-    for (auto& p : places) for (auto i = fs::directory_iterator(p, fs::directory_options::skip_permission_denied, e); !e && i != fs::directory_iterator(); i.increment(e)) if (std::error_code w; utf8(i->path().filename()).size() < 80 && !_strnicmp(utf8(i->path().filename()).c_str(), "rpcs3", 5) && i->is_directory(w)) if (auto r = look(i->path()); !r.empty()) return r; 
-    return any;
+    for (auto& p : places) for (auto i = fs::directory_iterator(p, fs::directory_options::skip_permission_denied, e); !e && i != fs::directory_iterator(); i.increment(e)) if (std::error_code w; utf8(i->path().filename()).size() < 80 && !_strnicmp(utf8(i->path().filename()).c_str(), "rpcs3", 5) && i->is_directory(w)) if (auto r = look(i->path()); !r.empty()) return r;
+    for (auto& d : started_before()) if (auto r = look(d); !r.empty()) return r; return any;
 }
+// ---- RPCS3's hard disk
+fs::path drive_at(const fs::path& given) {
+    if (given.empty()) return {}; std::error_code e; auto clean = [](fs::path p) { p = p.lexically_normal(); if (!p.has_filename() && p != p.root_path()) p = p.parent_path(); return p; }; auto of = [&](const fs::path& exe) { const fs::path d = clean(rpcs3_drive(exe, "/dev_hdd0/")); return is_dir(d) ? d : fs::path(); };
+    fs::path p = clean(given); if (is_file(p)) { if (!_wcsicmp(p.filename().c_str(), L"rpcs3.exe")) return of(p); p = p.parent_path(); } if (!is_dir(p)) return {}; if (is_file(p / "rpcs3.exe")) return of(p / "rpcs3.exe");
+    fs::path q = p; for (int i = 0; i < 5 && !q.empty(); i++, q = q.parent_path()) { if (!_wcsicmp(q.filename().c_str(), L"dev_hdd0")) return q; if (q == q.root_path()) break; } if (is_dir(p / "dev_hdd0")) return p / "dev_hdd0";
+    q = p; for (int i = 0; i < 5 && !q.empty(); i++, q = q.parent_path()) { if (is_dir(q / "game") && is_dir(q / "home/00000001")) return q; if (q == q.root_path()) break; } return {};      // under another name: RPCS3 takes any folder for it (Virtual File System in its menu)
+}
+Drive look_at_drive(const fs::path& d) {
+    Drive r; r.at = d; if (d.empty()) return r; const GameFile& own = with_update(); std::error_code e, x; for (auto i = fs::directory_iterator(d / "game", fs::directory_options::skip_permission_denied, e); !e && i != fs::directory_iterator(); i.increment(e)) {
+        std::string b; const fs::path p = i->path(); if (!slurp(p / "PARAM.SFO", b)) continue; auto s = read_sfo(b); if (s["TITLE_ID"] != title_id() || s["CATEGORY"] == "DG") continue; if (rt::on_disk_whole(s["CATEGORY"])) { r.game |= game_file().on_hard_disk() && is_file(p / "USRDIR/EBOOT.BIN"); continue; } if (!rt::from_package(p)) continue;
+        if (!_stricmp(utf8(p.filename()).c_str(), title_id().c_str()) && !s["APP_VER"].empty()) r.update = s["APP_VER"], r.fits = own.has_update && r.update == own.update_version; else r.content++; }
+    e.clear(); std::string id = title_id(); for (auto u = fs::directory_iterator(d / "home", fs::directory_options::skip_permission_denied, e); !e && u != fs::directory_iterator(); u.increment(e)) { x.clear(); for (auto i = fs::directory_iterator(u->path() / "exdata", fs::directory_options::skip_permission_denied, x); !x && i != fs::directory_iterator(); i.increment(x)) { std::error_code w; if (ends_in(i->path(), ".rap") && i->file_size(w) == 16 && !w && utf8(i->path().filename()).find(id) != std::string::npos) r.licences++; } } return r;
+}
+Found check_drive(const fs::path& p) {
+    Found f; if (p.empty()) { f.ok = true; return f; } const fs::path at = drive_at(p); if (at.empty()) { f.message = "RPCS3's hard disk was not found here."; f.help = "It is the folder dev_hdd0, mostly beside rpcs3.exe. RPCS3's own folder can be chosen too."; return f; }
+    const Drive d = look_at_drive(at); f.at = at; f.ok = true; std::vector<std::string> v; if (d.game) v.push_back("the game itself"); if (!d.update.empty()) v.push_back("update " + short_version(d.update)); if (d.content) v.push_back(d.content > 1 ? in_words((size_t)d.content) + " folders with DLC" : "one folder with DLC"); if (d.licences) v.push_back(d.licences > 1 ? in_words((size_t)d.licences) + " licences" : "one licence");
+    if (v.empty()) { f.warning = true; f.message = "Nothing is installed in it for this game (" + title_id() + ")."; f.help = "You can go on. What RPCS3 installs later is taken from there when the game starts."; return f; }
+    f.message = "For this game it has " + listed(v) + ". It is only read."; if (!d.update.empty() && !d.fits) f.warning = true, f.help = "The port is made " + (with_update().has_update ? "with update " + update_number() : std::string("from the game without an update")) + ": update " + short_version(d.update) + " is not used, nor DLC that lies in the same folder."; return f;
+}
+fs::path find_drive(const std::vector<fs::path>& rpcs3s) { fs::path any; for (auto& x : rpcs3s) if (const Drive d = look_at_drive(drive_at(x)); d.any()) { if (d.fits || d.game) return d.at; if (any.empty()) any = d.at; } return any; }
 static Found check_plain(const fs::path& dir, const GameFile& own, Decrypted d, Decrypted* out) {      // a folder with files that are decrypted already, those of this version
     Found f; std::vector<std::string> names; for (auto* x : own.plain()) names.push_back(utf8(fs::u8path(x->file).filename()));
     bool other = false; for (size_t i = 0; auto* x : own.plain()) {

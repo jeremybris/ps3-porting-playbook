@@ -28,6 +28,7 @@ Every script is started in the folder of the game (or `PORT_GAME` names it). The
 | `launcher/packaging` | `README.txt` for the players, `LICENCES.txt` | only a release needs the first one |
 | `kit.txt` | the way to the kit, for the game's own tests | yes, if there are none |
 | `updates or DLC` | the player's packages and folders, added to the game at the next start (`runtime/src/brought.cpp`) | made |
+| `dev_hdd0` of the player's RPCS3 | the same from what RPCS3 has installed for this game; only read (`runtime/src/rpcs3_drive.h`) | the player's |
 | `exe/game`, `exe/system` | the player's decrypted programs and system libraries, at the places that `game.txt` names | no |
 | `generated`, `build` | made from them. `build/made` is made out of `game.txt` by every script | made |
 
@@ -73,6 +74,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python ../kit/tests/ppu/device_test.py      (loads and stores that patches.txt marks with `device`; needs build/tools/ppu.exe)
     python ../kit/tests/ppu/row_test.py         (jumps into a row of stores; needs build/tools/ppu.exe)
     python tests/brought/brought_test.py        (saved games in their own folder, and the folder "updates or DLC"; --mutate, --rpcs3 RPCS3.EXE; Windows)
+    python tests/rpcs3_drive/rpcs3_drive_test.py   (the hard disk of the player's RPCS3, and games that lie on it as a whole; --mutate; Windows)
     python tests/starter/starter_test.py        (the program of tools/make_exe.py: made and started for a made-up game; Windows)
     python ../kit/tests/ppu/barrier_test.py    (a store, a barrier and a load on two threads; needs build/tools/ppu.exe)
     python ../kit/tests/ppu/scratch_test.py    (registers that nobody reads any more stay out of memory, `scratch` in game.txt: traps, hooks, patches, system calls; needs build/tools/ppu.exe)

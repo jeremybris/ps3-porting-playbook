@@ -17,11 +17,11 @@ careful_waits = yes                              ; loops that wait through a fun
 ; profile = code.profdata                       ; how often each part of the translated program runs: see INTERFACE.md
 
 [program main]                                   ; the first program is the one that starts
-start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN      ; with an update that brings the program: /dev_hdd0/game/TITLE_ID/USRDIR/EBOOT.BIN
+start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN      ; with an update that brings the program, or for a game of the PlayStation Store, which has no disc: /dev_hdd0/game/TITLE_ID/USRDIR/EBOOT.BIN
 file = exe/game/EBOOT.elf                        ; the decrypted program
 sha1 = 0123456789abcdef0123456789abcdef01234567
 bytes = 1
-from = disc PS3_GAME/USRDIR/EBOOT.BIN            ; where the encrypted one lies: disc, update or system
+from = disc PS3_GAME/USRDIR/EBOOT.BIN            ; where the encrypted one lies: disc, update or system. PlayStation Store: disc USRDIR/EBOOT.BIN
 code = generated/ppu
 spu = exe/game/spu
 ; hooks = hooks.txt
