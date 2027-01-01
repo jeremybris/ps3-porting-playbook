@@ -39,6 +39,14 @@ try:
     with open(G / NAME, 'rb'): code, said = make()
     say(code != 0 and 'could not be replaced' in said and (G / NAME).read_bytes() == before, 'one that is in use is left alone, and that is said', said)
     (G / NAME).rename(T / 'ours.exe'); (G / NAME).write_bytes(b'MZ of somebody else'); code, said = make(); say(code != 0 and 'left alone' in said and (G / NAME).read_bytes() == b'MZ of somebody else', 'a program that it did not make is left alone', said); (T / 'ours.exe').replace(G / NAME)
+    # two versions: which program is started
+    s = (G / 'game.txt').read_text('utf8'); main = s[s.index('[program main]'):s.index('[system]')].replace('exe/game/', 'exe/update/').replace('generated/ppu', 'generated/ppu_update').replace('from = disc PS3_GAME/', 'from = update '); (G / 'game_update.txt').write_text(main + '\n[update]\nversion = 01.10\nmust_have = 5 USRDIR/EBOOT.BIN\nmust_have = 3 USRDIR/more/a.dat\n', 'utf8')
+    code, said = make(); say(code == 0, 'made for two versions', said); U = G / 'build/runtime_update'; O = G / 'build/runtime'
+    def which(**more): r, x = start(G, **more); return 'update' if Path(dict(x).get('path', '')).parent == U else 'disc' if Path(dict(x).get('path', '')).parent == O else (r, x)
+    def put(at, *left_out, size=5): [(f.parent.mkdir(parents=True, exist_ok=True), f.write_bytes(bytes(n))) for f, n in ((at / 'USRDIR/EBOOT.BIN', size), (at / 'USRDIR/more/a.dat', 3)) if f.name not in left_out]
+    put(G / 'game/update'); say(which() == 'disc', 'the program with the update is not built: the other one', which()); U.mkdir(); shutil.copy(O / 'tmx.exe', U / 'tmx.exe'); say(which() == 'update', 'the update is in the game', which()); say(which(TMX_GAME_VERSION='disc') == 'disc', 'somebody wants the disc alone')
+    shutil.rmtree(G / 'game/update'); say(which() == 'disc', 'no update', which()); say(which(TMX_GAME_VERSION='update') == 'update', 'somebody wants the update'); C = G / 'updates or DLC/a b/BLUS00000'; put(C); say(which() == 'update', 'the update waits among the packages', which())
+    shutil.rmtree(C.parent); put(C, 'a.dat'); say(which() == 'disc', 'half an update is none', which()); put(C, size=6); say(which() == 'disc', 'another update is none', which()); shutil.rmtree(C.parent)
     M = T / 'moved'; G.rename(M); r, x = start(M); say(r == 0 and dict(x).get('folder') == str(M), 'the whole folder can be moved', (r, x))
 finally:
     shutil.rmtree(T, ignore_errors=True)

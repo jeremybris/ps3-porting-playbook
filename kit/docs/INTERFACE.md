@@ -121,6 +121,15 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 | `must_have` | any | length and path of a file that the installed update has |
 | `package` | any | version, length and SHA-1 of a package of the update, oldest first |
 
+**An update that the game can do without: `game_update.txt`.** With `[update]` in `game.txt` every player needs the update. If the game also runs without it, `game.txt` stays the version of the disc, and `game_update.txt` beside it says what is different with the update: `[update]`, and whole sections that take the place of those with the same head (`[program ...]`, `[spu]`). Files, `code` and `spu` of its programs need names of their own (`exe/update/...`, `generated/ppu_update`), and so do its lists (`hooks_101.txt`): a player can change from one to the other. The package for players holds one program and two recipes (`prepare.txt`, `prepare_update.txt`). The setup makes the version that fits the player's files, asks at a later start when the update was put into `updates or DLC`, and can leave it out again.
+
+- In C++: `plays_update()` says which version runs, `can_update()` whether there are two (`runtime/src/game_file.h`). Addresses in the game's program belong into a table with a column for each; choose it in `code_ready`, the first moment when the version is certain.
+- `parts.inc`, `spu_natives.inc`, `pictures.inc` and `launcher_names.h` are compiled into the one program and have to be the same for both; `game_file.py made` stops if they are not.
+- `PORT_UPDATE=1` lets the scripts and the program built with it work with the version with the update. `TMX_GAME_VERSION=disc` or `update` says it to a program that has both.
+- While you work on the port both programs can lie beside each other: `PORT_UPDATE=1` with `TMX_GEN=generated/spu_update`, `TMX_GAME_OUT=build/game_update`, `TMX_SPU_OUT=build/spu_update` and `TMX_OUT=build/runtime_update` (for `build_spu.py`: `TMX_OUT=build/spu_update`). The start program of `tools/make_exe.py` takes `build/runtime_update/tmx.exe` if it is there and the update lies in `game/update` or `updates or DLC`, known by the files and lengths of `must_have`; else `build/runtime/tmx.exe`. Not both builds at once: they share `build/made`.
+- Without `package` lines one package of the right version is taken that needs no other one before it.
+- Tests: `tests/game_file/two_versions_test.py [--mutate]`.
+
 #### [disc], once
 
 | Name | How often | What it is for |

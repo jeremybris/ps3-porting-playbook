@@ -1,6 +1,7 @@
 // What a game adds to the runtime: one struct of functions. The game fills in what it has (a source of its own with `static const bool on = [] { game.flip = ...; return true; }();`), before main begins;
 // everything may be missing, and then the runtime does without. What a game says in words and numbers is in its game.txt (game_file.h). The runtime never names a game and includes none of its headers.
 #pragma once
+#include "licence.h"
 #include <atomic>
 #include <tmx/ppu.h>
 #include <span>

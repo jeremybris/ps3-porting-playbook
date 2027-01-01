@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 1 January 2027: the program of a port on this PC picks the version with the update by itself
+Written by an AI (Claude). For a port whose game runs with and without its update (`game_update.txt`).
+- **`tools/make_exe.py`, `launcher/starter`:** with a second program in `build/runtime_update` the start program looks for the update, in `game/update` and in `updates or DLC` (also some folders deep), by the files and lengths of `must_have`. There: the version with the update. Not there, only half or another one: the version of the disc. `TMX_GAME_VERSION` decides instead. Make the start program anew after a change of `must_have`.
+- **`translate_game.py` takes `TMX_GEN`**, as `build_spu.py` does, so that the SPU programs of the two versions do not overwrite each other. How to build both: `INTERFACE.md`, "An update that the game can do without".
+- **An update folder that was refused or deleted comes back** (`brought.cpp`): the version with the update takes the right one out of `updates or DLC` whenever the game has none. Before, a folder that the version of the disc had refused was never looked at again. A port without a setup no longer speaks of the Shift key.
+- **Who leaves the update out in the setup is not asked about it at once** (`app.cpp`, `update_not_wanted`), and the game does not say again that it was not added. Another update is still spoken of.
+- Tests: `tests/starter/starter_test.py`, `tests/brought/brought_test.py --mutate`.
+
 ## 1 January 2027: a disc image packed as `.chd` is taken like an `.iso`
 Written by an AI (Claude). Asked for by the owner, after RPCS3 learned it (https://github.com/RPCS3/rpcs3/pull/19459). The same library and commit as there: libchdr, `third_party/libchdr`.
 - **Both setups find and read it by themselves:** in the one folder, chosen by hand, dropped on the window, or where RPCS3 has noted it. It is read as it is, nothing is unpacked beside it. `launcher/src/chd.c` is the only way to the library; `Image` (`sources.cpp`) and `Iso` (`ps3.py`) use it. What is in the file counts, not its name.
@@ -40,6 +48,16 @@ Written by an AI (Claude). Found in a game that keeps its programs in packed fil
 - **`programs_met` holds each program once.** During that search the first draws met their programs again, and each start added them once more. A file that has them several times is cleaned the next time it is written.
 - **Keeping them no longer holds up a draw:** they are compared and packed without the lock that a draw needs, and not each with each.
 - **The pipelines made in play are written less often as their file grows:** not more than 4 MB for each second. The whole file is written each time, and it had grown to 160 MB. What comes meanwhile is kept later, or at the end.
+
+## 30 December 2026: one package for a game with and without its update
+Written by an AI (Claude). Found in a shooter of 2012 whose update most players do not have.
+- **`game_update.txt`** beside `game.txt`: the same port made from the update. One program and one package hold both, and the player's files decide which one the setup makes (`docs/INTERFACE.md`, `[update]`). A port without that file is made as before.
+- **The setup.** The update is an optional line with "Leave out" beside it. It is found when RPCS3 has it installed or when it lies in `updates or DLC`; the search goes on for 4 s when only the update is missing. Put there later, it is offered once at the next start. With RecompLauncher the input is optional: what is picked or lies in `updates or DLC` is used, one that is only installed in RPCS3 is named and not used.
+- **Program and code of different versions** ended before with "jump to an address without a function, ctr 0". `main.cpp` compares the entry of the EBOOT with the one of the translated code and says what is wrong.
+- **DLC that needs a bought licence** is left out, and the player is told, in a game that sets `locked_dlc_left_out` (`runtime/src/licence.h`): when it comes from `updates or DLC`, and when the setup or Repair copies an update. For a game that calls such files damaged at every start.
+- recomplauncher.json: the flag and its file are one argument (`--update={input:update}`), because the update may be missing, and there is a button for the folder `updates or DLC`.
+- `check_release.py` looks at every recipe in the package: its list of native loops, and that every list it names is packed.
+- Not tried: a real package of such an update (.pkg), only made-up heads. Not tried in RecompLauncher itself, only started as it does.
 
 ## 30 December 2026: HDR for a game that keeps its scene in one place of graphics memory
 Written by an AI (Claude). Tested without a real HDR display (`TMX_HDR_PRETEND=1`).
