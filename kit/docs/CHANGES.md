@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 31 December 2026: a game that opens its programs itself: fewer waits at the start and while it saves
+Written by an AI (Claude). Found in a game that keeps its programs in packed files of its own form and hands each one over when it opens it (`program_opened`).
+- **What earlier runs met is read before the game program is searched** (`fill`). The search for programs without a head looked for all of them, found none, and took 2.5 s; until it was over nothing was prepared and every draw made its pipeline itself, about a tenth of a second each. Test: `opened`, start `twice`.
+- **Such a program is prepared before everything else:** before what waits from the start, and before the exact pipelines of draws that have a stand-in already.
+- **`programs_met` holds each program once.** During that search the first draws met their programs again, and each start added them once more. A file that has them several times is cleaned the next time it is written.
+- **Keeping them no longer holds up a draw:** they are compared and packed without the lock that a draw needs, and not each with each.
+- **The pipelines made in play are written less often as their file grows:** not more than 4 MB for each second. The whole file is written each time, and it had grown to 160 MB. What comes meanwhile is kept later, or at the end.
+
 ## 31 December 2026: games that look for each other by broadcast
 Written by an AI (Claude), for a game with a LAN mode of its own.
 - **A packet to everybody** (255.255.255.255, or 10.88.255.255; the socket needs SO_BROADCAST) goes to all neighbours as `NET_ALL` and to the console's own sockets. Before, it failed with ENETUNREACH, so such a game found nobody. Tests: `onlinenet`, `onlinenumbers`.
