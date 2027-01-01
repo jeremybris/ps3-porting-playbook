@@ -31,6 +31,10 @@ static void memory_net(Ppu& c) {
         CHECK(!L(connect, s, address(NEIGHBOUR, 7001), 16)); net_in(NEIGHBOUR + 1, 7001, 7000, "no", 2); net_in(NEIGHBOUR, 7002, 7000, "no", 2); net_in(NEIGHBOUR, 7001, 7000, "yes", 3); CHECK(L(recv, s, buf, 256, 0x80) == 3 && !memcmp(g + buf, "yes", 3));
         CHECK(!L(socketclose, s)); s = (u32)L(socket, 2, 2, 0); CHECK(!L(bind, s, address(NET_ME, 7000), 16)); CHECK(L(sendto, s, buf, 3, 0, address(NET_ME, 7000), 16) == 3 && L(recv, s, buf, 256, 0x80) == 3 && went.size() == 1);      // to ourselves: not to the other PCs
         for (int i = 0; i < 2000; i++) net_in(NEIGHBOUR, 1, 7000, std::string(1000, 'x').data(), 1000); u32 kept = 0; while (L(recv, s, buf, 1, 0x80) != ~0ull) kept++; last_error(c); CHECK(kept > 10 && kept < 1000);      // more than the game reads is lost, not kept
+        // to everybody: only a socket that may, once for all the others, and our own sockets hear it as well
+        CHECK(L(sendto, s, buf, 3, 0, address(NET_ALL, 7002), 16) == ~0ull && last_error(c) == 13); CHECK(went.size() == 1); CHECK(!L(setsockopt, s, 0xFFFF, 0x20, number_at(1), 4)); u32 near_ = (u32)L(socket, 2, 2, 0); CHECK(!L(bind, near_, address(0, 7002), 16)); strcpy(text(g, buf), "all");
+        for (u32 all : { NET_ALL, 0x0A58FFFFu }) { went.clear(); CHECK(L(sendto, s, buf, 3, 0, address(all, 7002), 16) == 3); CHECK(went.size() == 1 && went[0] == std::make_tuple(7000u, NET_ALL, 7002u, std::string("all"))); st32(g + len, 16); CHECK(L(recvfrom, near_, buf, 256, 0x80, who, len) == 3 && !memcmp(g + buf, "all", 3) && rd(who + 4) == NET_ME && ld16(g + who + 2) == 7000); CHECK(L(recv, near_, buf, 256, 0x80) == ~0ull); last_error(c); }
+        CHECK(!L(socketclose, near_));
         // a server of the port's own
         net_listen(7100); u32 k = (u32)L(socket, 2, 1, 0); CHECK(!net_accept(7100)); CHECK(!L(connect, k, address(0x7F000001, 7100), 16)); NetEndPtr e = net_accept(7100); CHECK(e && !net_accept(7100)); if (!e) return; bool over = true;
         CHECK(net_take(e, over).empty() && !over); strcpy(text(g, buf), "question"); CHECK(L(send, k, buf, 8, 0) == 8); CHECK(net_take(e, over) == "question" && !over); net_give(e, std::string("a\0b", 3)); CHECK(L(recv, k, buf, 256, 0) == 3 && !memcmp(g + buf, "a\0b", 3));
@@ -146,6 +150,14 @@ static void link(Ppu& c) {
     { Peer q(0x4321, at); for (int i = 0; i < 300; i++) { q.hello(0, "Game, 1", "Flood", ""); if (i % 32 == 31) q.read(4); } q.read(60); CHECK(q.in.size() > 0 && q.in.size() <= 192); }
     // an address that the player typed is asked, and our own end is told to everybody
     { Peer q(0x6666, at); C::friend_at("127.0.0.1:" + std::to_string(q.port())); q.read(1400); CHECK(q.kind(1).size() > 0 && !q.in.empty() && get(q.in[0], 14, 8) == 0); }
-    p.hello(me, "Game, 1", "Reborn", ""); p.read(20); p.in.clear(); C::stop(); p.read(40); CHECK(p.kind(5).size() == 1); CHECK(!C::running() && neighbours().empty()); SOCKET taken = socket(AF_INET, SOCK_DGRAM, 0); sockaddr_in f{}; f.sin_family = AF_INET; f.sin_addr.s_addr = htonl(0x7F000001); f.sin_port = htons(PORT); if (!bind(taken, (sockaddr*)&f, sizeof f)) { CHECK(start({ "Game, 1", "Me", "", PORT, true }) && port() != PORT); C::stop(); } closesocket(taken);      // a second copy on this PC takes the next port
+    p.hello(me, "Game, 1", "Reborn", ""); p.read(20); p.in.clear(); C::stop(); p.read(40); CHECK(p.kind(5).size() == 1); CHECK(!C::running() && neighbours().empty()); SOCKET taken = socket(AF_INET, SOCK_DGRAM, 0); sockaddr_in f{}; f.sin_family = AF_INET; f.sin_addr.s_addr = htonl(0x7F000001); f.sin_port = htons(PORT); if (!bind(taken, (sockaddr*)&f, sizeof f)) { CHECK(start({ "Game, 1", "Me", "", PORT, true }) && port() != PORT); { Peer z(0x4444, port()); z.meet("Z", ""); CHECK(neighbours().size() == 1); } C::stop(); } closesocket(taken);      // a second copy on this PC takes the next port
 }
-static Test t1("onlinenet", memory_net), t2("onlineplayer", signed_in), t3("onlinelink", link), t4("onlinefriends", friends_come);
+// Every copy gives a third one the same address, and a packet to everybody reaches everybody
+static void link_numbers(Ppu&) {
+    namespace C = tmx::rt::copies; CHECK(C::start({ "Game, 1", "Me", "", 41866, true, true })); if (!C::running()) return; const auto ip_of = [](const char* n) { for (auto& x : C::neighbours()) if (x.name == n) return x.ip; return 0u; };
+    { Peer a(0x1111222233334444, C::port()), b(0x9999, C::port()), same(0x9999 + 65533, C::port()); a.meet("A", ""); b.meet("B", ""); const u32 at = ip_of("A"); CHECK(at == NET_ME + 1 + 0x1111222233334444 % 65533 && ip_of("B") == NET_ME + 1 + 0x9999); same.meet("C", ""); CHECK(!ip_of("C") && C::neighbours().size() == 2);      // two with one address: the later one stays out
+      a.in.clear(); b.in.clear(); C::packet(10000, NET_ALL, 10001, "abc", 3); a.read(40); b.read(40); CHECK(a.kind(4).size() == 1 && b.kind(4).size() == 1 && a.kind(4)[0].substr(26) == "abc"); a.in.clear(); b.in.clear(); C::packet(10000, at, 10001, "abc", 3); a.read(40); b.read(40); CHECK(a.kind(4).size() == 1 && b.kind(4).empty());
+      a.raw(a.head(5, a.them)); b.raw(b.head(5, b.them)); b.read(40); CHECK(C::neighbours().empty()); b.meet("B", ""); a.meet("A", ""); CHECK(ip_of("A") == at); }      // whoever comes again has the address from before, whatever the order
+    C::stop();
+}
+static Test t1("onlinenet", memory_net), t2("onlineplayer", signed_in), t3("onlinelink", link), t4("onlinefriends", friends_come), t5("onlinenumbers", link_numbers);

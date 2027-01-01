@@ -1,11 +1,12 @@
 // The network of a console that is on one, for a game that is played between PCs. Without net_online nothing here does anything, and the console has no cable, as before.
 //
 // The game itself never gets a socket of the PC. It sees a small network that exists only in memory: itself at 127.x and NET_ME, servers that the port plays for it (net_listen and so on, on 127.0.0.1), and the other
-// players at 10.88.0.2 and on. A packet to one of those goes to net_out, one from them comes in by net_in; copies.cpp carries them between the PCs. Every other address stays unreachable (ENETUNREACH).
+// players at 10.88.0.2 and on. A packet to one of those, or with to_ip NET_ALL to all of them (a socket with SO_BROADCAST), goes to net_out, one from them comes in by net_in; copies.cpp carries them between the PCs. Every other address stays unreachable (ENETUNREACH).
 #pragma once
 #include "rt.h"
 namespace tmx::rt {
 constexpr u32 NET_ME = 0x0A580001;                                    // 10.88.0.1: this console. Each PC gives the others numbers of its own, so nothing has to be agreed
+constexpr u32 NET_ALL = 0xFFFFFFFF; inline bool net_everybody(u32 ip) { return ip == NET_ALL || ip == (NET_ME | 0xFFFF); }      // broadcast: the network is 10.88.0.0/16
 inline bool net_neighbour(u32 ip) { return ip >> 16 == NET_ME >> 16 && ip != NET_ME && (ip & 0xFFFF) != 0xFFFF && (ip & 0xFFFF); }
 void net_online(bool on, const std::string& player = {});             // the cable, and who is signed in (1 to 16 characters; empty: nobody). Any thread, at any time; games look every now and then
 bool net_is_online(); std::string net_player();                       // net_player: empty while there is no cable

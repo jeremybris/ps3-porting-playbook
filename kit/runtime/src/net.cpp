@@ -100,6 +100,10 @@ static u64 receive(Ppu& c, u8* m, u32 from, u32 from_size) {          // (socket
 }
 LIB(recv) { return receive(c, m, 0, 0); }
 LIB(recvfrom) { return receive(c, m, A(4), A(5)); }
+static void put_in(u32 ip, u32 from, u32 to, const char* d, size_t n) {      // a packet to a port of this console, with the lock held. The socket that is connected to the sender goes before one that takes from everybody
+    Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == to && (!x->ip || x->ip == NET_ME) && (!x->connected || (x->to_ip == ip && x->to_port == from)) && (!o || x->connected)) o = x; if (!o) return;
+    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + n <= FULL && o->in.size() < PACKETS && !o->no_read) o->in.push_back({ ip, from, std::string(d, n) }); WakeAllConditionVariable(&changed);
+}
 static u64 transmit(Ppu& c, u8* m, u32 to, u32 to_size) {             // (socket, from*, size, flags)
     u32 ip = 0, port = 0; SOCKET(s); u32 size = A(2), done = 0; bool wait = !(A(3) & DONTWAIT) && !s->option(NONBLOCKING); if (size && !A(1)) return fail(c, N_FAULT); if (s->no_write) return fail(c, N_PIPE); if (s->error) { u32 e = s->error; s->error = 0; return fail(c, e); }
     if (s->stream()) {
@@ -109,6 +113,7 @@ static u64 transmit(Ppu& c, u8* m, u32 to, u32 to_size) {             // (socket
     }
     if (to) { if (u32 e = address(m, to, to_size, ip, port)) return fail(c, e); if (s->connected) return fail(c, N_ISCONN); } else { if (!s->connected) return fail(c, N_DESTADDRREQ); ip = s->to_ip; port = s->to_port; }
     if (size > 65507) return fail(c, N_MSGSIZE); if (ip == ~0u && !s->option(BROADCAST)) return fail(c, N_ACCES); if (online && s->kind == RAW) return size;      // a ping: lost, as behind many routers
+    if (online && s->kind == DGRAM && net_everybody(ip)) { if (!port) return fail(c, N_ADDRNOTAVAIL); name(*s); if (net_out) net_out(s->port, NET_ALL, port, text(m, A(1)), size); put_in(NET_ME, s->port, port, text(m, A(1)), size); return size; }      // to everybody: the others and, as on a real network, this console too
     const bool other = online && net_out && s->kind == DGRAM && net_neighbour(ip); if ((!own(ip) && !other) || s->kind != DGRAM) return fail(c, unreachable(*s, ip, port)); if (!port) return fail(c, N_ADDRNOTAVAIL); name(*s); if (other) { net_out(s->port, ip, port, text(m, A(1)), size); return size; } u32 me = s->ip ? s->ip : 0x7F000001;
     Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == port && (!x->ip || x->ip == ip) && (!x->connected || (x->to_ip == me && x->to_port == s->port))) o = x; if (!o) { if (s->connected) s->error = N_CONNREFUSED; return size; }   // nobody there: only a connected socket hears of it
     size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + size <= FULL && o->in.size() < PACKETS && !o->no_read) o->in.push_back({ me, s->port, std::string(text(m, A(1)), size) }); WakeAllConditionVariable(&changed); return size;   // no room: lost, as on a real network
@@ -183,10 +188,7 @@ void net_give(NetEndPtr& e, const std::string& d) { Net hold; if (Sock p = e->s-
 void net_drop(NetEndPtr& e) { Net hold; if (e) close_socket(e->s); e = nullptr; }
 void net_wait(u32 ms) { Net hold; SleepConditionVariableSRW(&changed, &net_lock, ms, 0); }
 void net_wake() { WakeAllConditionVariable(&changed); }
-void net_in(u32 ip, u32 from, u32 to, const char* d, size_t n) {
-    Net hold; if (!online) return; Sock o; for (auto& [_, x] : sockets) if (x->kind == DGRAM && x->port == to && (!x->ip || x->ip == NET_ME) && (!x->connected || (x->to_ip == ip && x->to_port == from))) o = x; if (!o) return;
-    size_t held = 0; for (auto& p : o->in) held += p.data.size(); if (held + n <= FULL && o->in.size() < PACKETS && !o->no_read) o->in.push_back({ ip, from, std::string(d, n) }); WakeAllConditionVariable(&changed);
-}
+void net_in(u32 ip, u32 from, u32 to, const char* d, size_t n) { Net hold; if (online) put_in(ip, from, to, d, n); }
 static SRWLOCK later_lock = SRWLOCK_INIT; static std::deque<Later> later_list;
 void net_later(u64 us, std::function<void(Ppu&)> f) { AcquireSRWLockExclusive(&later_lock); later_list.push_back({ micros() + us, std::move(f) }); ReleaseSRWLockExclusive(&later_lock); }
 void net_callbacks(Ppu& c) {

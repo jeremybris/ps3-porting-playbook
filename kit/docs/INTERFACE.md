@@ -297,6 +297,8 @@ Only for a game that brings the rest: the answers of the servers it used to talk
 | `Options::only_here` | for tests: two copies on one PC, on 127.0.0.1 only, so Windows' firewall does not ask |
 | `copies::play_with(ips)` | the game gets packets of these neighbours only. Without it everybody who found this copy can send bytes to the old game's own reader, also somebody who was refused: say who was let in, and the host that this player joins |
 | `copies::stay_here()` | online play is switched off while a second copy on this PC still needs the link: nothing goes out of the PC any more and nothing from outside is listened to |
+| `Options::same_numbers` | a neighbour has the same address in every copy. For games in which the host tells its guests where the others are |
+| a packet to 255.255.255.255 | reaches `net_out` once, with `NET_ALL`, and `copies::packet` sends it to all neighbours. A game with a LAN mode of its own finds its games that way, without any server |
 
 Split-screen for such a game: `runtime/src/second.h` (the second copy of the program and its half of the window) and `runtime/src/input_second.h` (which controller is whose). The port does what belongs to the game: `one_player(true)`, `second_wanted` while somebody may join, `second::begin` when `second_state().joined`, in the second copy the way through the menus into the first one's game, `second::plays()` there, and `second::end()`, `second_end()` when it is over. Both copies use `Options::only_here`, so nothing leaves the PC. The HDR settings of the first copy go over to the second one by themselves.
 

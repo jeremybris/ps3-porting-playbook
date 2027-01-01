@@ -1,4 +1,9 @@
 [
+    ('net', 'if (net_out) net_out(s->port, NET_ALL, port, text(m, A(1)), size); put_in(', 'put_in(', 'onlinenet'),
+    ('net', 'put_in(NET_ME, s->port, port, text(m, A(1)), size); return size; }      // to everybody', 'return size; }      // to everybody', 'onlinenet'),
+    ('copies', 'k.ip == to_ip || to_ip == NET_ALL', 'k.ip == to_ip', 'onlinenumbers'),
+    ('copies', 'if (by_ip(ip) || ip == shared_ip(me))', 'if (false)', 'onlinenumbers'),
+    ('copies', 'if (now.same_numbers) {', 'if (false) {', 'onlinenumbers'),
     ('net', "(online && s->kind == DGRAM && net_neighbour(ip))) || (s->kind", "(s->kind == DGRAM && net_neighbour(ip))) || (s->kind", 'onlinenet'),
     ('net', 'const bool other = online && net_out &&', 'const bool other = net_out &&', 'onlinenet'),
     ('net', 'if (held + n <= FULL && o->in.size() < PACKETS && !o->no_read)', 'if (!o->no_read)', 'onlinenet'),
@@ -7,7 +12,7 @@
     ('copies', 'if (chosen && std::find(partners.begin(), partners.end(), ip) == partners.end()) return;', '', 'onlinelink'),
     ('copies', ' || std::any_of(name.begin(), name.end(), [](char x) { return (u8)x < 32 || x == 127; })', '', 'onlinelink'),
     ('net', 'x->to_ip == ip && x->to_port == from', 'x->to_ip == ip', 'onlinenet'),
-    ('net', 'Net hold; if (!online) return; Sock o;', 'Net hold; Sock o;', 'onlinenet'),
+    ('net', 'Net hold; if (online) put_in(ip, from, to, d, n);', 'Net hold; put_in(ip, from, to, d, n);', 'onlinenet'),
     ('net', "if (fd < SERVERS) close_socket(s); std::erase_if(sockets, [](auto& x) { return x.first < SERVERS; });", "close_socket(s); sockets.clear();", 'onlinenet'),
     ('net', 'over = e->s->ended || !e->s->peer;', 'over = false;', 'onlinenet'),
     ('net', 'st32(m + A(0), online ? 3 : 0); return OK;', 'st32(m + A(0), 3); return OK;', 'onlinenet'),

@@ -135,7 +135,7 @@ LIB(cellSysutilGetSystemParamInt) {
     if (A(0) == 0x141 && net_is_online() && A(1)) { st32(m + A(1), 1); return OK; }      // the user of the console has an account
     auto i = k.find(A(0)); if (i == k.end()) stop("cellSysutilGetSystemParamInt: setting %X is not known", A(0)); st32(m + A(1), i->second); return OK;   // US English, French or Spanish, cross confirms, month/day/year, no parental lock, vibration on
 }
-LIB(cellSysutilGetSystemParamString) { if (A(0) != 0x113 && A(0) != 0x131) stop("cellSysutilGetSystemParamString: setting %X is not known", A(0)); put_text(m, A(1), "Player", A(2)); return OK; }
+LIB(cellSysutilGetSystemParamString) { if (A(0) != 0x113 && A(0) != 0x131) stop("cellSysutilGetSystemParamString: setting %X is not known", A(0)); const std::string n = net_player(); put_text(m, A(1), n.empty() ? "Player" : n.c_str(), A(2)); return OK; }      // both names of who sits at the console; between PCs each one has a name of its own
 static std::atomic<bool> cache_mounted;
 LIB(cellSysCacheMount) { cache_mounted = true; std::wstring w; host_path("/dev_hdd1/cache/x", true, w); CreateDirectoryA(paths.user.c_str(), nullptr); CreateDirectoryA((paths.user + "/dev_hdd1").c_str(), nullptr); CreateDirectoryA((paths.user + "/dev_hdd1/cache").c_str(), nullptr); put_text(m, A(0) + 32, "/dev_hdd1/cache", 1055); return 1; }  // CELL_SYSCACHE_RET_OK_RELAYED: what was there is still there
 

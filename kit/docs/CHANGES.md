@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 31 December 2026: games that look for each other by broadcast
+Written by an AI (Claude), for a game with a LAN mode of its own.
+- **A packet to everybody** (255.255.255.255, or 10.88.255.255; the socket needs SO_BROADCAST) goes to all neighbours as `NET_ALL` and to the console's own sockets. Before, it failed with ENETUNREACH, so such a game found nobody. Tests: `onlinenet`, `onlinenumbers`.
+- **`copies::Options::same_numbers`**: each copy has the same address in all others, made of its random number. Off unless asked for. Needed when players tell each other the addresses of third ones. Two copies with the same address by chance (about 1 in 65,000): the later one is left out, with a line in the log. Test: `onlinenumbers`.
+- `cellSysutilGetSystemParamString`: the nickname and the user's name are those of `net_online`. Offline it stays "Player".
+
 ## 31 December 2026: a guide to two copies that play together
 Written by an AI (Claude). Asked for by a player: how two copies of one port were made to find each other, run at the same time and become split-screen, and how multiplayer and invitations came back. The parts were in the kit already, the way was not written down.
 - **`features/two-copies-play-together`** beside the kit: what the game needs, the steps in the order that worked, how two copies share one PC, how the second one becomes player 2, what went wrong, and what was not tried. `MULTIPLAYER.md` there has what the old servers must answer, the friends lobby, and an invitation from one player to the other. With the port's own files as an example.
