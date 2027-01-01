@@ -56,3 +56,7 @@ static void not_there(Ppu& c) {      // what this console does not have: a micro
     CHECK(!L(cellScreenShotEnable)); CHECK(!L(cellScreenShotSetParameter, a)); CHECK(L(cellScreenShotSetParameter, 0) == 0xFFFFFFFF8002D102ull); CHECK(untouched(0)); CHECK(!L(sys_get_bd_media_id, a)); CHECK(!ld64(g + a) && !ld64(g + a + 8) && untouched(16)); CHECK(!L(sys_get_bd_media_id, 0));
 }
 static Test t7("notthere", not_there);
+static void fonts_and_copies(Ppu& c) {      // may the sound be recorded, and what libfont asks before it opens the system's fonts (its name is not known)
+    for (u64 x : { 0, 1, 2 }) CHECK(!L(cellAudioOutSetCopyControl, 0, x)); CHECK(L(cellAudioOutSetCopyControl, 1, 0) == 0xFFFFFFFF8002B242ull); const u32 a = mem(16); memset(g + a, 0xEE, 16); CHECK(!L(nid_E1EC7B6A, a)); CHECK(!rd(a) && rd(a + 4) == 0xEEEEEEEE); CHECK(!L(nid_E1EC7B6A, 0));
+}
+static Test t8("fontsandcopies", fonts_and_copies);

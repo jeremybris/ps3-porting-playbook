@@ -307,12 +307,17 @@ static void t_messages(Ppu& c) {
     bool here = false; at_check_callback([&](Ppu&) { here = true; }); CHECK(!here); pump(c); CHECK(here); pump(c);
 }
 static u32 wide(const char16_t* s) { u32 a = mem(1100), i = 0; do st16(g + a + 2 * i, s[i]); while (s[i++]); return a; }
+static u32 filter_calls, filter_length; static u64 on_filter(Ppu& c, u8*) { filter_calls++; filter_length = A(1); u32 to = A(0), n = 0; for (u32 k = 0; k < filter_length; k++) if (u32 x = (u32)ld16(g + A(0) + 2 * k); x < 128) st16(g + to + 2 * n++, x); st16(g + to + 2 * n, 0); return 1; }
 static void t_typing(Ppu& c) {
     listen(c); u32 par = mem(20), in = mem(12), out = mem(12), res = mem(64); memset(g + par, 0, 20); st32(g + in, wide(u"Name?")); st32(g + in + 4, wide(u"J\u00FCrgen")); st32(g + in + 8, 16); auto want = [&](u32 room) { memset(g + res, 0xEE, 64); st32(g + out, 9); st32(g + out + 4, room); st32(g + out + 8, res); };
     CHECK(L(cellOskDialogAddSupportLanguage, 0x21000) == 0 && L(cellOskDialogSetKeyLayoutOption, 3) == 0 && L(cellOskDialogSetKeyLayoutOption, 0) == 0xFFFFFFFF8002B504ull && L(cellOskDialogSetInitialKeyLayout, 0) == 0 && L(cellOskDialogSetInitialKeyLayout, 2) == 0 && L(cellOskDialogSetInitialKeyLayout, 3) == 0xFFFFFFFF8002B504ull); want(20); CHECK(L(cellOskDialogUnloadAsync, out) == 0xFFFFFFFF8002B302ull && L(cellOskDialogAbort) == 0xFFFFFFFF8002B302ull);
     CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0 && L(cellOskDialogLoadAsync, ~0u, par, in) == 0xFFFFFFFF8002B101ull); CHECK(pump_until(c, [] { return saw(0x503); }) && saw(0x502) && !saw(0x504)); CHECK(L(cellOskDialogUnloadAsync, out) == 0 && rd(out) == 0 && text16_at(res, 30) == u"J\u00FCrgen"); pump(c); CHECK(saw(0x504));
     CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0); events.clear(); CHECK(pump_until(c, [] { return saw(0x503); })); want(3); CHECK(L(cellOskDialogUnloadAsync, out) == 0 && text16_at(res, 30) == u"J\u00FCr" && ld16(g + res + 8) == 0xEEEE);
     pump(c); events.clear(); CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0 && L(cellOskDialogAbort) == 0); pump(c); CHECK(saw(0x503)); want(20); CHECK(L(cellOskDialogUnloadAsync, out) == 0 && rd(out) == 2 && ld16(g + res) == 0xEEEE); CHECK(!pump_until(c, [] { return !saw(0x503); }, 700));
+    // the game's look at the text: at the confirming, before FINISHED, and only for this one input
+    CHECK(L(cellOskDialogDisableDimmer) == 0 && L(cellOskDialogExtRegisterConfirmWordFilterCallback, 0) == 0xFFFFFFFF8002B504ull && L(cellOskDialogExtRegisterConfirmWordFilterCallback, native_descriptor(on_filter)) == 0); pump(c); events.clear(); CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0 && filter_calls == 0);
+    CHECK(pump_until(c, [] { return saw(0x503); }) && filter_calls == 1 && filter_length == 6); want(20); CHECK(L(cellOskDialogUnloadAsync, out) == 0 && rd(out) == 0 && text16_at(res, 30) == u"Jrgen"); pump(c); events.clear();
+    CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0 && pump_until(c, [] { return saw(0x503); }) && filter_calls == 1); want(20); CHECK(L(cellOskDialogUnloadAsync, out) == 0 && text16_at(res, 30) == u"J\u00FCrgen"); pump(c);
     st32(g + in + 8, 513); CHECK(L(cellOskDialogLoadAsync, ~0u, par, in) == 0xFFFFFFFF8002B504ull); L(cellSysutilUnregisterCallback, 0);
 }
 static void t_gameerrors(Ppu& c) {
@@ -327,4 +332,10 @@ static void t_gamma(Ppu& c) {
     CHECK(!L(cellWebBrowserInitialize, f, ~0u)); pump(c); memset(g + k, 0xEE, 40); CHECK(!L(cellWebBrowserConfig2, k, 0x20000) && rd(k) == 0x20000); for (u64 r : { L(cellWebBrowserConfigSetFunction2, k, 0x20), L(cellWebBrowserConfigSetTabCount2, k, 1), L(cellWebBrowserConfigSetHeapSize2, k, 1 << 24), L(cellWebBrowserConfigSetFullScreen2, k, 1), L(cellWebBrowserConfigSetUnknownMIMETypeHook2, k, f, 0) }) CHECK(!r);
     CHECK(!L(cellWebBrowserEstimate2, k, k + 4) && rd(k + 4) == 1 << 20); answers = 0; CHECK(!L(cellWebBrowserCreate2, k, str("http://nowhere.invalid/")) && !answers); pump(c); CHECK(answers == 1 && button == 9); CHECK(!L(cellWebBrowserShutdown)); pump(c); CHECK(answers == 2 && button == 4);
 }
+static void list_item(Ppu& c) {      // what a list shows of one saved game
+    CHECK(!save_game(c)); u32 d = mem(64), f = mem(1600), n = mem(16), name = str("TEST-FIXED-"); memset(g + d, 0xEE, 64); memset(g + f, 0xEE, 1600); memset(g + n, 0xEE, 16); CHECK(!L(cellSaveDataGetListItem, name, d, f, n, n + 4));
+    CHECK(ld64(g + d + 8) > 1600000000 && ld64(g + d + 16) > 1600000000); CHECK(string_at(d + 24, 32) == "TEST-FIXED-" && g[d + 56] == 0xEE); CHECK(string_at(f, 128) == "Twisted" && string_at(f + 128, 128) == "Story" && string_at(f + 256, 1024) == "Level 1" && string_at(f + 1288, 8) == "1" && !rd(f + 1280) && g[f + 1552] == 0xEE); CHECK(!rd(n) && rd(n + 4) == 35 + 32 + 3);
+    CHECK(!L(cellSaveDataGetListItem, name, 0, 0, 0, 0)); CHECK(L(cellSaveDataGetListItem, str("NOBODY-HAS-THIS"), d, f, n, n + 4) == 0xFFFFFFFF8002B40Bull); CHECK(L(cellSaveDataGetListItem, 0, d, f, n, n + 4) == 0xFFFFFFFF8002B404ull); CHECK(L(cellSaveDataGetListItem, str("no name"), d, f, n, n + 4) == 0xFFFFFFFF8002B404ull);
+}
+static Test t_item("listitem", list_item);
 static Test tests[] = { { "savegame", t_savegame }, { "savecases", t_savecases }, { "saveparts", t_saveparts }, { "savecrash", t_savecrash }, { "savefixed", t_savefixed }, { "savelist", t_savelist }, { "savepick", t_savepick }, { "savedelete", t_savedelete }, { "noyes", t_noyes }, { "savebusy", t_savebusy }, { "saveclose", t_saveclose }, { "saveheld", t_saveheld }, { "saveunseen", t_saveunseen }, { "saveforeign", t_saveforeign }, { "users", t_users }, { "trophies", t_trophies }, { "messages", t_messages }, { "typing", t_typing }, { "gameerrors", t_gameerrors }, { "gamma", t_gamma } };

@@ -20,6 +20,7 @@ LIB(cellVideoOutConfigure) { u8* p = m + A(1); if (A(0)) return VIDEO_NO_DEVICE;
 LIB(cellVideoOutGetScreenSize) { return VIDEO_BAD; }                  // the size in centimetres is only known for 3D television sets
 // The sound outputs: one, the main one (0), with stereo sound that is not packed. { kind, number of modes, state, 3 bytes, latency (16 bits), 16 modes of { coding, channels, rates, -, layout (32 bits) } }; rates 4: 48 kHz. The modes begin at byte 8: read in a game that takes its sound for "off" when it finds no channels there
 static void put_sound_mode(u8* p) { p[0] = 0; p[1] = 2; p[2] = 4; p[3] = 0; st32(p + 4, 1); }
+LIB(cellAudioOutSetCopyControl) { if (A(0)) return 0xFFFFFFFF8002B242ull; return OK; }      // (output, 0 free to 2 never): nothing here is recorded
 LIB(cellAudioOutGetNumberOfDevice) { return A(0) == 0 ? 1 : 0; }
 LIB(cellAudioOutGetDeviceInfo) { if (A(0) > 1) return 0xFFFFFFFF8002B242ull; if (A(0) == 1 || A(1)) return 0xFFFFFFFF8002B244ull; u8* p = m + A(2); memset(p, 0, 8 + 16 * 8); p[1] = 1; p[2] = 1; st16(p + 6, 1000); put_sound_mode(p + 8); return OK; }
 LIB(cellAudioOutGetState) { if (A(0) > 1) return 0xFFFFFFFF8002B242ull; if (A(0) == 1 || A(1)) return 0xFFFFFFFF8002B244ull; u8* p = m + A(2); memset(p, 0, 20); put_sound_mode(p + 12); return OK; }      // { state 0 = on, coding, 6 bytes, mix-down (32 bits), mode }

@@ -35,6 +35,20 @@ static LONG CALLBACK crash(EXCEPTION_POINTERS* e) {
     const char* what = x.ExceptionInformation[0] == 8 ? "jump to" : x.ExceptionInformation[0] ? "write to" : "read from"; u64 a = x.ExceptionInformation[1], guest = a - (u64)g;
     if (guest < 0x100010000ull) stop("%s guest address %llX, which has no memory (host code at %s)%s", what, guest, at.c_str(), more.c_str()); stop("the port itself failed: exception %08X at %s, %s address %llX%s", code, at.c_str(), what, a, more.c_str());
 }
-void failures_start() { AddVectoredExceptionHandler(1, crash); }
+// TMX_INVALID=1, for tests: says at which places of the game's code a number that is none comes into being (0 / 0, infinity - infinity, the root of a negative number), each once, with the thread and the way there. A NaN that is only passed on says nothing.
+// The processor reports the instruction, it is done again without the report, and the next one has it again. Each report costs some microseconds
+static thread_local bool once; static std::atomic<u64> invalid_at[4096]; static std::atomic<u32> invalid_places{ 0 };
+static LONG CALLBACK invalid(EXCEPTION_POINTERS* e) {
+    CONTEXT& c = *e->ContextRecord; const u32 code = e->ExceptionRecord->ExceptionCode; auto set = [&](u32 x) { c.MxCsr = x; c.FltSave.MxCsr = x; };
+    if (code == EXCEPTION_SINGLE_STEP && once) { once = false; c.EFlags &= ~0x100u; set(c.MxCsr & ~0x81u); return EXCEPTION_CONTINUE_EXECUTION; }
+    if ((code != 0xC00002B5 && code != 0xC0000090) || c.MxCsr & 0x80) return EXCEPTION_CONTINUE_SEARCH;
+    const u64 at = c.Rip; for (u32 i = (u32)(at * 0x9E3779B1u >> 20 & 4095), n = 0; n < 4096; i = (i + 1) & 4095, n++) {
+        u64 is = invalid_at[i]; if (is == at) break; if (is) continue; if (!invalid_at[i].compare_exchange_strong(is, at)) { if (is == at) break; continue; }
+        const u32 saved = _mm_getcsr(); _mm_setcsr(saved | 0x80); log("invalid number, place %u: %s, thread %s; came from %s", ++invalid_places, place(at).c_str(), who(GetCurrentThread()).c_str(), places(c).c_str()); _mm_setcsr(saved); break; }
+    once = true; c.EFlags |= 0x100; set((c.MxCsr | 0x80) & ~1u); return EXCEPTION_CONTINUE_EXECUTION;
+}
+static bool invalid_on() { static const bool on = getenv("TMX_INVALID") && AddVectoredExceptionHandler(1, invalid); return on; }
+void invalid_watch() { if (invalid_on()) _mm_setcsr(_mm_getcsr() & ~0x81u); }      // for the thread that asks
+void failures_start() { AddVectoredExceptionHandler(1, crash); invalid_on(); }
 }
 #endif

@@ -39,6 +39,7 @@ LIB(cellDiscGameGetBootDiscInfo) {
     if (!A(0)) return 0xFFFFFFFF8002BD03ull;                          // CELL_DISCGAME_ERROR_PARAM, as the game's own text names it
     std::map<std::string, std::string> t; std::map<std::string, u32> n; load_sfo(paths.disc + "/PS3_GAME/PARAM.SFO", t, n); memset(m + A(0), 0, 32); put_text(m, A(0), t["TITLE_ID"], 10); st32(m + A(0) + 12, n["PARENTAL_LEVEL"]); return OK;
 }
+LIB(nid_E1EC7B6A) { if (A(0)) st32(m + A(0), 0); return OK; }      // libfont asks it before it opens the system's fonts; the name is not known. 0 as RPCS3 answers, not checked on a console
 LIB(cellGameBootCheck) { read_sfo(); if (A(0)) st32(m + A(0), 1); if (A(1)) st32(m + A(1), update()); put_size(m, A(2)); if (A(3)) put_text(m, A(3), "", 32); content = "/dev_bdvd/PS3_GAME"; return OK; }  // from the disc; attribute 1: with an update installed
 LIB(cellGameGetBootGameInfo) { if (!A(0)) return 0xFFFFFFFF8002CB07ull; st32(m + A(0), 1); if (A(1)) put_text(m, A(1), "", 32); if (A(2)) st32(m + A(2), 0); return OK; }      // (kind*, folder*, data*): 1 = from the disc, then there is no folder; a game also knows 4, from HOME. The number of the error is from memory: CELL_GAME_ERROR_PARAM
 LIB(cellGamePatchCheck) { if (!update()) { log("cellGamePatchCheck: the game has no update"); return 0xFFFFFFFF8002CB27ull; } read_sfo(); put_size(m, A(0)); content = "/dev_hdd0/game/" + title; return OK; }      // CELL_GAME_ERROR_NOTPATCH: the number is from memory, no game has asked yet

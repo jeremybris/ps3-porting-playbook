@@ -143,7 +143,10 @@ Thread* thread_create(const char* name, u32 entry, u64 arg, s32 priority, u32 st
     t->cpu.thread = t; t->cpu.r[1] = t->stack + stack_size - 0x100; t->cpu.r[3] = arg; t->cpu.r[13] = t->tls + 0x30 + 0x7000; return t;
 }
 #ifndef __linux__
+void invalid_watch();                                                 // failure.cpp
 static std::atomic<HANDLE> first_thread; u64 first_thread_ticks() { u64 n = 0; if (const HANDLE h = first_thread) QueryThreadCycleTime(h, &n); return n; }      // how long the game's first thread has had a processor, in ticks of the clock (__rdtsc)
+#else
+static void invalid_watch() {}
 #endif
 static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
@@ -152,7 +155,7 @@ static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackG
     if (!first_thread && !strcmp(t.name, "main")) { HANDLE h = nullptr; if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) first_thread = h; }
 #endif
     if (t.native) { t.native(t); thread_exit(t, 0); }
-    t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
+    invalid_watch(); t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
 }
 void thread_start(Thread* t) {                                        // a thread that nobody joins may be gone, and t with it, as soon as it runs
     HANDLE h = CreateThread(nullptr, 32 << 20, thread_main, t, STACK_SIZE_PARAM_IS_A_RESERVATION | CREATE_SUSPENDED, nullptr); if (!h) stop("Windows gives no more threads (error %lu)", GetLastError()); t->host = h; ResumeThread(h);
@@ -226,7 +229,8 @@ static u64 timebase_of_pc() {
     static const bool fast = [] { const char* e = getenv("TMX_CLOCK"); if (e && !strcmp(e, "windows")) return false; for (const char* n : { "TMX_SLOW", "TMX_SOUND_SLOW" }) if (getenv(n)) return false; int r[4]; __cpuid(r, 0x80000000); if ((u32)r[0] < 0x80000007u) return false; __cpuid(r, 0x80000007); return (r[3] >> 8 & 1) != 0; }(); if (fast && !time_is_slowed()) return fast_ticks();
 #endif
     static const u64 f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return (u64)x.QuadPart; }(); LARGE_INTEGER t; QueryPerformanceCounter(&t); t.QuadPart = slowed(t.QuadPart); return (u64)t.QuadPart / f * 79800000 + (u64)t.QuadPart % f * 79800000 / f; }
-u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; return time_from_start && t > minute ? t - minute : 0; }(); return timebase_of_pc() - before; }
+// TMX_PC_ON_FOR=SECONDS, for tests: as if this PC had been on for so long. A game that keeps its time as a float then goes on in coarse steps (300000: of 1/32 s) unless time_from_start is set
+u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; if (time_from_start && t > minute) return t - minute; const char* e = getenv("TMX_PC_ON_FOR"); return e ? t - strtoull(e, nullptr, 10) * 79800000 : 0; }(); return timebase_of_pc() - before; }
 namespace rt { extern const bool watching; void watched_store(u32 ea, u32 n, u64 x, bool ok, u32 lr); }      // spu_threads.cpp: TMX_WATCH
 bool store_conditional(Ppu& c, u8* m, u32 ea, u64 x, u32 size) {
     bool held = c.res_size == size && c.res_addr == ea; c.res_size = 0; volatile LONG* line = (volatile LONG*)&line_version(ea); u32 v = c.res_version; if (!held || InterlockedCompareExchange(line, (LONG)(v | 1), (LONG)v) != (LONG)v) return false;

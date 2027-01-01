@@ -14,4 +14,6 @@
  ('saves', 'if (r == LAST && q.automatic) return CANCELLED | 1ull << 32;', '', 'quietlist'),
  ('saves', 'if (r == LAST_QUIET) r = LAST;', '', 'quietlist'), ('saves', 'if (r == LAST_QUIET) r = LAST;', 'if (r >= LAST_QUIET) r = LAST;', 'quietlist'),
  ('net', 'LIB(cellHttpRequestAddHeader) { return web_trans(A(0), A(1) ? OK : HTTP_NO_STRING); }', 'LIB(cellHttpRequestAddHeader) { return web_trans(A(0), OK); }', 'webcalls'),
- ('net', 'LIB(cellHttpClientSetRedirectCallback) { return web_client(A(0)); }', 'LIB(cellHttpClientSetRedirectCallback) { return OK; }', 'webcalls')]
+ ('net', 'LIB(cellHttpClientSetRedirectCallback) { return web_client(A(0)); }', 'LIB(cellHttpClientSetRedirectCallback) { return OK; }', 'webcalls'),
+ ('outputs', 'LIB(cellAudioOutSetCopyControl) { if (A(0))', 'LIB(cellAudioOutSetCopyControl) { if (false)', 'fontsandcopies'),
+ ('services', 'LIB(nid_E1EC7B6A) { if (A(0)) st32(m + A(0), 0);', 'LIB(nid_E1EC7B6A) {', 'fontsandcopies')]
