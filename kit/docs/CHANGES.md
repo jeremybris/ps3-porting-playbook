@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 31 December 2026: XInput as the backup for SDL
+Written by an AI (Claude). Asked for by the owner: SDL 3 first, then XInput, as close to RPCS3 as it makes sense.
+- **SDL 3 was and stays the standard.** New: when it does not start, or sees no controller for two seconds although XInput has one, Windows' XInput serves (`input_xinput.h`, `backup` in `input_devices.cpp`). Before, only keyboard and mouse were left. The first controller that SDL opens ends the backup under one hold of the lock, never the same controller twice. A single one is taken over where it stands: same player (player 2's in another copy too), no pause. With two and more nobody knows which of them SDL has, so the first free place is given.
+- The library is taken from the system's folder only, `xinput1_4`, `xinput1_3`, `xinput9_1_0`. Empty places are asked one at a time, every half second. Motors get 20 ms between two changes and are switched off when a controller goes, at the end and after a crash, because XInput has no time limit for them. What happens when the program is killed from outside is not known.
+- It stays away in hidden runs, in the second copy and with `SDL_XINPUT_ENABLED=0`.
+- RPCS3's controller code was read for how it behaves, not copied: it is under GPL version 2 only, which does not go together with version 3 here. There each player chooses one way in the settings; the change from one to the other is ours.
+- Tests: `backup` and `takeover` in `tests/input`, 21 planted mistakes. With a made-up XInput, no real controller.
+- Seen in the comparison and not changed: RPCS3 passes on forward tilt and turning, and its sideways tilt has the other sign; it has a round dead zone of about a quarter and widens diagonals; it takes the "intercepted" mark away as soon as a dialog closes; it keeps `cellPadSetPressMode` for a place without a controller; it has `cellPadGetDataExtra`.
+
 ## 31 December 2026: a title that no button gets past, because a file is missing
 Written by an AI (Claude). Found with a player's log: "the controller does nothing at the title". The presses arrived. The game looks for fourteen files before its menu, one was not in the player's copy, and it says nothing about that: its title waits for ever.
 - **`needed = PATH`** in `[disc]` of `game.txt` (`GameFile::needed`): a file without which the game comes to a stop, of any size. The setup refuses a copy without it and names the file, and the program looks at each start, so a folder that was set up before is found too. Repair is not offered then: the file is not on the list of files either. Which ones: the files that the game opens before its menu, in the log of a first start; leave one out and try.
