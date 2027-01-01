@@ -36,10 +36,11 @@ static double clock_now() { return (double)micros() / 1e6; }
 static std::atomic<bool> moments_told; void moment_begins() { moments_told = true; moment_before = moment; moment = clock_now(); }
 void rate_asked(u32 number) { moments[number % 64] = moment_before; }
 double rate_moment(u32 number) { static const bool even = [] { const char* e = getenv("TMX_EVEN_PACE"); return !e || strcmp(e, "0"); }(); return wanted == own_rate || !moments_told ? 0 : !even ? 0 : moments[number % 64].load(); }
+static u64 early() { static const u64 n = processors() <= 8 ? 1000 : 600; return n; }      // microseconds before its time a picture is waited for awake: a sleep takes up to half a millisecond too long, and with few processors the thread may not get one at once
 void rate_hold(double from) {                                          // only one thread asks
     static double late[48], delay; static u32 n; double now = clock_now(), l = now - from; if (!(l > 0 && l < .1)) return; late[n++ % 48] = l; if (n < 48) return;
     double s[48]; std::copy(late, late + 48, s); std::sort(s, s + 48); double d = std::min(s[46], s[24] + .005); delay = std::abs(d - delay) > .003 ? d : delay + std::clamp(d - delay, -.0002, .0002);
-    double at = from + delay; if (at - now > .0008) sleep_micros((u64)((at - now) * 1e6) - 700); while (clock_now() < at) _mm_pause();
+    double at = from + delay; if (at > now) sleep_to((u64)(at * 1e6), early());
 }
 static std::atomic<u64> wish{ 0 };                                     // (until, in ms of micros()) << 16 | pictures a second
 u32 rate_most() { static const u32 n = [] { const char* e = getenv("TMX_RATE_MOST"); const int x = e ? atoi(e) : 0; return x > 0 ? std::clamp((u32)x, 30u, 5000u) : RATE_MOST; }(); return n; }
@@ -52,7 +53,7 @@ static u64 give_way(u64 step, u64 now) {                              // microse
 void rate_wait() {
     flips_shown++; static u64 due; u32 n = wanted; if (n == own_rate || rate_by_signal || (game.unheld && game.unheld())) { due = 0; return; } u64 now = micros(); u64 step = n ? 1000000 / n : 1000000 / rate_most(); step = give_way(step, now);
     if (due > now + step) due = now;                                  // the rate was raised, or the clock is another
-    if (due > now) { if (due - now > 1500) sleep_micros(due - now - 1000); static const bool few = processors() <= 8; while ((now = micros()) < due) { _mm_pause(); if (few) SwitchToThread(); } }
+    if (due > now) { sleep_to(due, early()); now = micros(); }
     due = (now > due + step / 2 ? now : due) + step;
 }
 void (*test_call)(Ppu& c, u8* m, u32 at) = nullptr;                   // tests: places of the group TEST

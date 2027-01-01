@@ -31,6 +31,12 @@ void sleep_micros(u64 us) {
     if (!us) { SwitchToThread(); return; } us *= time_slow(); if (us > 400) { sleep_roughly(us); return; }
     alignas(64) volatile u32 nobody = 0; rest_until(&nobody, us, [] { return false; });
 }
+void sleep_to(u64 due, u64 early) {                                   // looked at anew after each part: TMX_SLOW may have begun meanwhile. A sleep of less than 400 is not worth its waking up
+    for (u64 now; (now = micros()) < due;) { const u64 left = (due - now) * time_slow(); if (left > early + 400) { sleep_roughly(left - early); continue; } alignas(64) volatile u32 nobody = 0; rest_until(&nobody, left, [] { return false; }); }
+}
+// A line of the console that somebody has been changing for long (ppu.h): first others get this processor, the one who does it may be waiting for it; then this thread really sleeps. Not after 20 rounds: with nobody else in line those are 4 microseconds, and eight threads at one lock slept a thousand times a second, half a millisecond each, though nobody had lost a processor
+static void held_up(u32 round) { if (round < 300) SwitchToThread(); else sleep_roughly(100); }
+static const bool line_told = (line_held = held_up, true);
 #define USES(x) __attribute__((target(x)))
 static const u32 rest_kind = [] { int r[4]; __cpuid(r, 0x80000000); if ((u32)r[0] >= 0x80000001) { __cpuid(r, 0x80000001); if (r[2] >> 29 & 1) return 1u; } __cpuid(r, 0); if (r[0] >= 7) { __cpuidex(r, 7, 0); if (r[2] >> 5 & 1) return 2u; } return 0u; }();   // 1 monitorx, 2 umonitor
 double ticks_per_micro = [] { LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a); u64 t = __rdtsc(); do QueryPerformanceCounter(&b); while (b.QuadPart - a.QuadPart < f.QuadPart / 500); return (double)(__rdtsc() - t) * f.QuadPart / 1e6 / (b.QuadPart - a.QuadPart); }();   // 2 ms at the start
@@ -70,10 +76,6 @@ LIB(sys_time_get_system_time) { return micros(); }
 static std::vector<Cpu> cpus() {
     ULONG n = 0; GetSystemCpuSetInformation(nullptr, 0, &n, GetCurrentProcess(), 0); std::vector<char> b(n); std::vector<Cpu> r; if (!n || !GetSystemCpuSetInformation((PSYSTEM_CPU_SET_INFORMATION)b.data(), n, &n, GetCurrentProcess(), 0)) return r;
     for (ULONG i = 0; i < n;) { auto* p = (PSYSTEM_CPU_SET_INFORMATION)(b.data() + i); if (p->Type == CpuSetInformation) { auto& c = p->CpuSet; u32 core = c.Group << 8 | c.CoreIndex; bool seen = false; for (auto& x : r) seen |= x.core == core; r.push_back({ c.Id, core, (u32)c.Group << 8 | c.LastLevelCacheIndex, c.EfficiencyClass, !seen, !c.Parked }); } i += p->Size; } return r;
-}
-u32 processors() {                                                    // affinity (this process's group only) and default CPU sets, whichever leaves fewer
-    DWORD_PTR own = 0, all = 0; ULONG sets = 0; u32 n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); if (GetProcessAffinityMask(GetCurrentProcess(), &own, &all) && own && own != all) n = std::min(n, (u32)std::popcount((u64)own));
-    GetProcessDefaultCpuSets(GetCurrentProcess(), nullptr, 0, &sets); if (sets) n = std::min(n, (u32)sets); return std::max(n, 1u);
 }
 // The SPUs are what a picture waits for, and two of them on one core slow each other down. With TMX_PLACE=1 they get the first logical processors of the fast cores that share one
 // cache (the one with the most cores awake), the threads that game.txt names (second_cache) the second ones: a choice of several, not a fixed place for each. Without it Windows decides, as it does

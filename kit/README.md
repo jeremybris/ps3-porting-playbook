@@ -72,3 +72,4 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/spu/module_test.py             (SPU programs with a header, and what the translator leaves out)
     python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN)
     python ../kit/tests/ppu/run.py --strings    (instructions whose words the test makes itself, against the model; needs build/tools/ppu.exe)
+    python ../kit/tests/system/run.py picturesexact holdexact signalexact lineheld linebusy lineplaces pipeworkers spuputs    (in the folder of a game, `template` is enough: waits that end at their time, threads that do not work while they wait for one that stands still, and how fast five SPUs write; through tools/run_queue.py, it measures time)
