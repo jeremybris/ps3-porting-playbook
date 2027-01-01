@@ -1,5 +1,15 @@
 # What changed in the kit
 
+## 1 January 2027: a copy of the disc that lacks a file can be played
+Written by an AI (Claude). Asked for by the owner: support damaged copies, as before `needed`, but with a way around what is missing.
+- **`borrowed = OTHER > PATH` and `blank = LENGTH PATH`** in `[disc]` of `game.txt` (`GameFile::stand_ins`, `stand_in.h`): what the game gets for a file that the player's copy lacks. Another file of the disc, or zeros. `files.cpp` makes it up while the game reads, so nothing is written to the disk. The log names each one. Only files that `game.txt` names: for any other one the game still hears that it is missing.
+- **The setup says what is missing and goes on.** It refuses a copy only for a `needed` file, or when nothing that could take the place is there either. If it finds several copies of the game, a whole one comes first, then the one that lacks the fewest files. Without a window (`--prepare`) it prints the same words.
+- **A file with one dot in its name** (`VOICE_ENGLISH.PWS` for `VOICE.ENGLISH.PWS`) is read under that name now. Before, the copy was refused.
+- **From an incomplete copy to a whole one.** Some games copy files to the hard disk and compare them with the disc at each start; they call their data broken after such a change and end. `forget_old_copies` (`files.cpp`, asked in `cellGameDataCheckCreate`) deletes what was copied when a file with a stand-in is another one now, and the game copies anew. Test: `oldcopies`.
+- **An empty file counts as missing**, if `game.txt` names it: a copy that broke off leaves such files, and a game that copies its files to the hard disk may wait for ever on a length of 0.
+- **What we learned:** zeros of the right length were right for sound. Silent MP3 was not: the game never got into the level. Zeros have a price: MultiStream says "could not be decoded" (what = 5) for every piece, also for a voice that the game has just closed, and then without an owner. The game looked into it and crashed in about one of seven short runs. The port leaves such a message out (a function in `hooks.txt`). So play several times, not once.
+- Tests: `disc_names` (setup) and `standins` (`tests/system`, what the game reads), both with planted mistakes. Tried in one game, in hidden runs.
+
 ## 1 January 2027: how to find waits for the card, in the guides
 Written by an AI (Claude). No code. The places that a game can name (`scratch_memory`, `late_pixels`, `fence_pixels`, `chip_alone`) stood in `gpu.h` only. Now `INTERFACE.md` lists them with what each asks of the game, `PLAYBOOK.md` step 9 says how to find them, and `LESSONS.md` 10.9 and 10.10 what they won, and what won nothing.
 

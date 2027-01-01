@@ -45,6 +45,8 @@ version = 01.00                                  ; the console's system software
 longest_name = 100                               ; letters of the longest path on the disc
 ; sample = 1 PS3_GAME/USRDIR/EBOOT.BIN           ; length and path of files that every good copy has
 ; needed = PS3_GAME/USRDIR/EBOOT.BIN            ; path of a file without which the game comes to a stop, of any size
+; borrowed = PS3_GAME/A.BIN > PS3_GAME/B.BIN     ; if B is missing in the player's copy, the game reads A instead
+; blank = 1000 PS3_GAME/B.BIN                    ; if B is missing, the game gets a file of this length that is full of zeros
 
 ; [pictures]
 ; states = states.inc

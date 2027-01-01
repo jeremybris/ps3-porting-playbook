@@ -138,7 +138,9 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 | `longest_name` | 1 | letters of the longest path on the disc: the setup refuses a folder that is too deep |
 | `installs` | 0..1 | megabytes (1024 x 1024 bytes) that the game copies to the console's hard disk by itself at its first start: the setup asks for that much more room, and recomplauncher.json says it. Measure `user/dev_hdd0/game/TITLE_ID` after a first start |
 | `sample` | any | length and path of a file that every good copy has |
-| `needed` | any | path of a file without which the game comes to a stop, of any size. The setup refuses a copy without it, and the program looks at each start. Good for what the game itself wants to see before its menu: read the log of a first start |
+| `needed` | any | path of a file without which the game comes to a stop, of any size. The setup refuses a copy without it, and the program looks at each start. Good for what the game itself wants to see before its menu: read the log of a first start. Better is a stand-in, if the game can be played with one: the next two |
+| `borrowed` | any | `OTHER > PATH`: if the player's copy lacks PATH, the game reads OTHER instead, another file of the disc. The first line whose OTHER is there counts. Good for files of one language: some discs hold the same file under two names |
+| `blank` | any | length and path. If the player's copy lacks the file, and nothing can be borrowed, the game gets one of this length that is full of zeros. Give the length that the disc has. Zeros are right for some files only (sound, icons): try it, the game has to get into a level with it. Nothing is written to the player's disk. With a stand-in the setup does not refuse the copy, it says what is missing. An empty file counts as missing, for `needed` too. A list of a folder (`cellFsReaddir`, `cellFsGetDirectoryEntries`) still shows what really lies there |
 
 #### [pictures]
 

@@ -8,7 +8,9 @@
 #include "tape.h"
 #include "rt.h"
 #include "game.h"
+#include "stand_in.h"
 #include <algorithm>
+#include <filesystem>
 #include <set>
 #include <span>
 
@@ -47,10 +49,31 @@ static bool places(const std::string& guest, Places& p) {
     else if (starts(s, "/dev_flash") && s.size() > 11) { for (auto& d : game_file().data) if (d.place_of == "system" && s.substr(11) == d.from) { p.original = d.file; return true; } return false; }      // of the console's system software only what game.txt names as [data]
     else return false; return true;
 }
+static bool empty(const WIN32_FILE_ATTRIBUTE_DATA& a) { return !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !a.nFileSizeHigh && !a.nFileSizeLow; }
+// A file that the player's copy lacks (or has with nothing in it, as a copy that broke off leaves it) and that has a stand-in in game.txt (stand_in.h). `w` becomes the file that is read instead; what is made up has none. Only the disc, and only files that are named there
+static const GameFile::StandIn* instead(const std::string& guest, std::wstring& w) {
+    const GameFile& g = game_file(); std::string s; if ((g.stand_ins.empty() && g.needed.empty()) || !clean(guest, s) || !starts(s, "/dev_bdvd") || s.size() < 11) return nullptr; WIN32_FILE_ATTRIBUTE_DATA a; if (attributes(w, a)) { if (!empty(a)) return nullptr; } else if (const DWORD e = GetLastError(); e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) return nullptr;
+    const std::string path = s.substr(10); const Substitute x = substitute(g, path, [](const std::string& p) { WIN32_FILE_ATTRIBUTE_DATA b; return attributes(wide(paths.disc + "/" + p), b) && !(b.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !empty(b); }); if (x.what == Substitute::NONE) return nullptr;
+    static std::set<std::string> told; static SRWLOCK l = SRWLOCK_INIT; AcquireSRWLockExclusive(&l); const bool first = told.insert(path).second; ReleaseSRWLockExclusive(&l);
+    if (first) log("%s is not in this copy of the disc: %s", path.c_str(), x.what == Substitute::RENAMED ? ("it has the name " + x.from + " there").c_str() : x.what == Substitute::BORROWED ? (x.from + " is read instead").c_str() : "the game gets one that is full of zeros");
+    if (!x.from.empty()) w = wide(paths.disc + "/" + x.from); return x.made;
+}
 static void make_parents(const std::wstring& w) { for (size_t i = w.find(L'/'); i != std::wstring::npos; i = w.find(L'/', i + 1)) if (i) CreateDirectoryW(w.substr(0, i).c_str(), nullptr); }
 u64 host_path(const std::string& guest, bool to_write, std::wstring& out) {
     Places p; if (!places(guest, p)) return ENOENT_; if (to_write && p.own.empty()) return EROFS_; std::wstring own = wide(p.own), original = wide(p.original);
-    if (!p.own.empty() && (to_write || exists(own) || p.original.empty())) out = own; else out = original; if (!to_write && game.file) game.file(guest, out); return OK;
+    if (!p.own.empty() && (to_write || exists(own) || p.original.empty())) out = own; else out = original; if (!to_write) { if (out == original) instead(guest, out); if (game.file) game.file(guest, out); } return OK;
+}
+// What a game has copied from the disc to the hard disk, from a copy that lacked files, and now the copy is another one (or the other way round). The game compares the two at its start and calls its data broken; on the console the player deletes them then. Asked before the game looks:
+// if a file with a stand-in is not the one that the disc gives now (size and first 32 KB), everything in this folder that the disc has too is deleted, and PARAM.SFO. The game copies it again. Files that the game made itself stay
+void forget_old_copies(const std::string& dir) {
+    const std::string disc = "/dev_bdvd/PS3_GAME/"; std::wstring w; struct Head { u64 bytes = 0; std::vector<u8> b; bool operator==(const Head&) const = default; };
+    auto head = [&](const std::string& guest, Head& o) { if (host_path(guest, false, w)) return false; if (const auto* x = instead(guest, w)) { o.bytes = x->bytes; o.b.assign((size_t)std::min<u64>(o.bytes, 32768), 0); return true; }
+        WIN32_FILE_ATTRIBUTE_DATA a; if (!attributes(w, a) || a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return false; o.bytes = (u64)a.nFileSizeHigh << 32 | a.nFileSizeLow; HANDLE h = CreateFileW((exists(w) ? w : piece(w, 0)).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) return false;
+        o.b.resize((size_t)std::min<u64>(o.bytes, 32768)); DWORD n = 0; const bool ok = ReadFile(h, o.b.data(), (DWORD)o.b.size(), &n, nullptr) && n == o.b.size(); CloseHandle(h); return ok; };
+    std::string other; for (auto& x : game_file().stand_ins) if (x.path.starts_with("PS3_GAME/")) { const std::string rel = x.path.substr(9); Head here, there; if (head(dir + "/" + rel, here) && head(disc + rel, there) && !(here == there)) { other = rel; break; } } if (other.empty()) return;
+    std::wstring own; if (host_path(dir + "/PARAM.SFO", true, own)) return; const std::filesystem::path root = std::filesystem::path(own).parent_path(); std::vector<std::filesystem::path> old; std::error_code e;
+    for (auto i = std::filesystem::recursive_directory_iterator(root, e); !e && i != std::filesystem::recursive_directory_iterator(); i.increment(e)) if (std::error_code f; i->is_regular_file(f)) { const auto u = i->path().lexically_relative(root).generic_u8string(); const std::string rel((const char*)u.data(), u.size()); if (rel == "PARAM.SFO" || (!host_path(disc + rel, false, w) && (instead(disc + rel, w) || exists(w)))) old.push_back(i->path()); }
+    u32 gone = 0; for (auto& p : old) gone += DeleteFileW(p.c_str()) != 0; log("%s on the hard disk is not the file of this copy of the disc: %u of %zu copied files in %s are deleted, the game copies them again", other.c_str(), gone, old.size(), dir.c_str());
 }
 static u64 from_windows(DWORD e) {
     switch (e) {
@@ -63,12 +86,12 @@ struct Entry { std::string name; WIN32_FILE_ATTRIBUTE_DATA a; };
 // Known damage of copies of the disc. A bad place on the disc costs 16 bytes, and one is enough for a level that never finishes loading: the game's zlib gives up, and the game waits for ever. `right` was found out and proven:
 // what the bytes unpack to is also elsewhere in the same file, the checksum of the packed block is right again, and zlib packs it to exactly the bytes the block has everywhere else. Only what is damaged in exactly this way is mended.
 // The game has the list (GameFunctions::damage)
-struct File { SRWLOCK lock = SRWLOCK_INIT; HANDLE h = INVALID_HANDLE_VALUE; u64 at = 0; bool append = false, disc = false, folder = false, write = false; std::vector<Entry> list; size_t next = 0; std::string path; const Damage* damage = nullptr; const std::vector<Piece>* pieces = nullptr; struct More { HANDLE h; u64 from; }; std::vector<More> more; File() = default; File(const File&) = delete; ~File() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); for (auto& x : more) CloseHandle(x.h); } };   // closed when the last transfer has ended. more: the further pieces of a cut file, and where each begins
+struct File { SRWLOCK lock = SRWLOCK_INIT; HANDLE h = INVALID_HANDLE_VALUE; u64 at = 0; bool append = false, disc = false, folder = false, write = false; std::vector<Entry> list; size_t next = 0; std::string path; const Damage* damage = nullptr; const std::vector<Piece>* pieces = nullptr; const GameFile::StandIn* made = nullptr; struct More { HANDLE h; u64 from; }; std::vector<More> more; File() = default; File(const File&) = delete; ~File() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); for (auto& x : more) CloseHandle(x.h); } };   // closed when the last transfer has ended. more: the further pieces of a cut file, and where each begins
 static SRWLOCK files_lock = SRWLOCK_INIT; static std::map<u32, std::shared_ptr<File>> files;
 static std::shared_ptr<File> find(u32 fd) { AcquireSRWLockShared(&files_lock); auto i = files.find(fd); auto f = i == files.end() ? nullptr : i->second; ReleaseSRWLockShared(&files_lock); return f; }
 static u32 add(std::shared_ptr<File> f) { AcquireSRWLockExclusive(&files_lock); u32 fd = 3; while (files.count(fd)) fd++; files[fd] = std::move(f); ReleaseSRWLockExclusive(&files_lock); return fd; }
 static u64 file_size(HANDLE h) { LARGE_INTEGER n{}; GetFileSizeEx(h, &n); return (u64)n.QuadPart; }
-static u64 file_size(const File& f) { return f.more.empty() ? file_size(f.h) : f.more.back().from + file_size(f.more.back().h); }
+static u64 file_size(const File& f) { return f.made ? f.made->bytes : f.more.empty() ? file_size(f.h) : f.more.back().from + file_size(f.more.back().h); }
 static u64 transfer(File& f, bool write, u8* data, u64 size, u64 at, u64& done);
 static u64 open_file(const std::string& name, u32 flags, u32& fd) {
     bool write = flags & 3, create = flags & 0100, only_new = flags & 0200, cut = flags & 01000; std::wstring w; Places p; if (!places(name, p)) { log("open %s: no such place", name.c_str()); return ENOENT_; }
@@ -77,11 +100,12 @@ static u64 open_file(const std::string& name, u32 flags, u32& fd) {
         make_parents(w); if (!have && there && !cut && !CopyFileW(o.c_str(), w.c_str(), TRUE)) return from_windows(GetLastError());  // changing an original: work on a copy
     } else if (u64 r = host_path(name, false, w)) return r;
     DWORD a = GetFileAttributesW(w.c_str()); if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY) return EISDIR_;
-    HANDLE h = CreateFileW(w.c_str(), write ? (flags & 3) == 1 ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, cut && write ? CREATE_ALWAYS : create ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    std::vector<File::More> more; if (h == INVALID_HANDLE_VALUE && !write && !create && GetLastError() == ERROR_FILE_NOT_FOUND) { auto part = [&](u32 k) { return CreateFileW(piece(w, k).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr); };
+    const GameFile::StandIn* made = write || create ? nullptr : instead(name, w);      // another file that is read instead: host_path has put it into w already
+    HANDLE h = made ? INVALID_HANDLE_VALUE : CreateFileW(w.c_str(), write ? (flags & 3) == 1 ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, cut && write ? CREATE_ALWAYS : create ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    std::vector<File::More> more; if (h == INVALID_HANDLE_VALUE && !made && !write && !create && GetLastError() == ERROR_FILE_NOT_FOUND) { auto part = [&](u32 k) { return CreateFileW(piece(w, k).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr); };
         h = part(0); if (h != INVALID_HANDLE_VALUE) { u64 from = file_size(h); for (HANDLE x; (x = part((u32)more.size() + 1)) != INVALID_HANDLE_VALUE; from += file_size(x)) more.push_back({ x, from }); log("%s lies there in %zu pieces", name.c_str(), more.size() + 1); } else SetLastError(ERROR_FILE_NOT_FOUND); }
-    if (h == INVALID_HANDLE_VALUE) { DWORD e = GetLastError(); static std::set<std::string> told; static SRWLOCK l = SRWLOCK_INIT; AcquireSRWLockExclusive(&l); if (told.insert(name).second) log("open %s: not there (%lu)", name.c_str(), e); ReleaseSRWLockExclusive(&l); return from_windows(e); }
-    auto f = std::make_shared<File>(); f->h = h; f->more = std::move(more); f->append = flags & 02000; f->write = write; f->disc = p.own.empty(); f->path = name;
+    if (h == INVALID_HANDLE_VALUE && !made) { DWORD e = GetLastError(); static std::set<std::string> told; static SRWLOCK l = SRWLOCK_INIT; AcquireSRWLockExclusive(&l); if (told.insert(name).second) log("open %s: not there (%lu)", name.c_str(), e); ReleaseSRWLockExclusive(&l); return from_windows(e); }
+    auto f = std::make_shared<File>(); f->h = h; f->made = made; f->more = std::move(more); f->append = flags & 02000; f->write = write; f->disc = p.own.empty(); f->path = name;
     if (!write) for (auto& d : std::span(game.damage, game.damage_count)) if (name == d.file) { u8 b[16]; u64 n; if (transfer(*f, false, b, 16, d.at, n) == OK && n == 16 && !memcmp(b, d.wrong, 16)) { f->damage = &d; log("%s: 16 bytes at %llX are damaged in this copy of the disc, the right ones are known and used", name.c_str(), d.at); } }
     if (!write && game.pieces) f->pieces = game.pieces(name);
     fd = add(f); if (!write) tape_file(name.c_str()); log("open %s as %u%s", name.c_str(), fd, write ? " for writing" : ""); return OK;
@@ -89,7 +113,8 @@ static u64 open_file(const std::string& name, u32 flags, u32& fd) {
 // TMX_PIECES_LOG=1, for tests: what the game does with a file that has places of the port (GameFunctions::pieces): reads of such a place or behind the end, places it goes to, questions for the size
 static bool tell_pieces(const File& f) { static const bool on = getenv("TMX_PIECES_LOG") != nullptr; return on && f.pieces; }
 static u64 transfer(File& f, bool write, u8* data, u64 size, u64 at, u64& done) {
-    done = 0; while (done < size) {
+    done = 0; if (f.made) { if (at < f.made->bytes) memset(data, 0, done = std::min(size, f.made->bytes - at)); return OK; }
+    while (done < size) {
         OVERLAPPED o{}; u64 x = at + done, y = x, most = 64 << 20; HANDLE h = f.h; for (auto& p : f.more) { if (x < p.from) { most = std::min(most, p.from - x); break; } h = p.h; y = x - p.from; } o.Offset = (DWORD)y; o.OffsetHigh = (DWORD)(y >> 32); DWORD n = 0, k = (DWORD)std::min<u64>(size - done, most);
         if (!(write ? WriteFile(h, data + done, k, &n, &o) : ReadFile(h, data + done, k, &n, &o))) { DWORD e = GetLastError(); if (e == ERROR_HANDLE_EOF) break; log("%s %s at %llX, %llX bytes to %X: Windows error %lu", write ? "write" : "read", f.path.c_str(), x, size, (u32)(data - g), e); return from_windows(e); }
         done += n; if (n < k) break; }
@@ -110,8 +135,9 @@ static void put_stat(u32 at, const WIN32_FILE_ATTRIBUTE_DATA& a, bool disc) {
     bool d = a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY; auto time = [](FILETIME f) { return (((u64)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000ull) / 10000000; };
     st32(g + at, (d ? 0040000 : 0100000) | (disc ? 0555 : d ? 0777 : 0666)); st32(g + at + 4, 0); st32(g + at + 8, 0); st64(g + at + 12, time(a.ftLastAccessTime)); st64(g + at + 20, time(a.ftLastWriteTime)); st64(g + at + 28, time(a.ftLastWriteTime)); st64(g + at + 36, d ? 0 : (u64)a.nFileSizeHigh << 32 | a.nFileSizeLow); st64(g + at + 44, disc ? 2048 : 4096);
 }
-static u64 stat_path(const std::string& name, u32 at) { std::wstring w; if (u64 r = host_path(name, false, w)) return r; WIN32_FILE_ATTRIBUTE_DATA a; if (!attributes(w, a)) return from_windows(GetLastError()); std::string s; clean(name, s); put_stat(at, a, starts(s, "/dev_bdvd")); return OK; }
-static u64 stat_file(u32 fd, u32 at) { auto f = find(fd); if (!f) return EBADF_; if (f->folder) return stat_path(f->path, at); BY_HANDLE_FILE_INFORMATION i; if (!GetFileInformationByHandle(f->h, &i)) return from_windows(GetLastError()); WIN32_FILE_ATTRIBUTE_DATA a{ i.dwFileAttributes, i.ftCreationTime, i.ftLastAccessTime, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow }; if (u64 n = f->more.empty() ? 0 : file_size(*f)) { a.nFileSizeHigh = (DWORD)(n >> 32); a.nFileSizeLow = (DWORD)n; } if (tell_pieces(*f)) log("pieces: asks for the size"); put_stat(at, a, f->disc); return OK; }
+static WIN32_FILE_ATTRIBUTE_DATA of_made(const GameFile::StandIn& x) { WIN32_FILE_ATTRIBUTE_DATA a{}; if (!GetFileAttributesExW(wide(paths.disc).c_str(), GetFileExInfoStandard, &a)) a = {}; a.dwFileAttributes = FILE_ATTRIBUTE_READONLY; a.nFileSizeHigh = (DWORD)(x.bytes >> 32); a.nFileSizeLow = (DWORD)x.bytes; return a; }      // as old as the copy of the disc
+static u64 stat_path(const std::string& name, u32 at) { std::wstring w; if (u64 r = host_path(name, false, w)) return r; WIN32_FILE_ATTRIBUTE_DATA a; if (const auto* x = instead(name, w)) a = of_made(*x); else if (!attributes(w, a)) return from_windows(GetLastError()); std::string s; clean(name, s); put_stat(at, a, starts(s, "/dev_bdvd")); return OK; }
+static u64 stat_file(u32 fd, u32 at) { auto f = find(fd); if (!f) return EBADF_; if (f->folder) return stat_path(f->path, at); if (f->made) { put_stat(at, of_made(*f->made), true); return OK; } BY_HANDLE_FILE_INFORMATION i; if (!GetFileInformationByHandle(f->h, &i)) return from_windows(GetLastError()); WIN32_FILE_ATTRIBUTE_DATA a{ i.dwFileAttributes, i.ftCreationTime, i.ftLastAccessTime, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow }; if (u64 n = f->more.empty() ? 0 : file_size(*f)) { a.nFileSizeHigh = (DWORD)(n >> 32); a.nFileSizeLow = (DWORD)n; } if (tell_pieces(*f)) log("pieces: asks for the size"); put_stat(at, a, f->disc); return OK; }
 
 // ---- folders: what the game wrote and the originals together
 static u64 open_folder(const std::string& name, u32& fd) {
@@ -186,7 +212,7 @@ LIB(cellFsReadWithOffset) { auto f = find(A(0)); if (!f || f->folder) return EBA
 LIB(cellFsWriteWithOffset) { auto f = find(A(0)); if (!f || !f->write) return EBADF_; u64 n, r = transfer(*f, true, g + A(2), A64(3), A64(1), n); if (A(4)) st64(m + A(4), n); return r; }
 LIB(cellFsFGetBlockSize) { auto f = find(A(0)); if (!f) return EBADF_; st64(m + A(1), f->disc ? 2048 : 512); st64(m + A(2), f->disc ? 2048 : 4096); return OK; }
 LIB(cellFsGetBlockSize) {  // (path, bytes of a sector*, bytes of a block*): 2048 on the disc, 512 and 4096 on the console's hard disk (from memory)
-    const std::string n = NAME; std::wstring w; if (u64 r = host_path(n, false, w)) return r; if (!exists(w)) return ENOENT_; const bool disc = n.starts_with("/dev_bdvd"); st64(m + A(1), disc ? 2048 : 512); st64(m + A(2), disc ? 2048 : 4096); return OK;
+    const std::string n = NAME; std::wstring w; if (u64 r = host_path(n, false, w)) return r; if (!exists(w) && !instead(n, w)) return ENOENT_; const bool disc = n.starts_with("/dev_bdvd"); st64(m + A(1), disc ? 2048 : 512); st64(m + A(2), disc ? 2048 : 4096); return OK;
 }
 LIB(cellFsGetFreeSize) { ULARGE_INTEGER n{}; CreateDirectoryW(wide(paths.user).c_str(), nullptr); GetDiskFreeSpaceExW(wide(paths.user).c_str(), &n, nullptr, nullptr); u64 k = std::min<u64>(n.QuadPart, 100ull << 30); st32(m + A(1), 4096); st64(m + A(2), k / 4096); return OK; }  // at most 100 GB, a size the console could have
 LIB(cellFsGetDirectoryEntries) {
