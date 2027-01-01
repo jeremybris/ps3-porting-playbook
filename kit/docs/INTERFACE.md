@@ -132,6 +132,7 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 - In C++: `plays_update()` says which version runs, `can_update()` whether there are two (`runtime/src/game_file.h`). Addresses in the game's program belong into a table with a column for each; choose it in `code_ready`, the first moment when the version is certain.
 - `parts.inc`, `spu_natives.inc`, `pictures.inc` and `launcher_names.h` are compiled into the one program and have to be the same for both; `game_file.py made` stops if they are not.
 - `PORT_UPDATE=1` lets the scripts and the program built with it work with the version with the update. `TMX_GAME_VERSION=disc` or `update` says it to a program that has both.
+- While you work on the port both programs can lie beside each other: `PORT_UPDATE=1` with `TMX_GEN=generated/spu_update`, `TMX_GAME_OUT=build/game_update`, `TMX_SPU_OUT=build/spu_update` and `TMX_OUT=build/runtime_update` (for `build_spu.py`: `TMX_OUT=build/spu_update`). The start program of `tools/make_exe.py` takes `build/runtime_update/tmx.exe` if it is there and the update lies in `game/update` or `updates or DLC`, known by the files and lengths of `must_have`; else `build/runtime/tmx.exe`. Not both builds at once: they share `build/made`.
 - Without `package` lines one package of the right version is taken that needs no other one before it.
 - Tests: `tests/game_file/two_versions_test.py [--mutate]`.
 
