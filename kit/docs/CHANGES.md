@@ -9,6 +9,15 @@ Written by an AI (Claude). Found with a player's log: "the controller does nothi
 - Tests: `disc_names` (16 planted mistakes), `game_file`, `input` (`first`; `title`: START and CROSS reach player 1 with motion, with sticks off their middle, and with the controller shown a second time as an Xbox 360 or a DualShock 4).
 - Seen and not changed: a controller that another program shows again as a DualShock 4 is not recognised as the same one and takes player 2's place (only a pretended Xbox 360 is).
 
+## 31 December 2026: forward tilt and turning, and sideways tilt the right way round
+Written by an AI (Claude). Asked for by the owner.
+- **All four motion values reach the game** (`read` in `input.cpp`). Before, z stayed in the middle except for the made-up fall of the turbo dash, and turning was always 512. The scale is the console's: 113 steps for the weight of the earth, 123 for a quarter turn in a second.
+- **Sideways tilt had the wrong sign** and is turned round. A port that is built again with this kit steers the other way when it is tilted. Not with a DualShock 3 on Sony's own Windows driver: that one was right and stays as it was.
+- **The made-up fall of z is for the game with the dash only.** A game with `own_keys` got it too, after every quick flick; now it gets the real z.
+- A DualShock 3 on Sony's own Windows driver has x the other way round already (so RPCS3 treats it); that is taken back, on Windows only. It gives no turning: SDL does not read it. Its three other values may be one step of 113 beside the console's, because SDL counts from 511; left so.
+- For turning the two ways of RPCS3 contradict each other. Its own code for the DualShock 4 and the DualSense is followed, for what it does: nothing is copied. CONTROLLERS.md, "Tilting and turning", has the table.
+- Tests: `motion` in `tests/input`, now also with all four values (`tilt`), 11 planted mistakes. Those use pretended controllers. The owner then tried a real one with `input_test motion_of_mine`, which shows the values of the one in your hands: the directions match. Not tried in a game.
+
 ## 31 December 2026: the controller of player 2 comes back to player 2
 Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
 - **A controller that comes back goes to its own player if that one is in the game** (`give_ports`, asks `host.players`). Before, when player 1 had only the keyboard, the controller of player 2 came back as that of player 1, and player 2 had none until it was plugged in anew. Test `twin`.
