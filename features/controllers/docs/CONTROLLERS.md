@@ -46,6 +46,23 @@ Plug it in or pair it with Windows; nothing has to be chosen. Any controller can
 - **The one used last leads.** The pictures of the buttons follow it. The mouse pointer comes with the mouse and stays until a controller is used.
 - **Drift.** A stick has to be pushed more than half way to count as "used". STICK DEADZONE helps worn sticks in play.
 
+## Tilting and turning
+
+A game that asks for the motion sensors gets all four values of the console's controller. 512 is the middle, 113 steps are the weight of the earth, 123 steps a quarter turn in a second.
+
+| Value | Flat on the table | What changes it |
+|---|---|---|
+| x | 512 | left side down 399, right side down 625 |
+| y | 399 | upside down 625 |
+| z | 512 | front edge down 399, front edge up 625 |
+| turning | 512 | turned to the right, seen from above: more; to the left: less |
+
+- **DualShock 4, DualSense, Switch Pro, both Joy-Cons together**: all four. **DualShock 3**: no turning, because SDL does not read it from this controller; it stays at 512. **Xbox controllers** have no sensors: the values of one that lies still.
+- **A game with the turbo dash** (one without `own_keys`) keeps its made-up fall of z after a quick flick or a key, and gets no real z beside it.
+- `motion = off` under `[controls]` in the settings file gives the values of one that lies still. A game with `own_keys` has no row for it in its menu: the line has to be added by hand.
+- **Where the directions come from.** Read: SDL's description of its axes, and how RPCS3 treats the same controllers. For turning RPCS3 has both directions: its own code for the DualShock 4 and the DualSense is followed here, its SDL way does the opposite. Sony's own driver for the DualShock 3 already has x the other way round, which is taken back. For the Switch controllers there is only SDL's description. **Not yet seen with a real controller**, and not compared with a console.
+- **To look for yourself:** build the tests once, then `input_test motion_of_mine` in `build/tests/input` shows the four values of the controller in your hands.
+
 ## Changing buttons, and controllers that nobody knows
 
 - **CONTROLS, CONTROLLER BUTTONS**: every button can be put on another one; the two change places. Paddles and the share button can be chosen too.
