@@ -53,6 +53,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/scan/spu_programs_test.py
     python tests/scan/images_test.py            (raw SPU images that the game's list describes)
     python tests/scan/names_test.py             (the names of library functions)
+    python tests/scan/library_test.py           (SPU programs inside system libraries keep the zeros that belong to them)
     python tests/where_test.py                  (where the build program ninja is looked for)
     python tests/built_with_test.py             (libraries of an older kit are noticed before they are linked)
     python tests/film_script_test.py           (scripts of a port's own for Flash menus, run in a small reader of their bytecode)
