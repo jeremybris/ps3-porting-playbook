@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 31 December 2026: the setup says that an RPCS3 that is there already can be used
+Written by an AI (Claude). Asked for by a player: "Change..." could do it, and nothing said so.
+- **`DiscSlot::have`** (`native_setup.h`): a line to click under something that is missing. It asks for the file at once. The setup uses it for RPCS3: "RPCS3 is on this PC already? Choose your rpcs3.exe...". With the system software installed in it, `PS3UPDAT.PUP` is not asked for, as before.
+- The text beside "Get what is missing" says that Sony's terms are accepted with the button.
+- Tests: `have` and `have_not_needed` in `page_test.py`. These two were not run as they stand (the test belongs to the first game's package); the same steps were run in another game's setup.
+
 ## 31 December 2026: a game that opens its programs itself: fewer waits at the start and while it saves
 Written by an AI (Claude). Found in a game that keeps its programs in packed files of its own form and hands each one over when it opens it (`program_opened`).
 - **What earlier runs met is read before the game program is searched** (`fill`). The search for programs without a head looked for all of them, found none, and took 2.5 s; until it was over nothing was prepared and every draw made its pipeline itself, about a tenth of a second each. Test: `opened`, start `twice`.
