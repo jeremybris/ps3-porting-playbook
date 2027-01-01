@@ -1,5 +1,6 @@
 // Files. The console's folders are these host folders:
 //   /dev_bdvd                       game/disc       (read only)
+//   a game of the hard disk (GameFile::on_hard_disk) has no disc: game/disc is /dev_hdd0/game/TITLE_ID
 //   /dev_hdd0/game/TITLE_ID         game/update     (read only; if the game has one)
 //   /app_home                       the folder of the program that runs: on the disc, or in the update if that brings the program
 //   everything the game writes      user/dev_hdd0/..., user/dev_hdd1/...
@@ -44,7 +45,7 @@ static const std::string& temporary_drive() {
 }
 static bool places(const std::string& guest, Places& p) {
     std::string s; if (!clean(guest, s)) return false; p = {};
-    if (starts(s, "/dev_bdvd")) p.original = paths.disc + s.substr(9); else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { static const std::string player = "/dev_hdd0/home/00000001"; p.own = !paths.saves.empty() && starts(s, player) ? paths.saves + s.substr(player.size()) : (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (game_file().has_update && starts(s, game_folder())) p.original = paths.update + s.substr(game_folder().size());
+    if (starts(s, "/dev_bdvd")) { if (game_file().on_hard_disk()) return false; p.original = paths.disc + s.substr(9); } else if (starts(s, "/dev_hdd0") || starts(s, "/dev_hdd1")) { static const std::string player = "/dev_hdd0/home/00000001"; p.own = !paths.saves.empty() && starts(s, player) ? paths.saves + s.substr(player.size()) : (starts(s, "/dev_hdd1") ? temporary_drive() : paths.user) + s; if (starts(s, game_folder())) { if (game_file().on_hard_disk()) p.original = paths.disc + s.substr(game_folder().size()); else if (game_file().has_update) p.original = paths.update + s.substr(game_folder().size()); }
         static const std::string installed = [] { const char* e = getenv("TMX_INSTALLED"); return std::string(e ? e : ""); }(); if (!installed.empty() && p.original.empty() && starts(s, "/dev_hdd0/game")) p.original = installed + s; }      // the second copy of split-screen (second.h) reads what the first one has installed, and what it writes itself lies in its own folder
     else if (starts(s, "/dev_flash") && s.size() > 11) { for (auto& d : game_file().data) if (d.place_of == "system" && s.substr(11) == d.from) { p.original = d.file; return true; } return false; }      // of the console's system software only what game.txt names as [data]
     else return false; return true;
@@ -52,8 +53,8 @@ static bool places(const std::string& guest, Places& p) {
 static bool empty(const WIN32_FILE_ATTRIBUTE_DATA& a) { return !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !a.nFileSizeHigh && !a.nFileSizeLow; }
 // A file that the player's copy lacks (or has with nothing in it, as a copy that broke off leaves it) and that has a stand-in in game.txt (stand_in.h). `w` becomes the file that is read instead; what is made up has none. Only the disc, and only files that are named there
 static const GameFile::StandIn* instead(const std::string& guest, std::wstring& w) {
-    const GameFile& g = game_file(); std::string s; if ((g.stand_ins.empty() && g.needed.empty()) || !clean(guest, s) || !starts(s, "/dev_bdvd") || s.size() < 11) return nullptr; WIN32_FILE_ATTRIBUTE_DATA a; if (attributes(w, a)) { if (!empty(a)) return nullptr; } else if (const DWORD e = GetLastError(); e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) return nullptr;
-    const std::string path = s.substr(10); const Substitute x = substitute(g, path, [](const std::string& p) { WIN32_FILE_ATTRIBUTE_DATA b; return attributes(wide(paths.disc + "/" + p), b) && !(b.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !empty(b); }); if (x.what == Substitute::NONE) return nullptr;
+    const GameFile& g = game_file(); std::string s; if ((g.stand_ins.empty() && g.needed.empty()) || !clean(guest, s)) return nullptr; const std::string top = g.on_hard_disk() ? game_folder() : "/dev_bdvd"; if (!starts(s, top) || s.size() < top.size() + 2) return nullptr; WIN32_FILE_ATTRIBUTE_DATA a; if (attributes(w, a)) { if (!empty(a)) return nullptr; } else if (const DWORD e = GetLastError(); e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) return nullptr;
+    const std::string path = s.substr(top.size() + 1); const Substitute x = substitute(g, path, [](const std::string& p) { WIN32_FILE_ATTRIBUTE_DATA b; return attributes(wide(paths.disc + "/" + p), b) && !(b.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !empty(b); }); if (x.what == Substitute::NONE) return nullptr;
     static std::set<std::string> told; static SRWLOCK l = SRWLOCK_INIT; AcquireSRWLockExclusive(&l); const bool first = told.insert(path).second; ReleaseSRWLockExclusive(&l);
     if (first) log("%s is not in this copy of the disc: %s", path.c_str(), x.what == Substitute::RENAMED ? ("it has the name " + x.from + " there").c_str() : x.what == Substitute::BORROWED ? (x.from + " is read instead").c_str() : "the game gets one that is full of zeros");
     if (!x.from.empty()) w = wide(paths.disc + "/" + x.from); return x.made;

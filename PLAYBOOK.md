@@ -110,7 +110,7 @@ Do this before promising anything. It only reads files. Survey several candidate
 2. **Unpack every archive once and check every block.** Our copy had 16 damaged bytes in one level file, and that level could not load.
 3. The player's own RPCS3 decrypts the player's own files. No keys in the project, ever.
 4. Note edition, update and SHA-1 of every program. The setup checks exactly these later.
-5. Decide which version you build: addresses hold for one edition and one update only. **Look into the folder `updates or DLC` and ask the user first:** an update that changes the program has to be in from the beginning (`[update]` in `game.txt`), DLC can come later.
+5. Decide which version you build: addresses hold for one edition and one update only. **Look into the folder `updates or DLC` and into `dev_hdd0/game/TITLE_ID` of the user's RPCS3, and ask the user first:** an update that changes the program has to be in from the beginning (`[update]` in `game.txt`), DLC can come later. A game of the PlayStation Store has no disc: it lies in `dev_hdd0/game/TITLE_ID` as a whole, with its updates and DLC in the same folder (`from = disc USRDIR/EBOOT.BIN` and `start = /dev_hdd0/game/TITLE_ID/...`, see INTERFACE.md).
 
 **Done when:** a list of all files with sizes and hashes, and "all archives whole" or a list of damaged blocks.
 **Test:** change a byte on purpose. The check must find it.

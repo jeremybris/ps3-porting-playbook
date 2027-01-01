@@ -30,6 +30,12 @@ enum class Library { AS_TESTED, SAME, OTHER, NONE };                  // SAME: o
 Library library_kind(std::string& bytes, const std::string& sha);
 std::vector<fs::path> usual_places();                                // folders that people put RPCS3 into: the drives, desktop, documents and so on
 fs::path rpcs3_of_player(const std::vector<fs::path>& places, const fs::path& not_below);      // rpcs3.exe of the one the player uses for this game: the one with the newest saved game of it; none has one: the first. not_below: our own copy does not count
+// The hard disk of an RPCS3, its folder dev_hdd0: updates, DLC and their licences lie in it, and games of the PlayStation Store as a whole. An optional line of the setup; the runtime takes from it what it needs (runtime/src/brought.cpp)
+struct Drive { fs::path at; bool game = false, fits = false; std::string update; int content = 0, licences = 0; bool any() const { return game || !update.empty() || content || licences; } };      // what is in it for this game. game: the whole of it; update: its version, "01.04", fits: the one that the port is made with; content: folders with DLC; licences: .rap files
+fs::path drive_at(const fs::path&);                                   // the folder dev_hdd0 that belongs to what was chosen: rpcs3.exe or its folder (wherever RPCS3 was told to keep it), dev_hdd0, a folder in it, or the one above it. Empty: none
+Drive look_at_drive(const fs::path& dev_hdd0); Found check_drive(const fs::path&);
+std::vector<fs::path> all_rpcs3(const std::vector<fs::path>& places, const fs::path& not_below = {});      // every rpcs3.exe there, and those that this user of Windows has started before, wherever they lie
+fs::path find_drive(const std::vector<fs::path>& rpcs3s);             // the first of their hard disks that has something for this game: one with the right update if there is one. Empty: none
 fs::path find_rpcs3(const std::vector<fs::path>& beside);               // next to what was chosen, and where people put it
 const char* rpcs3_help(bool there);                                  // why RPCS3 is needed and what to do; there: only its system software is not right
 fs::path rpcs3_game(const fs::path& rpcs3_exe);                       // where RPCS3 has noted that the game lies (config/games.yml); empty = it does not know it

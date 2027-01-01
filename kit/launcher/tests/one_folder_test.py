@@ -1,7 +1,7 @@
 """The setup as the player meets it: it looks by itself, "Get what is missing", an earlier version that is brought up to date, too little room, out of a zip file.
   python launcher/tests/one_folder_test.py RELEASE_FOLDER OUT [RPCS3.7z PS3UPDAT.PUP FOLDER_WITH_THE_FIVE_PACKAGES]
 OUT: new or from an earlier run. Hidden windows, made-up copies of the game (made_up.py). With the last three "Get what is missing" is tried too, against fetch_test.py's server on this PC; nothing goes to the internet."""
-import os, shutil, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent)); import fetch_test as f, made_up as m
 sys.stdout.reconfigure(encoding='utf-8'); a = [Path(x).resolve() for x in sys.argv[1:]]; R, O = a[:2]; exe = 'Twisted Metal.exe'; bad = []; n = 0
@@ -40,7 +40,7 @@ alone = t / 'Temp2/only'; alone.mkdir(parents=True); os.link(R / exe, alone / ex
 # ---- an earlier version is brought up to date where it is, and nothing is asked
 old = O / 'old'; shutil.rmtree(old, ignore_errors=True); program(old); c = case('all_folder', O / 'copy'); (old / 'data/user').mkdir(parents=True); (old / 'data/user/setup.ini').write_text(f'[setup]\ndisc = {(c / "Twisted Metal").as_posix()}\nupdate = {(c / "RPCS3/dev_hdd0/game/BCUS98106").as_posix()}\ndecrypt = {(c / "RPCS3/rpcs3.exe").as_posix()}\nversion = 1.06\ninstalled = 0.2.0\n', 'utf8')
 (O / 'shortcuts/Desktop').mkdir(exist_ok=True); subprocess.run(['powershell', '-NoProfile', '-Command', f'$s = (New-Object -ComObject WScript.Shell).CreateShortcut("{O / "shortcuts/Desktop/Twisted Metal.lnk"}"); $s.TargetPath = "{old / exe}"; $s.Save()'], check=True)
-new = program(O / 'new download/P'); (O / 'new download/note.txt').write_text('so that nothing above is looked at'); r, s, d = start(new, 'say; snap update', '--setup-choices', '=|=|=|'); want(ON in s and 'version 0.2.0 is installed in ' + str(old) in s and s.count(': right ') == 4 and f'choice 0: right {(c / "Twisted Metal").as_posix()}' in s and f'into {old}' in s, 'an earlier version is found by its shortcut, with everything that was chosen then', s)
+new = program(O / 'new download/P'); (O / 'new download/note.txt').write_text('so that nothing above is looked at'); r, s, d = start(new, 'say; snap update', '--setup-choices', '=|=|=|'); want(ON in s and 'version 0.2.0 is installed in ' + str(old) in s and len(re.findall(r'choice [0-3]: right ', s)) == 4 and f'choice 4: right {(c / "RPCS3/dev_hdd0").as_posix()}' in s and f'choice 0: right {(c / "Twisted Metal").as_posix()}' in s and f'into {old}' in s, 'an earlier version is found by its shortcut, with everything that was chosen then', s)
 # ---- an update stays in the folder of the installed version, whatever the free space is: the saved games are there
 (old / exe).unlink(); shutil.copy2(R / exe, old / exe); b = bytearray((old / exe).read_bytes()); b[-1] ^= 1; (old / exe).write_bytes(b)      # a file of its own: only another name of the program that runs here would count as running
 here = old.drive; r, s, d = start(new, 'say; snap update_little', '--setup-choices', '=|=|=|', '--show-as', f'free{here[0]}=1|free*=400'); want(OFF in s and f'into {old}' in s and 'too little room in' not in s and 'GB too little' in s and 'button UPDATE' in s, 'an update with too little room: it stays where it is, and how much is missing is said', s)
@@ -62,7 +62,7 @@ r, s, d = start(new, 'press install', '--setup-choices', '=|=|=|'); now = have(o
 os.remove(O / 'shortcuts/Desktop/Twisted Metal.lnk')
 # ---- an installation without a shortcut, portable, in a place of its own: found beside the download, or shown to the setup; its saved games and settings are at stake
 place = O / 'place'; shutil.rmtree(place, ignore_errors=True); mine = program(place / 'Play it here'); (mine / 'portable.txt').write_text(''); (mine / 'data/user').mkdir(parents=True); (mine / 'data/user/setup.ini').write_text((old / 'data/user/setup.ini').read_text('utf8'), 'utf8'); fresh_ = program(place / 'Download/P'); choices = ('--setup-choices', '=|=|=|')
-def found(s): return f'version 0.2.0 is installed in {mine}' in s and f'into {mine}:' in s and 'button UPDATE: Version 0.2.0 is installed' in s and s.count(': right ') == 4 and ON in s
+def found(s): return f'version 0.2.0 is installed in {mine}' in s and f'into {mine}:' in s and 'button UPDATE: Version 0.2.0 is installed' in s and len(re.findall(r'choice [0-3]: right ', s)) == 4 and ON in s
 r, s, d = start(fresh_, 'say; snap portable', *choices, TMX_LOOK_ONLY_HERE='3'); want(found(s), 'a portable one without a shortcut, beside the folder of the download: found at the start', s)
 far = program(O / 'far away/a/P'); (O / 'far away/a/x.txt').write_text('x')
 for word, where, what in (('look', mine, 'its folder is dropped on the window'), ('look', place, 'the folder above it is dropped on the window'), ('dir', mine, 'its folder is chosen under Options')): r, s, d = start(far, f'{word} {where}; say', *choices); want(found(s), 'a portable one: ' + what, s)
