@@ -1,5 +1,12 @@
 # What changed in the kit
 
+## 31 December 2026: small numbers for the processor without waiting for the card, and vibration that a port adds itself
+Written by an AI (Claude). In one game the drawing waited for the card 12 times in every picture although the card had little to do. Most of it is cured by `scratch_memory`, the rest by the first point here; races went from about 45 to about 95 pictures a second. To find such waits: `TMX_STORES=PICTURE` names each one.
+- **`late_pixels` takes pictures of up to 4x4**, when all of it can have been drawn. The first one, when memory still holds only zeros, comes at once: a game may divide by its mean brightness. Tests: `holes` 14, `rsx`.
+- **A picture that grows keeps its note of parts that nobody brought** (`hollow`). Before, such parts counted as real from then on. The shortcut for compressed blocks is not taken where there are such parts. Test: `surfaces`.
+- **`pads_rumble(port, light, heavy)`** (`pads.h`) lets a port shake a controller by itself, for a game that never did; it stops while another program is in front. Test: `padrumble`.
+- **A cause to think of when the graphics commands lead nowhere:** a game that puts a draw with its indices among the commands writes all of them after asking for room once, and its own function for a full buffer may make room for one piece only. A count that is wrong then runs over commands that nobody has read yet. Here it was a list that another pass had not filled while an event was loading. What showed it: the distance from PUT to the first broken word, taken apart into the sizes of the commands.
+
 ## 31 December 2026: a title that no button gets past, because a file is missing
 Written by an AI (Claude). Found with a player's log: "the controller does nothing at the title". The presses arrived. The game looks for fourteen files before its menu, one was not in the player's copy, and it says nothing about that: its title waits for ever.
 - **`needed = PATH`** in `[disc]` of `game.txt` (`GameFile::needed`): a file without which the game comes to a stop, of any size. The setup refuses a copy without it and names the file, and the program looks at each start, so a folder that was set up before is found too. Repair is not offered then: the file is not on the list of files either. Which ones: the files that the game opens before its menu, in the log of a first start; leave one out and try.

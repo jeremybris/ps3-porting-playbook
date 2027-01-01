@@ -117,5 +117,6 @@
  ('surfaces.cpp', ' && (st(0x208) & 31) == 11; }', '; }', 'surfaces'),
  ('surfaces.cpp', 'if (helper(st, w, h, colours)) return', 'if (false) return', 'surfaces'),
  ('surfaces.cpp', 'inside(x) && inside(s) && !like(x, s)', 'inside(s) && !like(x, s)', 'surfaces'),
+ ('surfaces.cpp', '&& !touches(x->hollow, there[0])) blocks = x;', ') blocks = x;', 'surfaces'),
  ('surfaces.cpp', 'return !off && scratch_memory[1] &&', 'return false &&', 'surfaces'),
 ]

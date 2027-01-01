@@ -119,7 +119,7 @@ struct Chip {
     VkQueryPool queries; u32 next_slot, ready_chunk = ~0u; s32 active = -1; std::vector<u32> span; u64 span_number; std::unordered_map<u32, Report> reports; enum { ALWAYS, NEVER, ASK } condition; u32 condition_slot; VkBuffer condition_buffer; VkDeviceMemory condition_memory; struct Asked { u32 report, where; }; std::vector<Asked> asked;
     PFN_vkCmdBeginConditionalRenderingEXT begin_condition; PFN_vkCmdEndConditionalRenderingEXT end_condition;
     // transfers
-    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; std::vector<std::pair<Space, u32>> pixels; std::vector<Region> fences; struct Alone { u32 offset, bytes; u64 drawn, spots[64]; }; std::vector<Alone> alone; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told. pixels: see glance. fences: see fence_pixels
+    std::vector<u32> words; struct Region { u32 offset, bytes; }; std::vector<Region> to_cpu; struct Small { Space space; u32 offset, w, h; }; std::vector<Small> pixels; std::vector<Region> fences; struct Alone { u32 offset, bytes; u64 drawn, spots[64]; }; std::vector<Alone> alone; std::vector<u8> scratch;   // to_cpu: main memory the chip wrote since the CPU was last told. pixels: see glance. fences: see fence_pixels
     VkImage none_image[2]; VkImageView none_view[4]; VkDeviceMemory none_memory[2]; VkSampler none_sampler, none_compare; bool none_ready;
 };
 static_assert(kTextures + kVertexTextures <= 32);
@@ -291,9 +291,10 @@ static void alone_look(Chip& c) {                                     // before 
         c.alone.erase(c.alone.begin() + i); if (news) { end_query(c); render_end(); changed_by_cpu(MAIN, x.offset, x.bytes); changed_outside(c); } else to_cpu(c, x.offset, x.bytes); }
 }
 static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bits 0..3 colour targets, 4 depth and stencil, 5 and of these only the stencil. area: the scissor
-    if (!what) return; drawn(c.bound, what, area); const auto& first = c.range[0]; auto keep = [&](Space space, u32 at) { const std::pair<Space, u32> x{ space, at }; if (std::find(c.pixels.begin(), c.pixels.end(), x) == c.pixels.end()) c.pixels.push_back(x); };
+    if (!what) return; drawn(c.bound, what, area); const auto& first = c.range[0]; auto keep = [&](Space space, u32 at, u32 w = 1, u32 h = 1) { for (auto& x : c.pixels) if (x.space == space && x.offset == at) { x.w = std::max(x.w, w); x.h = std::max(x.h, h); return; } c.pixels.push_back({ space, at, w, h }); };
     const bool alone = what & 1 && first.space == MAIN && first.end > first.begin && (*c.s)(0x200) == 1 << 16 && (*c.s)(0x204) == 1 << 16 && !((*c.s)(0x208) >> 12 & 15);      // really one pixel of main memory, at the very beginning and with one sample
-    const bool fence = alone && pixel_is_fence(first.begin), late = alone && !fence && pixel_may_be_late(first.begin); if (late) keep(MAIN, first.begin);
+    const bool fence = alone && pixel_is_fence(first.begin), few = what & 1 && first.space == MAIN && first.end > first.begin && (*c.s)(0x200) - 0x10000 < 0x40000 && !((*c.s)(0x200) & 0xFFFF) && (*c.s)(0x204) - 0x10000 < 0x40000 && !((*c.s)(0x204) & 0xFFFF) && !((*c.s)(0x208) >> 12 & 15) && area[0] <= 0 && area[1] <= 0 && area[0] + area[2] >= std::max(1, (s32)(((*c.s)(0x200) >> 16) * c.scale[0])) && area[1] + area[3] >= std::max(1, (s32)(((*c.s)(0x204) >> 16) * c.scale[1])),      // up to 4x4, and all of it can have been written
+        late = (alone || few) && !fence && pixel_may_be_late(first.begin); if (late) keep(MAIN, first.begin, (*c.s)(0x200) >> 16, (*c.s)(0x204) >> 16);
     if (fence && std::none_of(c.fences.begin(), c.fences.end(), [&](auto& f) { return f.offset == first.begin; })) c.fences.push_back({ first.begin, (u32)(first.end - first.begin) });
     if (what & 1 && (*c.s)(0x200) >> 16 == 1 && (*c.s)(0x204) >> 16 == 1) {      // a target of one pixel: see glance. With target B alone the first output goes there
         const auto& r = c.range[(*c.s)(0x220) == 2 ? 1 : 0]; if (r.space == LOCAL) keep(LOCAL, r.begin); }
@@ -701,7 +702,7 @@ void chip_tell(u32 method) { kind_of[method >> 2] |= TOLD; }
 void chip_gate(State& s) { statistics.gates++; chip_waited(s); }
 void chip_waited(State&) { if (!chip) return; memory_may_have_changed(); changed_outside(*chip); }
 void chip_before_label(State& s, bool counts) {
-    if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](auto& x) { return glance(x.first, x.second); }); c.recorded = true; changed_outside(c); }
+    if (!chip) return; Chip& c = *chip; if (!c.words.empty()) inline_pixels(c, s); glances_arrive(); if (!counts && !c.pixels.empty()) { end_query(c); render_end(); std::erase_if(c.pixels, [](auto& x) { return glance(x.space, x.offset, x.w, x.h); }); c.recorded = true; changed_outside(c); }
     if (!counts && !c.fences.empty()) { end_query(c); render_end(); for (auto& f : c.fences) if (!fence_goes(c, f.offset)) to_cpu(c, f.offset, f.bytes); c.fences.clear(); changed_outside(c); }
     if (!counts && !c.alone.empty()) alone_look(c);
     if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();
