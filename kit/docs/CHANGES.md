@@ -9,6 +9,11 @@ Written by an AI (Claude). Found with a player's log: "the controller does nothi
 - Tests: `disc_names` (16 planted mistakes), `game_file`, `input` (`first`; `title`: START and CROSS reach player 1 with motion, with sticks off their middle, and with the controller shown a second time as an Xbox 360 or a DualShock 4).
 - Seen and not changed: a controller that another program shows again as a DualShock 4 is not recognised as the same one and takes player 2's place (only a pretended Xbox 360 is).
 
+## 31 December 2026: the controller of player 2 comes back to player 2
+Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
+- **A controller that comes back goes to its own player if that one is in the game** (`give_ports`, asks `host.players`). Before, when player 1 had only the keyboard, the controller of player 2 came back as that of player 1, and player 2 had none until it was plugged in anew. Test `twin`.
+- INTERFACE.md: functions such as `players` and `where` must not use `readable()`. The guide `features/two-copies-play-together` says how to see first whether a game has split-screen itself.
+
 ## 31 December 2026: the setup says that an RPCS3 that is there already can be used
 Written by an AI (Claude). Asked for by a player: "Change..." could do it, and nothing said so.
 - **`DiscSlot::have`** (`native_setup.h`): a line to click under something that is missing. It asks for the file at once. The setup uses it for RPCS3: "RPCS3 is on this PC already? Choose your rpcs3.exe...". With the system software installed in it, `PS3UPDAT.PUP` is not asked for, as before.

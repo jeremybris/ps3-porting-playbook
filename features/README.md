@@ -22,7 +22,7 @@ Two kinds of things are left. Most come from the Twisted Metal port, a few from 
 | `page-in-a-flash-menu` | a page of settings inside a game's Scaleform (Flash) menus, in the game's own look, without changing a file of the disc | `tools/film_script.py`, `tools/film_read.py` |
 | `page-in-an-unreal-menu` | the same for menus made of Unreal Engine 3's own scenes | none, an example to read |
 | `page-in-a-scripted-menu` | the same for menus made of data files (`BXML`) and Lua scripts | none, an example to read |
-| `two-copies-play-together` | how two copies of a game with network play connect again without its old servers, run at the same time on one PC, and become split-screen; multiplayer, friends lobby and invitations step by step; with the order to do it in and what went wrong | `runtime/src/net_wire.h`, `copies.*`, `second.*`, `input_second.*` |
+| `two-copies-play-together` | how two copies of a game with network play connect again without its old servers, run at the same time on one PC, and become split-screen (and how to see first whether the game has split-screen itself); multiplayer, friends lobby and invitations step by step; with the order to do it in and what went wrong | `runtime/src/net_wire.h`, `copies.*`, `second.*`, `input_second.*` |
 | `photo-mode` | what a game tells the photo mode, and its tests | `runtime/parts/photo` |
 | `any-frame-rate` | drives that compare speeds at many rates | `runtime/src/rate.*` |
 | `upscaling` | a test with moving pictures | `runtime/src/upscale*` |
