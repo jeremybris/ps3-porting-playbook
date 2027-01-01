@@ -90,9 +90,10 @@ SYS(402, tty_read) { st32(m + A(3), 0); return OK; }
 SYS(403, tty_write) { static std::string line; static std::mutex x; std::lock_guard l(x); for (u32 i = 0; i < A(2); i++) { char k = text(m, A(1))[i]; if (k == '\n') { log("GAME: %s", line.c_str()); line.clear(); } else if (k != '\r') line += k; } if (A(3)) st32(m + A(3), A(2)); return OK; }
 SYS(872, ss_get_open_psid) { memcpy(m + A(0), "TMX native port.", 16); return OK; }
 LIB(sys_process_is_stack) { return stack_memory.holds(A(0)) != 0; }
-LIB(sys_process_exit) { log("the game ends itself with %d", (s32)A(0)); finish(0, "the game ended itself"); }
+void saves_finish();                                                  // saves.cpp
+LIB(sys_process_exit) { log("the game ends itself with %d", (s32)A(0)); saves_finish(); finish(0, "the game ended itself"); }
 static u64 exit_and_start(u8* m, u32 at, u32 arguments, u32 block, u32 bytes) {
-    const std::string path = string_at(at); log("the game wants to start %s", path.c_str()); if (game_file().programs.size() < 2) finish(0, "the game handed over to another program"); if (arguments && ld32(m + arguments)) stop("%s is to be started with arguments, which is not written yet", path.c_str());
+    const std::string path = string_at(at); log("the game wants to start %s", path.c_str()); saves_finish(); if (game_file().programs.size() < 2) finish(0, "the game handed over to another program"); if (arguments && ld32(m + arguments)) stop("%s is to be started with arguments, which is not written yet", path.c_str());
     const u32 size = block ? bytes : 0; if (size > 0x10000) stop("%s is to be handed %u bytes, more than a console takes", path.c_str(), size); hand_over(path, m + block, size); return OK;
 }
 LIB(sys_game_process_exitspawn2) { return exit_and_start(m, A(0), A(1), A(3), A(4)); }      // (path, arguments, environment, block, its size, priority, flags)
