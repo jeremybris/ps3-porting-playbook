@@ -43,7 +43,7 @@ void give_ports() {  // a controller keeps its port; one that comes back gets it
     auto free = [](int p) { return !(p == 1 && second_there()) && !pad_at((uint32_t)p) && !(keys_at((uint32_t)p) && !keys_share()); };
     for (auto& s : slots) if (s.there && !s.lent && s.info.port >= 0 && keys_at((uint32_t)s.info.port) && !keys_share()) s.info.port = -1;
     for (int round = 0; round < 2; round++) for (auto& s : slots) if (s.there && !s.info.twin && s.info.port < 0 && !second_shadow(s)) {
-        if (!round) { for (auto& r : remembered) if (!r.key.empty() && r.key == s.key && free(r.port) && (!r.port || !free(0))) { s.info.port = r.port; break; } continue; }
+        if (!round) { for (auto& r : remembered) if (!r.key.empty() && r.key == s.key && free(r.port) && (!r.port || !free(0) || playing >> r.port & 1)) { s.info.port = r.port; break; } continue; }
         for (int p = 0; p < (int)PLAYERS; p++) if (free(p)) { s.info.port = p; s.stood_in = !p && second_waits(); break; }
     }
     for (auto& s : slots) if (s.there && !s.lent && s.info.port >= 0) {
