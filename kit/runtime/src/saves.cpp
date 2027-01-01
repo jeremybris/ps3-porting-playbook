@@ -210,10 +210,14 @@ static u64 talk(Ppu& c, Request& q, const Paper& result, u32& dialog) {
     if (s.changed) { u64 need = SYSTEM_KB; for (auto& x : s.files) need += kb(x.second.data.size()); if (disk_kb() < need) { st32(g + result.at + 8, (u32)(s32)(disk_kb() - (s64)need)); return E_NOSPACE; } if (!s.write()) return E_ACCESS; log("saved game %s is written", q.dir.c_str()); }
     if (dialog) { dialog_close(dialog); dialog = 0; if (r == LAST) { Dialog d; d.buttons = Buttons::OK; d.text = q.save ? "The game is saved." : "The saved game is loaded."; dialog_ask(d); } } return OK;
 }
-static std::atomic<bool> working;                                     // one operation at a time
+static std::atomic<DWORD> working;                                    // one operation at a time: the thread that is at it, 0: none
+static bool begin() { DWORD none = 0; return working.compare_exchange_strong(none, GetCurrentThreadId()); }
 bool saves_running() { return working; }
+void saves_finish() {                                                 // before the program ends: a saved game that another thread is writing or reading gets its time. The thread itself would wait for nobody
+    const DWORD at = working; if (!at || at == GetCurrentThreadId()) return; log("the end waits for a saved game"); for (int i = 0; i < 200 && working; i++) Sleep(100); if (working) log("the saved game did not get done in 20 seconds");
+}
 static u64 start(Ppu& c, Request q) {
-    if (working.exchange(true)) return E_BUSY; Paper result(20); st32(g + result.at + 16, q.user); u32 dialog = 0; u64 r = talk(c, q, result, dialog); if (dialog) dialog_close(dialog); if (r > CANCELLED) show_error(q, result.at, r); if (!q.save && r == OK) channel::save_loaded(); working = false; return r;
+    if (!begin()) return E_BUSY; Paper result(20); st32(g + result.at + 16, q.user); u32 dialog = 0; u64 r = talk(c, q, result, dialog); if (dialog) dialog_close(dialog); if (r > CANCELLED) show_error(q, result.at, r); if (!q.save && r == OK) channel::save_loaded(); working = 0; return r;
 }
 #define DIR(i) (A(i) ? string_at(A(i), 33) : "")
 LIB(cellSaveDataAutoLoad2) { return start(c, { "load", false, true, DIR(1), 0, A(2), A(3), 0, A(4), A(5), A(7) }); }   // (version, folder*, errors, buffer*, stat, file, container, the game's own)
@@ -243,12 +247,12 @@ LIB(cellSaveDataGetListItem) {  // (folder*, { read, written, made, folder[32] }
     if (A(3)) st32(m + A(3), 0); if (A(4)) { u32 total = SYSTEM_KB; for (auto& f : s.files) total += kb(f.second.data.size()); st32(m + A(4), total); } return OK;
 }
 LIB(cellSaveDataDelete2) {  // the console lists what can be deleted; here one question per saved game, and nobody is asked twice
-    if (working.exchange(true)) return E_BUSY; u64 r = CANCELLED;
+    if (!begin()) return E_BUSY; u64 r = CANCELLED;
     for (auto& n : names()) { Save s(n, false); Dialog d; d.buttons = Buttons::YES_NO; d.cursor_on_no = d.can_cancel = d.destroys = true; d.text = "Delete the saved game \"" + get(s.sfo, "TITLE") + "\" (" + n + ")?"; Answer a = dialog_ask(d); if (a == Answer::CANCEL) break; if (a == Answer::YES && delete_save(n)) r = OK; }
-    working = false; return r;
+    working = 0; return r;
 }
 static u64 one_goes(Ppu& c, Request q, u32 done) {
-    if (working.exchange(true)) return E_BUSY; q.away = true;
+    if (!begin()) return E_BUSY; q.away = true;
     Paper result(20); memset(g + result.at, 0, 20); st32(g + result.at + 16, q.user); u64 r = q.buffer ? choose(c, q, result) : E_PARAM;
     if (r >> 32 == 1) r = OK;                                         // the game leaves it at the list
     else if (r == OK) {
@@ -259,7 +263,7 @@ static u64 one_goes(Ppu& c, Request q, u32 done) {
             const s32 x = (s32)ld32(g + result.at); if (x < INVALID || x > LAST_QUIET) r = E_PARAM; else if (x < 0) r = E_CBRESULT; }
     }
     if (r > CANCELLED && r != E_ACCESS) show_error(q, result.at, r);      // a deletion that failed was already told
-    working = false; return r;
+    working = 0; return r;
 }
 LIB(cellSaveDataUserListDelete) {  // (user, list*, buffer*, list function, done function, container, the game's own): the player picks one, and it is deleted. The console shows its list again afterwards; here one deletion ends the call
     Request q{ "delete", false, false, "", A(1), 1, A(2), A(3) }; q.user = A(6); return one_goes(c, q, A(4));

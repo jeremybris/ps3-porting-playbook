@@ -189,7 +189,7 @@ Every level and mode, winning, losing, dying, saving, loading, films, options, s
 A one-minute tour of each level is a good start but proves little. In the second game every level had been toured and called fine. A program that really played them then got stuck in one: some opponents had ended up outside the level, and the game waited for them. See [LESSONS.md, section 8](LESSONS.md#8-a-program-that-plays-the-game).
 
 - **Sound:** record the output and compare it with the source.
-- **Saves:** write through a second file, so that a crash can't destroy one. Test closing the window while saving.
+- **Saves:** write through a second file, so that a crash can't destroy one. Test closing the window while saving. A game may hear of the closing and end itself in half a second while its other thread still writes: `sys_process_exit` waits for that (`saves_finish`).
 
 **Done when:** a list of all levels and modes, each with "played, pictures looked at" or "not reached".
 
