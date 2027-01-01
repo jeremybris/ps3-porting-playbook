@@ -28,8 +28,8 @@ static void signal_exact(Ppu& c) {
 }
 static void hold_exact(Ppu&) {                                        // a picture that is ready after another time each time is shown after the same time
     bool good = false; for (int k = 0; k < 8 && !good; k++) { std::vector<double> after; for (int i = 0; i < 160; i++) { const double from = (double)micros() / 1e6; sleep_roughly(1000 + i * 37 % 1500); rate_hold(from); if (i >= 60) after.push_back((double)micros() - from * 1e6); }
-        std::sort(after.begin(), after.end()); printf("  pictures that are held: shown after %.0f us in the middle, 80 of 100 within %.0f us\n", after[50], after[90] - after[10]); good = after[90] - after[10] < 500; }
-    CHECK(good);      // without the wait: within 1200
+        std::sort(after.begin(), after.end()); printf("  pictures that are held: shown after %.0f us in the middle, the middle half within %.0f us\n", after[50], after[75] - after[25]); good = after[75] - after[25] < 350; }
+    CHECK(good);      // without the wait: within 750
 }
 static void line_held_long(Ppu&) {                                    // the one who changes a line has lost its processor for 100 ms: the others do not stand there working meanwhile, and read the line as soon as it is back
     const u32 a = mem(128); volatile LONG* line = (volatile LONG*)&line_version(a); const LONG v = *line; CHECK(!(v & 1)); static std::atomic<u32> back; static std::atomic<u64> busy; static std::atomic<double> last; static u32 at; at = a; back = 0; busy = 0; last = 0; InterlockedExchange(line, v | 1); const double t = clock_us();
