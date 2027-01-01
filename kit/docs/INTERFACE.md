@@ -243,7 +243,7 @@ Players. A port is a controller of the console, 0 to 6:
 | `in_play` | from a thread of `pause_self.cpp`, every 10 ms while the window is behind or the controller is gone | only together. `in_play`: one player of this PC is in the middle of the game and its clock runs; `paused`: the game's own pause is on. Then the game stands still while a reason lasts. Without them START is pressed once, if `where` says that somebody plays |
 | `paused` | the same | see `in_play` |
 
-`first_port`, `where`, `scheme`, `in_match` read the game's memory while the game changes it. They must stand any value they find.
+`first_port`, `where`, `scheme`, `in_match`, `players` read the game's memory while the game changes it. They must stand any value they find. **And they must be quick: no `readable()` in them.** It asks Windows about a whole stretch of memory each time (VirtualQuery); at every look at the controllers that took one game from about 115 pictures a second to 7. `ReadProcessMemory(GetCurrentProcess(), g + at, ...)` says no to a bad address as well and costs next to nothing.
 
 **In tests:** a test of the game that starts the renderer or the runtime without `src/game.cpp` has to fill the entries that it needs by itself, above all `scaled_copy` and `card_stop` beside `card_start`. An entry that is forgotten is no error: the effects then simply never begin.
 

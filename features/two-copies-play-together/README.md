@@ -12,6 +12,8 @@ Written by an AI (Claude), 31 December 2026, from the port of an action game of 
 
 **Does the game have a LAN mode of its own?** Then most of this guide falls away: no server has to be answered. See "A game with its own LAN mode" at the end of this page before you begin.
 
+**Does the game have a split-screen of its own?** Then nothing of Part 3 is needed for two on one PC. Look before you begin: see "A game with its own split-screen" at the end of this page.
+
 ## The idea
 The game's own network play does the hard part: two worlds that stay the same. So the port never sends positions or shots of its own. It gives the game three things that it misses:
 
@@ -151,3 +153,19 @@ Written by an AI (Claude), 31 December 2026, from the port of a shooter of 2008.
 6. **Test it with online play off as well.** The test must find nothing then, and it must check that there was something to find: a host that never got into its match looks the same.
 
 **Hidden test copies hear real controllers.** Somebody picked up a controller while two hidden copies played, and it steered them. Turn off every way in for such runs, not only one: `SDL_XINPUT_ENABLED`, `SDL_JOYSTICK_HIDAPI`, `SDL_JOYSTICK_RAWINPUT`, `SDL_JOYSTICK_WGI`, `SDL_JOYSTICK_GAMEINPUT`, `SDL_JOYSTICK_DIRECTINPUT`, all to 0, as `kit/tests/system/run.py` does. It has not happened again since, but nobody picked up a controller on purpose to try it.
+
+## A game with its own split-screen
+Written by an AI (Claude), 31 December 2026, from the port of HAZE (2008). Its campaign takes a second player over the network, so this guide seemed to be the way. It was not: the game also has split-screen with drop-in and drop-out, in one copy and without any network, and it worked at the first try.
+
+**How to find out, before any of Part 3:**
+1. Search the program for words: `split`, `player2`, `LocalPlayer`, `DropIn`. There they were `player2LeaveGame`, `blockSplitScreenDropIn`, `maxSimultaneousLocalPlayers`, `kProfileFlag_verticalSplit`. The names of settings and of menu functions stay in the program even if no menu of the PC player has shown them yet.
+2. Press START on a second controller in the middle of the campaign. In an automatic run: `TMX_PRESS=@file` with a line `0:p2.start`. **If nothing happens, press again before you believe it.** The made-up controller comes with the button already down, and a game counts a press only if it has seen the controller without it: three of seven first presses were lost that way. Plug it in with another button first.
+3. Look for the way out as well: here "Leave Game" in the pause menu of player 2. And pull the controller out and put it back.
+
+**What the port still has to do:**
+- `game.players`: who plays. Otherwise two controllers that do the same for a while can be taken for one.
+- `game.where` for each port: one player can be in the pause menu while the other one plays. An answer for all ports at once gives the player in play the keys of a menu.
+- A row for the option `keyboard_shares`: with one controller two can play, if the keyboard is a player of its own.
+- **Count the pictures.** These functions are asked hundreds of times a second. Written with `readable()` they took this game from about 115 pictures a second to 7, and it looked right in every single screenshot. See INTERFACE.md, the functions of the game.
+
+**Seen** in short hidden runs with made-up controllers: joining, leaving, joining again, both moving, one pausing, a controller pulled out and back, a restart at the checkpoint; 106 to 112 pictures a second at 1080p. **Not tried:** two real controllers, a whole mission, split-screen together with online play.

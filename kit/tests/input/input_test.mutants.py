@@ -25,7 +25,8 @@
     ('input_devices.cpp', 'if (port != o.port_sent)', 'if (false)', 'players'),
     ('input_devices.cpp', 'if (c != o.rgb_sent)', 'if (false)', 'feedback'),
 
-    ('input.cpp', 'free(r.port) && (!r.port || !free(0))', 'free(r.port)', 'players'),
+    ('input.cpp', 'free(r.port) && (!r.port || !free(0) || playing >> r.port & 1)', 'free(r.port)', 'players'),
+    ('input.cpp', ' || playing >> r.port & 1)', ')', 'twin'),
     ('input.cpp', '&& r.key == s.key && free(r.port)', '&& false && free(r.port)', 'players'),
     ('input.cpp', '&& !(keys_at((uint32_t)p) && !config.keyboard_shares)', '', 'players'),
     ('input.cpp', 'return std::max(s.value[i], s.peak[i]);', 'return s.value[i];', 'quick'),

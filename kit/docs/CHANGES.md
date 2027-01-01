@@ -1,5 +1,10 @@
 # What changed in the kit
 
+## 31 December 2026: the controller of player 2 comes back to player 2
+Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
+- **A controller that comes back goes to its own player if that one is in the game** (`give_ports`, asks `host.players`). Before, when player 1 had only the keyboard, the controller of player 2 came back as that of player 1, and player 2 had none until it was plugged in anew. Test `twin`.
+- INTERFACE.md: functions such as `players` and `where` must not use `readable()`. The guide `features/two-copies-play-together` says how to see first whether a game has split-screen itself.
+
 ## 31 December 2026: a game that opens its programs itself: fewer waits at the start and while it saves
 Written by an AI (Claude). Found in a game that keeps its programs in packed files of its own form and hands each one over when it opens it (`program_opened`).
 - **What earlier runs met is read before the game program is searched** (`fill`). The search for programs without a head looked for all of them, found none, and took 2.5 s; until it was over nothing was prepared and every draw made its pipeline itself, about a tenth of a second each. Test: `opened`, start `twice`.
