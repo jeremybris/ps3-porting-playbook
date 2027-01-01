@@ -3,5 +3,10 @@
     ('services', 'return have ? OK : GAMEDATA_PARAM; }', 'return OK; }', 'gamedatacheck'), ('services', '{ "PARENTAL_LEVEL", (u32)ld32(m + p + 0xA98) }', '{ "PARENTAL_LEVEL", (u32)ld32(m + p + 0xA94) }', 'gamedatacheck'), ('services', "name.size() > 32 || name.find_first_of", "false && name.find_first_of", 'gamedatacheck'),
     ('services', 'all[k] = { std::string((const char*)&x, 4), 0x04040000 };', 'all[k] = { std::string((const char*)&x, 4), 0x02040000 };', 'gamedatacheck'),
     ('services', 'std::string dir = A(1) ? string_at(A(1)) : ""; put_size(m, A(2)); std::wstring w; content', 'std::string dir = string_at(A(1)); put_size(m, A(2)); std::wstring w; content', 'gamedatacheck'),
-    ('services', 'return game_data_check(c, m, "cellHddGameCheck");', 'return OK;', 'gamedatacheck'),      # the game's function would never be asked
+    ('services', 'r == -3 && have && !again && data', 'false && data', 'gamedatacheck'),
+    ('services', 'if (r == -3 && have', 'if (r < 0 && have', 'gamedatacheck'),
+    ('services', '!again && data && ', '!again && ', 'gamedatacheck'), ('services', ' && !t.count("APP_VER")', '', 'gamedatacheck'), ('files', '(instead(disc + rel, w) || attributes(w, a))', '(instead(disc + rel, w) || exists(w))', 'gamedatacheck'),
+    ('services', 'goto once_more; }', 'return GAMEDATA_CBRESULT; }', 'gamedatacheck'),
+    ('files', 'rel != "PARAM.SFO" && !host_path(disc + rel, false, w) && (instead(disc + rel, w) || attributes(w, a))', 'rel != "PARAM.SFO"', 'gamedatacheck'),
+    ('services', 'return game_data_check(c, m, "cellHddGameCheck", false);', 'return OK;', 'gamedatacheck'),      # the game's function would never be asked
 ]

@@ -152,6 +152,7 @@ Order in the first game: memory, threads, locks, files, module loading, graphics
 **From the first day:** waiting as a part of its own with a Windows and a Linux side; a watcher that dumps a game that stands still; a log line for every SPU rest over 20 ms.
 
 **What went wrong:** nearly all of our hardest faults were here. See [LESSONS.md, section 4](LESSONS.md#4-the-games-threads-against-ours).
+- **Interrupt the first copy.** Many games copy files to the hard disk at their first start. Close the game in the middle of it and start it again: the game may call its data broken and stop, at every start from then on (cellGameDataExitBroken). The runtime now answers that like the console's own advice: it deletes the copies and asks the game once more (`game_data_check` in `services.cpp`, test `gamedatacheck`). It leaves saves, the game's own files and folders with an installed update alone, and it does this for cellGameDataCheckCreate(2) only. `TMX_SLOW_READ=MS` makes the copy slow enough to hit a chosen moment; end the program when the folder has reached a size, not after a time. Try at least three moments: only the small files there, in the middle of the largest, in the middle of a later one.
 
 ## 5. Steering and recording, before the renderer
 

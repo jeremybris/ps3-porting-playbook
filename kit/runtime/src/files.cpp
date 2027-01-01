@@ -63,17 +63,25 @@ u64 host_path(const std::string& guest, bool to_write, std::wstring& out) {
     Places p; if (!places(guest, p)) return ENOENT_; if (to_write && p.own.empty()) return EROFS_; std::wstring own = wide(p.own), original = wide(p.original);
     if (!p.own.empty() && (to_write || exists(own) || p.original.empty())) out = own; else out = original; if (!to_write) { if (out == original) instead(guest, out); if (game.file) game.file(guest, out); } return OK;
 }
+// Deletes what lies in this folder of the hard disk and on the disc too, and PARAM.SFO as the last one: if the program ends in between, the folder still counts as there and broken, and the next start goes on. Files that the game made itself stay. True: the folder counts as new now.
+// Nothing is touched if the folder is a link to another place, or if it cannot be looked through to its end
+bool delete_copies(const std::string& dir, const std::string& why) {
+    const std::string disc = "/dev_bdvd/PS3_GAME/"; std::wstring w, own; if (host_path(dir + "/PARAM.SFO", true, own)) return false; const std::filesystem::path root = std::filesystem::path(own).parent_path(); std::vector<std::filesystem::path> old; std::error_code e; WIN32_FILE_ATTRIBUTE_DATA a; if (const DWORD x = GetFileAttributesW(root.c_str()); x == INVALID_FILE_ATTRIBUTES || x & FILE_ATTRIBUTE_REPARSE_POINT) return false;
+    for (auto i = std::filesystem::recursive_directory_iterator(root, e); !e && i != std::filesystem::recursive_directory_iterator(); i.increment(e)) if (std::error_code f; i->is_regular_file(f)) { const auto u = i->path().lexically_relative(root).generic_u8string(); const std::string rel((const char*)u.data(), u.size()); if (rel != "PARAM.SFO" && !host_path(disc + rel, false, w) && (instead(disc + rel, w) || attributes(w, a))) old.push_back(i->path()); }
+    if (e) { log("%s: %s cannot be looked through, nothing is deleted", why.c_str(), dir.c_str()); return false; }
+    if (exists(own)) old.push_back(own); u32 gone = 0; for (auto& p : old) { if (p == old.back() && gone + 1 < old.size()) break; gone += DeleteFileW(p.c_str()) != 0; } log("%s: %u of %zu copied files in %s are deleted, the game copies them again", why.c_str(), gone, old.size(), dir.c_str()); return !exists(own);
+}
+// Does the folder lie in the player's own place, and nowhere else too (an update beside the disc, what the other copy of split-screen has installed)?
+bool only_copies(const std::string& dir) { Places p; return places(dir + "/PARAM.SFO", p) && !p.own.empty() && exists(wide(p.own)) && (p.original.empty() || !exists(wide(p.original))); }
 // What a game has copied from the disc to the hard disk, from a copy that lacked files, and now the copy is another one (or the other way round). The game compares the two at its start and calls its data broken; on the console the player deletes them then. Asked before the game looks:
-// if a file with a stand-in is not the one that the disc gives now (size and first 32 KB), everything in this folder that the disc has too is deleted, and PARAM.SFO. The game copies it again. Files that the game made itself stay
+// if a file with a stand-in is not the one that the disc gives now (size and first 32 KB), the copies are deleted and the game makes them again
 void forget_old_copies(const std::string& dir) {
     const std::string disc = "/dev_bdvd/PS3_GAME/"; std::wstring w; struct Head { u64 bytes = 0; std::vector<u8> b; bool operator==(const Head&) const = default; };
     auto head = [&](const std::string& guest, Head& o) { if (host_path(guest, false, w)) return false; if (const auto* x = instead(guest, w)) { o.bytes = x->bytes; o.b.assign((size_t)std::min<u64>(o.bytes, 32768), 0); return true; }
         WIN32_FILE_ATTRIBUTE_DATA a; if (!attributes(w, a) || a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return false; o.bytes = (u64)a.nFileSizeHigh << 32 | a.nFileSizeLow; HANDLE h = CreateFileW((exists(w) ? w : piece(w, 0)).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) return false;
         o.b.resize((size_t)std::min<u64>(o.bytes, 32768)); DWORD n = 0; const bool ok = ReadFile(h, o.b.data(), (DWORD)o.b.size(), &n, nullptr) && n == o.b.size(); CloseHandle(h); return ok; };
-    std::string other; for (auto& x : game_file().stand_ins) if (x.path.starts_with("PS3_GAME/")) { const std::string rel = x.path.substr(9); Head here, there; if (head(dir + "/" + rel, here) && head(disc + rel, there) && !(here == there)) { other = rel; break; } } if (other.empty()) return;
-    std::wstring own; if (host_path(dir + "/PARAM.SFO", true, own)) return; const std::filesystem::path root = std::filesystem::path(own).parent_path(); std::vector<std::filesystem::path> old; std::error_code e;
-    for (auto i = std::filesystem::recursive_directory_iterator(root, e); !e && i != std::filesystem::recursive_directory_iterator(); i.increment(e)) if (std::error_code f; i->is_regular_file(f)) { const auto u = i->path().lexically_relative(root).generic_u8string(); const std::string rel((const char*)u.data(), u.size()); if (rel == "PARAM.SFO" || (!host_path(disc + rel, false, w) && (instead(disc + rel, w) || exists(w)))) old.push_back(i->path()); }
-    u32 gone = 0; for (auto& p : old) gone += DeleteFileW(p.c_str()) != 0; log("%s on the hard disk is not the file of this copy of the disc: %u of %zu copied files in %s are deleted, the game copies them again", other.c_str(), gone, old.size(), dir.c_str());
+    std::string other; for (auto& x : game_file().stand_ins) if (x.path.starts_with("PS3_GAME/")) { const std::string rel = x.path.substr(9); Head here, there; if (head(dir + "/" + rel, here) && head(disc + rel, there) && !(here == there)) { other = rel; break; } }
+    if (!other.empty()) delete_copies(dir, other + " on the hard disk is not the file of this copy of the disc");
 }
 static u64 from_windows(DWORD e) {
     switch (e) {
