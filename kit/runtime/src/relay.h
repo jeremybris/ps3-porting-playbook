@@ -1,7 +1,7 @@
 // The relay: a second thread that talks to the graphics driver. The reader of the console's commands calls Vulkan's functions as ever (the pointers of vk.h); those that write into a command buffer or send one only leave a packet in a queue here,
 // and the thread "recorder" makes the real calls in the same order. So the reader has a third less to do; both together do a little more than one alone.
 // Waiting for a submission that the recorder has not sent yet is right: Vulkan's timelines allow it. What has to know the queue's state (showing a picture, waiting for the card to be idle) lets the recorder finish first.
-// TMX_RELAY=1 or 0; without it by the number of the processor's cores.
+// Off unless TMX_RELAY=1 asks for it, whatever the processor is: a port that has measured it writes `set = TMX_RELAY 1` below [start] in its game.txt. Never with TMX_MARKS. TMX_RELAY_SHOW=1 (relay_present) does nothing without it.
 #pragma once
 #include "vk.h"
 namespace tmx::rt::gpu {

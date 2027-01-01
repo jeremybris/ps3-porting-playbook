@@ -113,7 +113,7 @@ struct Chip {
     // what the command buffer has
     u64 state, sent_number; u32 unsent; bool in_pass, recorded; Dynamic sent; VkPipeline sent_pipe; u32 offsets[2]; VkDescriptorSet set; VkBuffer sent_index_buffer; VkIndexType sent_index_type;
     // descriptor sets, see set_for
-    struct Set { u64 hash; VkDescriptorSet set; VkBuffer buffer; u32 used, first; }; std::vector<Set> sets; std::vector<VkDescriptorImageInfo> pictures; u32 set_count, set_used; VkBuffer set_buffer; u64 set_gone; bool new_pictures; struct Pool { VkDescriptorPool pool; u64 number; }; std::vector<Pool> pools; u32 pool;
+    struct Set { u64 hash; VkDescriptorSet set; VkBuffer buffer; u32 used, first; }; std::vector<Set> sets; std::vector<VkDescriptorImageInfo> pictures; u32 set_count, set_used; VkBuffer set_buffer; u64 set_gone, moved; bool new_pictures; struct Pool { VkDescriptorPool pool; u64 number; }; std::vector<Pool> pools; u32 pool;
     VertexBlock vblock; s32 formats[kAttributes]; bool values_old; FragmentBlock fblock, fsent; u32 fsent_constants; bool fblock_ok; VkBuffer fblock_buffer;
     // queries
     VkQueryPool queries; u32 next_slot, ready_chunk = ~0u; s32 active = -1; std::vector<u32> span; u64 span_number; std::unordered_map<u32, Report> reports; enum { ALWAYS, NEVER, ASK } condition; u32 condition_slot; VkBuffer condition_buffer; VkDeviceMemory condition_memory; struct Asked { u32 report, where; }; std::vector<Asked> asked;
@@ -325,11 +325,12 @@ static u32 units_used(const Chip& c) { return (c.fs->info.textures & 0xFFFF) | (
 static void textures(Chip& c, const State& s, u32 used) {
     auto components = [&](u32 i) { const u32 x = i < kTextures ? c.fs->info.components[i] : 15; return x ? x : 15; };
     if (c.fs != c.units_for) { c.units_for = c.fs; for (u32 m = used & c.unit_bound; m; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); if (components(i) & ~c.unit_components[i]) c.unit_bound &= ~(1u << i); } }      // another program may look at more of a picture
+    for (u32 round = 0; round < 4; round++) { if (c.moved != textures_moved) { c.moved = textures_moved; c.unit_bound = 0; } else if (round) break;      // a texture has another image now, maybe because of one asked for right here, and another unit may still hold the old one
     for (u32 m = used & ~c.unit_bound; m; m &= m - 1) {
         const u32 i = (u32)std::countr_zero(m); Unit& u = c.unit[i]; bool vertex = i >= kTextures; chip_stats.texture_binds++; const VkDescriptorImageInfo was = u.image;
         if (!u.on || !bind_texture(s, vertex ? i - kTextures : i, vertex, u.info, u.image, components(i))) { if (u.on) ONCE("rsx: a texture (%u, format %X at %X) is not there", i, u.info.chip_format, u.info.offset); clear_none(c); u32 v = u.kind.type == VK_IMAGE_VIEW_TYPE_3D ? 2 : u.kind.type == VK_IMAGE_VIEW_TYPE_CUBE ? 3 : 1; u.image = { c.none_sampler, c.none_view[v], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }; }
         c.unit_bound |= 1u << i; c.unit_components[i] = (u8)components(i); c.new_pictures |= was.imageView != u.image.imageView || was.sampler != u.image.sampler || was.imageLayout != u.image.imageLayout;
-    }
+    } }
 }
 // The pictures of a draw are a descriptor set that is written once and found again as long as these pictures are used together; the two blocks are only places in the ring (dynamic offsets), and the vertices are looked up in the whole ring.
 // So a draw with the same pictures as the last one sends two numbers. When a pool is full, or something was destroyed whose name may come again, all is found anew; a pool is emptied when the card is done with it.

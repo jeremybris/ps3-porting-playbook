@@ -150,6 +150,7 @@ void pictures_out();                                                  // none is
 bool is_done(u64 number);   // is_done: may say no a little too long (until the next submission)
 Room room(VkDeviceSize bytes, VkDeviceSize alignment);                // never fails: submits and waits when full
 VkDeviceSize room_size(const Room&, VkDeviceSize bytes);              // how much of its buffer shaders can reach, for a room of so many bytes
+extern u64 textures_moved;                                            // counts textures that got another image or went: whoever keeps the view of one asks bind_texture again. The old view stays alive for what is recorded already, and later shows another texture
 extern u64 handles_gone;                                              // counts views and buffers that were destroyed: a new one can have the same name
 void to_layout(Image&, VkImageLayout, VkPipelineStageFlags2, VkAccessFlags2);   // records a barrier if one is needed
 bool bind_targets(const State&, Bound& out);                          // finds or makes the images of the current surface registers; loads what the CPU wrote there before
@@ -239,7 +240,7 @@ u64 recording_number();                                               // the num
 u64 state_number();                                                   // changes when a new command buffer has begun or this part has drawn itself: everything bound or set in the command buffer is gone
 extern void (*before_render_end)();                                   // called just before vkCmdEndRendering, also when a copy or a full ring ends it: to end a query. May be null
 extern u32 validation_messages;                                       // counted while Settings::check is on
-struct Statistics { u64 passes, barriers, submits, transfers, loads, loaded, stores, stored, forced_stores, block_copies, reshapes, begun_anew, images_again, uploads, uploaded, hashed, copies, blits, ring_waits, found_changed, asked, ask_ticks, pages_written, surfaces_made, chains, presents, waited, direct, shelved, shelves, imports_dropped, doubts, gates, looks, counted, resized, card_work, images, blocks, bytes; }; extern Statistics statistics;   // since the start; the last three: now
+struct Statistics { u64 passes, barriers, submits, transfers, loads, loaded, stores, stored, forced_stores, block_copies, reshapes, begun_anew, images_again, uploads, uploaded, hashed, copies, blits, ring_waits, found_changed, asked, ask_ticks, pages_written, surfaces_made, chains, presents, waited, direct, shelved, shelves, imports_dropped, doubts, gates, looks, counted, resized, card_work, images_made, textures_again, slot_waits, images, blocks, bytes; }; extern Statistics statistics;   // since the start; the last three: now
 
 // ---- for effects of a game on the graphics card, and for a game that wants another shape of the picture
 // surfaces.cpp: the image that holds this part of memory (bytes: of a pixel) and where in it. write: all of it is going to be written, image_filled must follow; else it is brought up to date. false: there is none

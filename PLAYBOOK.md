@@ -229,6 +229,21 @@ In the first game a frame of 52.5 ms was one row of SPU stages, 40 ms of it on t
    - Small pictures of other shapes in the same graphics memory: `gpu::scratch_memory`. A tiny picture in main memory that the processor reads: `gpu::late_pixels`. What each asks of the game stands in `kit/docs/INTERFACE.md`, under "Places that the game names". Read in the game's code who else uses that memory before you name it.
    - Look in more than one kind of level. Ours had a further picture at a lower address that came up in stadiums only, and there 3 ms a picture were left until the range began lower.
    - Record frames (`TMX_CAPTURE`) in each kind of level and compare the pictures with the switch on and off. They have to be the same.
+   - The same lines name the images made for textures, those used again, and "waits for a free list of commands". Sixteen lists go round. If one has to be waited for, the card is usually sixteen submissions behind and is the limit itself.
+5. **Try the switches that need no code.** They are off unless somebody asks for them, on every PC: nothing looks at the number of cores. Together they brought one game from 61 to 99 pictures a second.
+   - `TMX_RELAY=1`: a second thread talks to the graphics driver. `TMX_RELAY_SHOW=1`: it shows the pictures too, only together with the first.
+   - `TMX_RING=ram`: see point 2.
+   - `TMX_ANSWERS=1`: only for a game that waits for the card's visibility counts itself.
+   - `TMX_DIRECT=1`: the card reads the game's memory itself. A card was once lost in a run with it and nobody knows why, so keep it only if it clearly helps and long play stays clean.
+   - `TMX_ABOVE=1` is hardly needed any more: with more than 8 processors the game goes before ordinary programs by itself. With fewer, try whether it helps.
+
+   Measure each one alone first, by setting it in the environment. What helps goes into `game.txt`, one line each, and then holds at every start of the packed program:
+
+       [start]
+       set = TMX_RELAY 1
+       set = TMX_RELAY_SHOW 1
+
+   What stands in the environment still wins (`TMX_RELAY=0`). `build/runtime/tmx.exe` started directly doesn't read these lines, so set the variables yourself when you test with it. The log says "a second thread records and sends the commands" when the relay is at work.
 
 In the order that helped us:
 1. Quicker translated SPU code: registers in variables, ordinary floats assumed and checked. 2.4 times faster with AVX2, 3.1 times with AVX-512.
