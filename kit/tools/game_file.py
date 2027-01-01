@@ -16,7 +16,7 @@ sys.path.append(str(Path(__file__).resolve().parent / 'spu')); from natives impo
 # section: (how many: 1 = exactly one, 0 = at most one, + = at least one, * = any number;  has the section a name of its own?;  its names: name -> (1 = needed, 0 = may be missing, * = any number of lines;  form))
 SECTIONS = {
  'game': ('1', False, {'title': ('1', 'text'), 'title_id': ('1', 'title_id'), 'program': ('1', 'name'), 'short_name': ('1', 'word'), 'version': ('1', 'word'), 'icon': ('1', 'path'), 'edition': ('1', 'text'), 'edition_short': ('1', 'text'), 'what_to_bring': ('1', 'text'),
-          'other_edition': ('*', 'text'), 'sounds_like': ('0', 'small'), 'lost_by_leaving': ('0', 'text'), 'copy_size': ('0', 'text'), 'storage': ('0', 'text'), 'repo': ('0', 'text'), 'careful_waits': ('0', 'yes'), 'profile': ('0', 'list')}),
+          'other_edition': ('*', 'text'), 'sounds_like': ('0', 'small'), 'lost_by_leaving': ('0', 'text'), 'copy_size': ('0', 'text'), 'storage': ('0', 'text'), 'repo': ('0', 'text'), 'careful_waits': ('0', 'yes'), 'scratch': ('0', 'yes'), 'profile': ('0', 'list')}),
  'program': ('+', True, {'start': ('1', 'guest'), 'file': ('1', 'exe'), 'sha1': ('1', 'sha1'), 'bytes': ('1', 'number'), 'from': ('1', 'from'), 'code': ('1', 'code'), 'spu': ('1', 'exe'), 'hooks': ('0', 'list'), 'patches': ('0', 'list')}),
  'system': ('1', False, {'version': ('1', 'version')}),
  'library': ('*', True, {'file': ('1', 'prx'), 'sha1': ('1', 'sha1'), 'bytes': ('1', 'number'), 'from': ('1', 'from'), 'place': ('1', 'hex'), 'imports_from': ('1', 'number')}),
@@ -225,7 +225,7 @@ def pictures_inc(g):
 def recipe(g, template):
     """launcher/code/prepare.txt with the programs and libraries of the game: a line that names {program} or {library} stands there once for each of them. A list that the game has not falls out with its option."""
     def fill(l, x=None, k=0):
-        l = l.replace('{--careful-waits}', ' --careful-waits' if g.game.careful_waits else '').replace('{--profile}', f' -clang:-fprofile-use=tools/game/{Path(g.game.profile).name}' if g.game.profile else '')
+        l = l.replace('{--careful-waits}', ' --careful-waits' if g.game.careful_waits else '').replace('{--scratch}', ' --scratch' if g.game.scratch else '').replace('{--profile}', f' -clang:-fprofile-use=tools/game/{Path(g.game.profile).name}' if g.game.profile else '')
         if x is not None:
             l = l.replace('{file}', x.file).replace('{name}', x.name)
             if x.kind == 'library': l = l.replace('{prx}', x.file).replace('{elf}', x.file[:-4] + '.elf').replace('{exports}', x.file[:-4] + '.exports').replace('{place}', f'0x{x.place:08X}').replace('{first}', str(x.imports_from))

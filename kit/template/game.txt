@@ -13,6 +13,7 @@ edition = the edition that you have
 edition_short = your edition
 what_to_bring = Your own disc of Empty Game
 careful_waits = yes                              ; loops that wait through a function of their own stay in the program
+; scratch = yes                                ; registers that nobody reads any more stay out of memory: see INTERFACE.md
 ; profile = code.profdata                       ; how often each part of the translated program runs: see INTERFACE.md
 
 [program main]                                   ; the first program is the one that starts

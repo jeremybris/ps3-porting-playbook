@@ -13,8 +13,8 @@ def run(*c):
     r = subprocess.run([str(x) for x in c])
     if r.returncode: sys.exit(f'stopped with {r.returncode}: ' + ' '.join(map(str, c)))
 def py(*c): run(sys.executable, '-I', '-B', '-X', 'utf8', *c)
-careful = ['--careful-waits'] if G.game.careful_waits else []
-def ppu(*c): run(Path('build/tools/ppu.exe').resolve(), *c, *careful, *jobs)
+chosen = (['--careful-waits'] if G.game.careful_waits else []) + (['--scratch'] if G.game.scratch else [])
+def ppu(*c): run(Path('build/tools/ppu.exe').resolve(), *c, *chosen, *jobs)
 def given(what, option, name):                                         # a list of the game: which one is used, or that there is none, is always said. One that game.txt names has to be there
     if not name: print(f'{what}: no list {option[2:]}, game.txt names none', flush=True); return []
     if not Path(name).exists(): sys.exit(f'{what}: game.txt names {name}, but it is not there')
