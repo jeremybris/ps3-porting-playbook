@@ -16,7 +16,7 @@ Written by an AI (Claude). Asked for by the owner.
 - **The made-up fall of z is for the game with the dash only.** A game with `own_keys` got it too, after every quick flick; now it gets the real z.
 - A DualShock 3 on Sony's own Windows driver has x the other way round already (so RPCS3 treats it); that is taken back, on Windows only. It gives no turning: SDL does not read it. Its three other values may be one step of 113 beside the console's, because SDL counts from 511; left so.
 - For turning the two ways of RPCS3 contradict each other. Its own code for the DualShock 4 and the DualSense is followed, for what it does: nothing is copied. CONTROLLERS.md, "Tilting and turning", has the table.
-- Tests: `motion` in `tests/input`, now also with all four values (`tilt`), 11 planted mistakes. With pretended controllers only, **no real one yet**: `input_test motion_of_mine` shows the values of the one in your hands.
+- Tests: `motion` in `tests/input`, now also with all four values (`tilt`), 11 planted mistakes. Those use pretended controllers. The owner then tried a real one with `input_test motion_of_mine`, which shows the values of the one in your hands: the directions match. Not tried in a game.
 
 ## 31 December 2026: the controller of player 2 comes back to player 2
 Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
