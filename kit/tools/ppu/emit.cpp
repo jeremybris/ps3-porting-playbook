@@ -404,7 +404,7 @@ void Emitter::function(S& out, const Function& f, const char* linkage) {
     keeps_frame = false;
     if (p.set_jump) for (u32 a : f.code) { u32 w = p.im.w(a); if (f_op(w) == 18 && w & 1 && p.set_jumps.count(jump_target(a, w))) keeps_frame = true; }
     if (f.start == p.long_jump && f.start) out += "tmx::u32 jb = (tmx::u32)c.r[3];\n";
-    const Scratch::Info* own = nullptr; if (scratch) if (const Scratch::Info& y = scratch->f[scratch->index.at(f.start)]; y.local) { own = &y; out += "tmx::Local l{}; l.so = c.so; " + scratch->in(y.li) + "\n"; } size_t nth = 0;
+    const Scratch::Info *own = nullptr, *all = scratch ? &scratch->f[scratch->index.at(f.start)] : nullptr; if (all && all->local) { own = all; out += "tmx::Local l{}; l.so = c.so; " + scratch->in(own->li) + scratch->noise('l', own->li) + scratch->noise('c', 0) + "\n"; } else if (all && scratch->poison) out += scratch->noise('c', all->li) + "\n"; size_t nth = 0;
     std::set<u32> waits = waiting_loads(p, f); if (p.waited_in.count(f.start)) waits.insert(f.code.begin(), f.code.end()); u32 next = f.start; bool open = true;             // open: control can reach `next` from the line before
     for (u32 a : f.code) {
         if (a != next && open) die("hole in function %08X at %08X", f.start, next);
@@ -412,7 +412,7 @@ void Emitter::function(S& out, const Function& f, const char* linkage) {
         if (f.labels.count(a)) out += fmt("L%X:;\n", a);
         S s = one(w);
         if (s.empty()) { unsupported[a] = w; s = fmt("tmx::bad_instruction(c, 0x%X, 0x%08X);", a, w); }
-        nth++; if (own) s = scratch->rewrite(s, p, *own, a, w, nth < f.code.size() && f.code[nth] == a + 4 ? own->live[nth] : ~0u);
+        nth++; const u32 read = all && nth < f.code.size() && f.code[nth] == a + 4 ? all->live[nth] : ~0u; if (own) s = scratch->rewrite(s, p, *own, a, w, read); else if (all) s = scratch->spoil(s, *all, a, w, read);
         if (waits.count(a)) s = as_volatile(s);
         if (auto q = p.patches.find(a); q != p.patches.end()) {               // decided while the game runs: the option can be off, and then nothing is different
             const Patch& k = q->second; S on = fmt("if (tmx::code_state().on[tmx::%s]) ", k.group.c_str());
@@ -431,6 +431,6 @@ void Emitter::function(S& out, const Function& f, const char* linkage) {
         if (s != ";") { out += s; out += '\n'; }
         next = a + 4; open = !(is_jump(w) && !(w & 1) && jump_always(w));
     }
-    if (open) { at = next - 4; S s = go(next); if (own) scratch->tails(s, *own); out += s; out += '\n'; }
+    if (open) { at = next - 4; S s = go(next); if (all) scratch->tails(s, *all); out += s; out += '\n'; }
     out += "}\n\n";
 }

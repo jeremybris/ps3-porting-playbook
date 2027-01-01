@@ -16,7 +16,7 @@ struct Key { const char *name; char many; const char* form; }; struct Kind { con
 const std::vector<Kind>& kinds() {
     static const std::vector<Kind> all = {
         { "game", '1', false, { { "title", '1', "text" }, { "title_id", '1', "title_id" }, { "program", '1', "name" }, { "short_name", '1', "word" }, { "version", '1', "word" }, { "icon", '1', "path" }, { "edition", '1', "text" }, { "edition_short", '1', "text" }, { "what_to_bring", '1', "text" },
-            { "other_edition", '*', "text" }, { "sounds_like", '0', "small" }, { "lost_by_leaving", '0', "text" }, { "copy_size", '0', "text" }, { "storage", '0', "text" }, { "repo", '0', "text" }, { "careful_waits", '0', "yes" }, { "profile", '0', "list" } } },
+            { "other_edition", '*', "text" }, { "sounds_like", '0', "small" }, { "lost_by_leaving", '0', "text" }, { "copy_size", '0', "text" }, { "storage", '0', "text" }, { "repo", '0', "text" }, { "careful_waits", '0', "yes" }, { "scratch", '0', "yes" }, { "profile", '0', "list" } } },
         { "program", '+', true, { { "start", '1', "guest" }, { "file", '1', "exe" }, { "sha1", '1', "sha1" }, { "bytes", '1', "number" }, { "from", '1', "from" }, { "code", '1', "code" }, { "spu", '1', "exe" }, { "hooks", '0', "list" }, { "patches", '0', "list" } } },
         { "system", '1', false, { { "version", '1', "version" } } },
         { "library", '*', true, { { "file", '1', "prx" }, { "sha1", '1', "sha1" }, { "bytes", '1', "number" }, { "from", '1', "from" }, { "place", '1', "hex" }, { "imports_from", '1', "number" } } },

@@ -8,6 +8,8 @@
 //   --hooks FILE                      functions that the runtime may take over (the game's hooks.txt); without it there are none
 //   --patches FILE                    changes that an option turns on while the game runs (the game's patches.txt)
 //   --careful-waits                   loops that wait through a function which only reads, or does nothing, are protected too (game.txt: careful_waits)
+//   --scratch                         registers that nobody reads any more stay out of memory (scratch.cpp; game.txt: scratch)
+//   --poison                          test, with --scratch: whatever nobody may read by that look is filled with nonsense, so that a mistake in it shows at once
 //   --marks FILE                      test: counts how often the given addresses run
 //   --jobs N                          threads (default: all); the output does not depend on it
 #include "ppu.h"
@@ -84,8 +86,8 @@ static int words(const char* in, const char* out) {
 }
 
 int main(int argc, char** argv) {
-    std::vector<const char*> a; std::string module; u32 base = 0; bool second = false, careful = false, keep_scratch = getenv("TMX_SCRATCH") && *getenv("TMX_SCRATCH") == '1'; const char *patches = nullptr, *marks = nullptr, *hooks = nullptr;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--jobs") && i + 1 < argc) g_jobs = std::max(1, atoi(argv[++i])); else if (!strcmp(argv[i], "--module") && i + 2 < argc) { module = argv[++i]; base = (u32)atoi(argv[++i]); second = false; } else if (!strcmp(argv[i], "--program") && i + 1 < argc) { module = argv[++i]; base = 0; second = true; } else if (!strcmp(argv[i], "--patches") && i + 1 < argc) patches = argv[++i]; else if (!strcmp(argv[i], "--hooks") && i + 1 < argc) hooks = argv[++i]; else if (!strcmp(argv[i], "--marks") && i + 1 < argc) marks = argv[++i]; else if (!strcmp(argv[i], "--careful-waits")) careful = true; else a.push_back(argv[i]);
+    std::vector<const char*> a; std::string module; u32 base = 0; bool second = false, careful = false, keep_scratch = false, poison = false; const char *patches = nullptr, *marks = nullptr, *hooks = nullptr;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--jobs") && i + 1 < argc) g_jobs = std::max(1, atoi(argv[++i])); else if (!strcmp(argv[i], "--module") && i + 2 < argc) { module = argv[++i]; base = (u32)atoi(argv[++i]); second = false; } else if (!strcmp(argv[i], "--program") && i + 1 < argc) { module = argv[++i]; base = 0; second = true; } else if (!strcmp(argv[i], "--patches") && i + 1 < argc) patches = argv[++i]; else if (!strcmp(argv[i], "--hooks") && i + 1 < argc) hooks = argv[++i]; else if (!strcmp(argv[i], "--marks") && i + 1 < argc) marks = argv[++i]; else if (!strcmp(argv[i], "--careful-waits")) careful = true; else if (!strcmp(argv[i], "--scratch")) keep_scratch = true; else if (!strcmp(argv[i], "--poison")) poison = true; else a.push_back(argv[i]);
     if (a.size() == 3 && !strcmp(a[0], "--words")) return words(a[1], a[2]);
     if (a.size() == 3 && !strcmp(a[0], "--census")) {
         Program p; p.im.load(a[1]); find_code(p, {}); std::map<u32, u32> n; std::string s;
@@ -94,14 +96,15 @@ int main(int argc, char** argv) {
         write(a[2], s); printf("%zu distinct words\n", n.size()); return 0;
     }
     bool test = a.size() == 4 && !strcmp(a[0], "--elf");
-    if (!test && a.size() != 2) { fputs("usage: ppu EBOOT.elf OUTDIR [--program NAME] [--hooks FILE] [--patches FILE] [--jobs N] | --words WORDS.txt OUT.cpp | --elf TEST.elf STARTS.txt OUTDIR\n", stderr); return 2; }
+    if (!test && a.size() != 2) { fputs("usage: ppu EBOOT.elf OUTDIR [--program NAME] [--hooks FILE] [--patches FILE] [--careful-waits] [--scratch [--poison]] [--jobs N] | --words WORDS.txt OUT.cpp | --elf TEST.elf STARTS.txt OUTDIR\n", stderr); return 2; }
     if (hooks && !module.empty() && !second) die("--hooks is for the program, not for a library: the code table that they ask is the program's");
+    if (poison && !keep_scratch) die("--poison is a test of --scratch and needs it");
     auto t0 = std::chrono::steady_clock::now();
     Program p; p.im.load(test ? a[1] : a[0]); fs::path out = test ? a[3] : a[1]; std::set<u32> extra;
     if (test) for (u32 x : read_hex(a[2])) extra.insert(x);
     find_code(p, extra); if (hooks) read_hooks(p, hooks); if (patches) read_patches(p, patches); if (marks) for (u32 x : read_hex(marks)) p.marks.emplace(x, (u32)p.marks.size());
     for (auto& [at, k] : p.patches) { bool there = false; for (auto& f : p.functions) if (at >= f.start && at < f.end) there |= std::binary_search(f.code.begin(), f.code.end(), at); if (!there) die("patch at %08X: no code is there", at); }
-    p.careful_waits = careful; const size_t through = find_waits(p); Scratch scratch; if (keep_scratch) { scratch.find(p); printf("scratch registers: %zu of %zu functions keep them; %zu read some at their beginning, %zu give some back; through a pointer %X, %X; %zu rounds; %zu never come back\n", scratch.locals, p.functions.size(), scratch.with_li, scratch.with_ret, scratch.any_li, scratch.any_ret, scratch.rounds, scratch.never); }
+    p.careful_waits = careful; const size_t through = find_waits(p); Scratch scratch; if (keep_scratch) { scratch.poison = poison; scratch.find(p); printf("scratch registers: %zu of %zu functions keep them; %zu read some at their beginning, %zu give some back; through a pointer %X, %X; %zu rounds; %zu never come back\n", scratch.locals, p.functions.size(), scratch.with_li, scratch.with_ret, scratch.any_li, scratch.any_ret, scratch.rounds, scratch.never); }
 
     const std::string open = second ? "namespace tmx::" + module + " {\n" : "", close = second ? "}\n" : "";      // around the functions
     std::vector<std::pair<size_t, size_t>> files; size_t total = 0, biggest = 0;
@@ -118,7 +121,7 @@ int main(int argc, char** argv) {
         write(out / fmt("ppu_%04zu.cpp", k), s + close);
         std::lock_guard g(lock); unsupported.insert(e.unsupported.begin(), e.unsupported.end());
     });
-    std::string h = "// Generated by the PPU translator\n#pragma once\n#include <tmx/ppu.h>\nusing namespace tmx;\n" + open, t = "#include \"ppu_all.h\"\n\n" + open, tab;
+    std::string h = "// Generated by the PPU translator\n#pragma once\n#include <tmx/ppu.h>\nusing namespace tmx;\n" + (poison ? Scratch::noise_code() : "") + open, t = "#include \"ppu_all.h\"\n\n" + open, tab;
     for (u32 s : p.starts) h += fmt("TM_FUNC(f_%08X);\n", s), tab += fmt("{0x%X, f_%08X},\n", s, s);
     for (auto& [stub, i] : p.stubs) t += fmt("TM_FUNC(f_%08X) { tmx::import_call(c, m, %u); } // %s %08X\n", stub, i + base, p.im.imports[i].library.c_str(), p.im.imports[i].nid);
     h += close; t += close;

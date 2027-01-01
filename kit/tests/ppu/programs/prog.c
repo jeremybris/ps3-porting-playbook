@@ -4,7 +4,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 typedef int s32; typedef long long s64; typedef short s16; typedef signed char s8;
 #ifdef __powerpc64__
 #define API
-extern int guest_setjmp(void*); extern void guest_longjmp(void*, int) __attribute__((noreturn)); extern int guest_far(void*, int);
+extern int guest_setjmp(void*); extern void guest_longjmp(void*, int) __attribute__((noreturn)); extern int guest_far(void*, int); extern u64 guest_odd(u64, u64);
 typedef struct { _Alignas(16) u8 b[512]; } jbuf;
 #else
 #include <setjmp.h>
@@ -12,6 +12,11 @@ typedef struct { _Alignas(16) u8 b[512]; } jbuf;
 #define guest_setjmp(b) setjmp(*(jmp_buf*)(b))
 #define guest_longjmp(b, v) longjmp(*(jmp_buf*)(b), v)
 #define guest_far(b, v) (2 * (v))
+static u64 guest_odd(u64 a, u64 b) {                                   /* what the function of that name in jump.s works out */
+    u64 h = a + b, c = h < a, k = ((u32)a ^ 0x5A5A) * 0x100000001ull; h += a + c; if (!((s64)a < (s64)b)) h += 3; if (a > b) h ^= 0x55; h += (a ^ b) + ((a + 7) ^ (b + 9)) + (a & b); h ^= a; h += k; h ^= k; h += b;
+    u64 t = a != b ? (a ^ 1) + (b ^ 2) * 3 + (a | b) + ((s64)a > (s64)b ? 7 : 0) : (a ^ 1) - (b ^ 2); t += (s32)a < (s32)b ? 11 : 22; t ^= b; h = h * 31 + t;
+    h = h * 31 + (b + 5) * 2 + a; h = h * 31 + (a + 9) * 2 + b; for (int i = 0; i < (int)(a & 7) + 1; i++) h = (h << 1 | h >> 63) + (u64)i; h = h * 31 + (a ^ b * 5); return h * 31 + ((a & 1) ? 101 : 202);
+}
 typedef struct { _Alignas(16) u8 b[512]; } jbuf;
 #endif
 #define NOINLINE __attribute__((noinline))
@@ -24,7 +29,7 @@ API u64 t_crc(u64 s) { u8 b[300]; for (int i = 0; i < 300; i++) b[i] = (u8)rnd(&
 typedef int (*cmpfn)(const s64*, const s64*);
 static int up(const s64* a, const s64* b) { return *a < *b ? -1 : *a > *b; }
 static int down(const s64* a, const s64* b) { return up(b, a); }
-static int low(const s64* a, const s64* b) { u8 x = (u8)*a, y = (u8)*b; return x != y ? x - y : up(a, b); }
+static volatile u32 asked; static int low(const s64* a, const s64* b) { asked++; u8 x = (u8)*a, y = (u8)*b; return x != y ? x - y : up(a, b); }      /* asked: it needs its own table of addresses, which it finds from r12, the address that it was called by */
 static NOINLINE void sort(s64* v, int l, int r, cmpfn f) {
     if (l >= r) return; s64 p = v[(l + r) / 2]; int i = l, j = r;
     while (i <= j) { while (f(&v[i], &p) < 0) i++; while (f(&v[j], &p) > 0) j--; if (i <= j) { s64 t = v[i]; v[i++] = v[j]; v[j--] = t; } }
@@ -88,3 +93,30 @@ API u64 t_jumps(u64 s) {
     return mix(h, trail);
 }
 API u64 t_farjumps(u64 s) { u64 h = s; for (int i = 0; i < 20; i++) h = mix(h, (u64)guest_far(i & 1 ? &jb1 : &jb2, (int)(rnd(&s) & 0xFFFF) + 1)); return h; }        /* the mark is set over a stub (jump.s); r30 has to be the one from the mark, not the 0 from after it */
+
+/* For a translator that keeps short-lived registers to itself (ppu.exe --scratch): comparisons, carries, the counter and pointers with calls in between */
+typedef __builtin_va_list va_list;
+static u64 state;
+static NOINLINE int less(u64 a, u64 b) { state = mix(state, a - b); return a < b; }
+static NOINLINE int flags(u64 a, u64 b, s64 c, double x, double y) {  /* a comparison before the call is asked after it, and the other way round */
+    int r = 0, k = a < b, q = x < y; if (less(b, a)) r |= 1; if (k) r |= 2; if (less(a ^ 1, b) && !q) r |= 4; if (c < 0 || less((u64)c, a)) r |= 8; if (q ? less(a, (u64)c) : k) r |= 16; if (x == y || !less(b, (u64)c)) r |= 32; return k == q ? r : r * 3; }
+static NOINLINE u64 add_all(u64* to, const u64* from, int n, u64 c) { for (int i = 0; i < n; i++) { unsigned __int128 w = (unsigned __int128)to[i] + from[i] + c; to[i] = (u64)w; c = (u64)(w >> 64); } return c; }
+static NOINLINE u64 add_four(u64* to, const u64* from) { u64 c = 0, d; for (int i = 0; i < 4; i++) { u64 x; d = __builtin_add_overflow(to[i], from[i], &x); d |= __builtin_add_overflow(x, c, &to[i]); c = d; } unsigned __int128 a = (unsigned __int128)to[0] << 64 | to[1], b = (unsigned __int128)to[2] << 64 | to[3]; if (c) a -= b; else a = -a; to[0] = (u64)a; to[1] = (u64)(a >> 64); return c; }
+typedef u64 (*stepfn)(u64, u64); static u64 s_add(u64 a, u64 b) { return a + b; } static u64 s_loop(u64 a, u64 b) { for (u32 i = 0; i < (b & 15) + 2; i++) a = (a ^ state) * 3 + i; return a; } static u64 s_two(u64 a, u64 b);
+static u64 s_count(u64 a, u64 b) { static u8 t[64]; u64 h = a; for (int i = 0; i < 64; i++) t[i] = (u8)(a >> (i & 7)); for (int i = 0; i < 64; i++) h += t[i] * (b | 1); return h; }
+static const stepfn volatile steps[4] = { s_add, s_loop, s_two, s_count };
+static NOINLINE u64 s_tail(u64 a, u64 b, u32 k) { if (b & 32) return steps[k & 1](b, a); if (b & 64) return s_loop(a, k); return steps[3](a, b); }      /* ends in a jump to another function, through a pointer and not */
+static u64 s_two(u64 a, u64 b) { return s_tail(a, b >> 2, (u32)b); }
+static NOINLINE u64 each(u64 a, u32 n, stepfn f) { u64 h = a; for (u32 i = 0; i < n; i++) { h = f(h, a + i); if (h & 1) h = mix(h, i); } return h; }
+static NOINLINE double many(int n, ...) { va_list v; __builtin_va_start(v, n); double d = 0; for (int i = 0; i < n; i++) { if (i % 3 == 2) d += (double)__builtin_va_arg(v, int); else if (i % 3) d -= __builtin_va_arg(v, double); else d += (double)(__builtin_va_arg(v, s64) >> 20); } __builtin_va_end(v); return d; }
+static jbuf jb3; static u64 s_throw(u64 a, u64 b) { if ((a & 3) == 3) guest_longjmp(&jb3, (int)(b & 63) + 1); return a * 5 + b; }
+API u64 t_scratch(u64 s) {
+    u64 h = s; state = s; u64 x[9], y[9]; stepfn f[2] = { steps[1], s_throw };
+    for (int k = 0; k < 30; k++) {
+        u64 a = rnd(&s) >> (rnd(&s) & 63), b = rnd(&s) >> (rnd(&s) & 63); h = mix(h, (u64)flags(a, k & 3 ? b : a, (s64)rnd(&s) >> (rnd(&s) & 63), (double)(s32)a, k & 1 ? (double)(s32)b : (double)(s32)a)); h = mix(h, state);
+        for (int i = 0; i < 9; i++) x[i] = rnd(&s) | (k & 1 ? ~0ull << i * 7 : 0), y[i] = k & 2 ? ~x[i] : rnd(&s); h = mix(h, add_all(x, y, 9, k & 1)); h = mix(h, add_four(x + 1, y + 3)); for (int i = 0; i < 9; i++) h = mix(h, x[i]);
+        h = each(h, (u32)(a & 7) + 1, steps[k & 3]); h = mix(h, s_tail(a, b, (u32)k)); h = mix(h, bits(many(3 + k % 9, (s64)a, 1.5 * k, k, (s64)b, 0.25 * k, -k, (s64)h, 3.0, 7, (s64)a, 9.0, k)));
+        h = mix(h, guest_odd(a, k % 5 ? b : a));
+    }
+    volatile u64 g = h; volatile int i = 0; int r = guest_setjmp(&jb3); if (r) g = mix(g, (u64)r); while (i < 12) { i++; g = mix(g, each(g, 3, f[i & 1])); } return mix(g, state);      /* out of a function that was called through a pointer, over its caller */
+}
