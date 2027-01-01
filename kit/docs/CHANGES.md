@@ -1,5 +1,14 @@
 # What changed in the kit
 
+## 1 January 2027: a disc image packed as `.chd` is taken like an `.iso`
+Written by an AI (Claude). Asked for by the owner, after RPCS3 learned it (https://github.com/RPCS3/rpcs3/pull/19459). The same library and commit as there: libchdr, `third_party/libchdr`.
+- **Both setups find and read it by themselves:** in the one folder, chosen by hand, dropped on the window, or where RPCS3 has noted it. It is read as it is, nothing is unpacked beside it. `launcher/src/chd.c` is the only way to the library; `Image` (`sources.cpp`) and `Iso` (`ps3.py`) use it. What is in the file counts, not its name.
+- **What is taken:** version 5, as `chdman createdvd` makes it from a decrypted image, with any of its ways of packing. **What is refused, with a sentence:** a CHD of a CD or a hard disk, one that is only the difference to another, a damaged one. Encrypted images are refused as before. Every block is checked against its sum.
+- **For a finished port:** build the setup again. A game with its own `launcher/packaging/LICENCES.txt` has to name libchdr there. RecompLauncher hears of `.chd` through `make_manifest.py`. The Linux setup needs `libdiscchd.so` beside `ps3.py` (`LINUX_SETUP.md`).
+- **`tools/chd_to_iso.py IN.chd OUT.iso`** unpacks one for the work on a new port and compares all of it with the sum in its head.
+- Speed: about 60 MB a second on one thread, so a disc of 25 GB takes some seven minutes, more than an `.iso` on a fast drive.
+- Tests: `disc_names` (made-up CHDs with every way of packing, 100 damaged ones, ten planted mistakes) and `linux_setup/tests/find_test.py`. A real CHD of 2.7 GB came out right, byte for byte.
+
 ## 1 January 2027: a copy of the disc that lacks a file can be played
 Written by an AI (Claude). Asked for by the owner: support damaged copies, as before `needed`, but with a way around what is missing.
 - **`borrowed = OTHER > PATH` and `blank = LENGTH PATH`** in `[disc]` of `game.txt` (`GameFile::stand_ins`, `stand_in.h`): what the game gets for a file that the player's copy lacks. Another file of the disc, or zeros. `files.cpp` makes it up while the game reads, so nothing is written to the disk. The log names each one. Only files that `game.txt` names: for any other one the game still hears that it is missing.

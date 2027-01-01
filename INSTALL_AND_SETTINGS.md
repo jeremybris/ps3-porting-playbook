@@ -9,7 +9,7 @@ What a player of our first port does, how it is built, and how you give your own
    | | |
    |---|---|
    | needed | the port's download, unpacked |
-   | needed | their own copy of the game, decrypted: an `.iso` or a folder with `PS3_GAME` |
+   | needed | their own copy of the game, decrypted: an `.iso`, a `.chd` made from it (`chdman createdvd`), or a folder with `PS3_GAME` |
    | needed | RPCS3, just as it was downloaded (`.7z`) or as a folder. It decrypts the game's program on their PC, once |
    | needed | Sony's PS3 system software (`PS3UPDAT.PUP`), if their RPCS3 doesn't have it yet |
    | optional | the game's update files |

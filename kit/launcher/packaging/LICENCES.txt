@@ -20,6 +20,9 @@ Inside the programs:
   Dear ImGui 1.92.5 ...................... MIT, Copyright (c) 2014-2025 Omar Cornut     imgui.txt
   AMD FidelityFX FSR 3 (upscaler) ........ MIT, Copyright (c) Advanced Micro Devices     AMD-FSR3.txt
   SDL 3.5.0 (controllers) ................ zlib, Copyright (c) 1997-2026 Sam Lantinga   SDL3.txt
+  libchdr (reads disc images packed as .chd) BSD 3-Clause, Copyright Romain Tisserand, Aaron Giles  libchdr.txt
+                                           with miniz (MIT), zstd (BSD 3-Clause, Meta Platforms),
+                                           dr_flac (MIT No Attribution), LZMA SDK (public domain)  (same file)
   Anton (font of the titles) ............. SIL Open Font License 1.1                    Anton-font-OFL-1.1.txt
   Inter (font of the texts) .............. SIL Open Font License 1.1, Copyright (c) 2016
                                            The Inter Project Authors                    (same licence text)
