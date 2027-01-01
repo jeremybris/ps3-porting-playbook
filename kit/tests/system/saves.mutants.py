@@ -71,6 +71,10 @@
     ('trophies', '== FileState::NOT_THERE ? s->size : 0', '!= FileState::READ ? s->size : 0', 'trophies'),
     ('services', 'net_callbacks(c); run_system_calls(c);', 'net_callbacks(c);', 'messages'),
     ('services', 'net_callbacks(c); run_system_calls(c);', 'run_system_calls(c);', 'netstate'),
+    ('saves', 'u32 total = SYSTEM_KB; for', 'u32 total = 0; for', 'listitem'), ('saves', 'if (!s.exists) return NO_DATA;', '', 'listitem'),
+    ('dialogs', 't = text16_at(at, 511);', '', 'typing'),
+    ('dialogs', 'osk_loaded = false; osk_filter = 0;', 'osk_loaded = false;', 'typing'),
+    ('dialogs', 'osk_text = t;', 'osk_text = typed;', 'typing'),
     ('dialogs', 'browser_event(9); return OK;', 'return OK;', 'gamma'),
     ('saves', 'A(0), 1, A(1), A(2) }; q.user = A(5); return', 'A(0), 1, A(1), A(2) }; q.user = A(6); return', 'savelistdelete'),
 ]

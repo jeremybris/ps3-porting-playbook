@@ -5,5 +5,7 @@
     ('failure', 'if (m == GetModuleHandleW(nullptr)) {', 'if (true) {', 'failures'),
     ('failure', 'ask(t, 9, &from, sizeof from, nullptr);', '{}', 'failures'),
     ('failure', 'over = *e->ContextRecord;', '', 'failures'),
+    ('failure', 'if (is == at) break; if (is) continue;', 'if (is) continue;', 'invalidnumbers'), ('failure', 'void invalid_watch() { if (invalid_on())', 'void invalid_watch() { if (false)', 'invalidnumbers'), ('failure', 'set(c.MxCsr & ~0x81u); return', 'return', 'invalidnumbers'),
+    ('threads', 'e ? t - strtoull(e, nullptr, 10) * 79800000 : 0', 't - t', 'pconfor'),
     ('core', 'finish(3, last.c_str());', 'finish(3, "stopped");', 'failures'),
 ]

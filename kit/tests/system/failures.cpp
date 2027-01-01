@@ -2,7 +2,7 @@
 #include "test.h"
 #include <intrin.h>
 #include <thread>
-namespace tmx::rt { void failures_start(); }
+namespace tmx::rt { void failures_start(); void invalid_watch(); }
 #pragma clang diagnostic ignored "-Winfinite-recursion"
 __declspec(noinline) static int deeper(volatile char* p) { volatile char b[4000]; b[0] = p ? p[0] : 0; return deeper(b) + b[0]; }
 __declspec(noinline) static void ruin() { volatile char* p = (volatile char*)_AddressOfReturnAddress(); for (int i = 0; i < 3000; i++) p[i] = 0x41; *(volatile int*)0x10 = 1; }
@@ -31,4 +31,19 @@ static void failures(Ppu& c) {
         if (x.code == 3) { const size_t end = t.rfind("== stopped: "), said = t.find("STOPPED: "); good &= end != t.npos && said != t.npos && t.compare(end + 12, 18, t, said + 9, 18) == 0; }      // the end of a log says why too
         CHECK(good); if (!good) printf("  %s: exit %d\n%s\n", x.how, code, t.substr(0, 1500).c_str()); }
 }
-static Test t1("failures", failures);
+// What a run is asked to say or to pretend, each in a program of its own, because it counts from the start: TMX_INVALID (the places where a number that is none comes into being) and TMX_PC_ON_FOR
+__declspec(noinline) static double over(volatile double* x) { return x[0] / x[1]; }
+static std::string itself(const char* test, const char* name, const char* value) {
+    char me[MAX_PATH]; GetModuleFileNameA(nullptr, me, MAX_PATH); _putenv_s("TMX_ASKED", "1"); _putenv_s(name, value); std::string t; char b[4096]; FILE* f = _popen(("\"\"" + std::string(me) + "\" " + test + "\"").c_str(), "rb"); for (size_t n; f && (n = fread(b, 1, sizeof b, f)) > 0;) t.append(b, n); if (f) _pclose(f); _putenv_s(name, ""); _putenv_s("TMX_ASKED", ""); return t;
+}
+static void invalid_numbers(Ppu& c) {
+    (void)c; if (getenv("TMX_ASKED")) {
+        failures_start(); invalid_watch(); volatile double zero[2] = { 0, 0 }, fine[2] = { 1, 2 }; volatile double none = 0; over(fine); for (int i = 0; i < 3; i++) none = over(zero); none = none + 1;      // one place, three times; then it is only passed on
+        volatile double less = -1; none = _mm_cvtsd_f64(_mm_sqrt_pd(_mm_set1_pd(less))); log("through, %d", none != none); return; }
+    const std::string t = itself("invalidnumbers", "TMX_INVALID", "1"); CHECK(t.find("invalid number, place 1: exe+") != t.npos && t.find("; came from exe+") != t.npos && t.find("invalid number, place 2: exe+") != t.npos && t.find("place 3") == t.npos && t.find("through, 1") != t.npos); if (bad) printf("%s\n", t.substr(0, 1500).c_str());
+}
+static void pc_on_for(Ppu& c) {
+    (void)c; if (getenv("TMX_ASKED")) { log("on for %llu s", timebase() / 79800000); return; }
+    const std::string t = itself("pconfor", "TMX_PC_ON_FOR", "300000"); const size_t i = t.find("on for "); const u64 s = i == t.npos ? 0 : strtoull(&t[i + 7], nullptr, 10); CHECK(s >= 300000 && s < 300060);
+}
+static Test t1("failures", failures), t2("invalidnumbers", invalid_numbers), t3("pconfor", pc_on_for);

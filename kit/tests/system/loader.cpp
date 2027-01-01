@@ -12,4 +12,11 @@ static void loader(Ppu& c) {
     }
     load_program(made(false).c_str(), nullptr); CHECK(g[0x0E000005] == 36);                                                          // a library
 }
-static Test t1("loader", loader);
+// One library takes two variables of another that stands behind it in the list
+namespace tmx::rt { void join_variables(const std::vector<std::pair<std::string, std::string>>& libraries); }
+static void library_variables(Ppu& c) {
+    (void)c; const u32 p = mem(16); memset(g + p, 0xEE, 16); auto write = [](const std::string& n, const char* form, auto... x) { FILE* f = fopen((n + ".variables").c_str(), "w"); if (!f) stop("cannot write %s", n.c_str()); fprintf(f, form, x...); fclose(f); };
+    const std::string takes = place("takes"), gives = place("gives"), none = place("no_variables"); write(takes, "takes libA 11223344 %X 0\ntakes libA 55667788 %X 1C\n", p, p + 8); write(gives, "gives libA 11223344 E100010\ngives libA 55667788 E100020\ngives libB 11223344 E200000\n"); remove((none + ".variables").c_str());
+    join_variables({ { "takes", takes }, { "none", none }, { "gives", gives } }); CHECK(rd(p) == 0x0E100010 && rd(p + 8) == 0x0E10003C); CHECK(rd(p + 4) == 0xEEEEEEEE && rd(p + 12) == 0xEEEEEEEE);
+}
+static Test t1("loader", loader), t2("libvariables", library_variables);

@@ -52,7 +52,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
 ## Tests that need no game and little time
     python tests/scan/spu_programs_test.py
     python tests/scan/images_test.py            (raw SPU images that the game's list describes)
-    python tests/scan/names_test.py             (the names of library functions)
+    python tests/scan/names_test.py             (the names of library functions, and that each one the runtime has is listed)
     python tests/scan/library_test.py           (SPU programs inside system libraries keep the zeros that belong to them)
     python tests/gpu/run.py gone                (a lost graphics card, lists of commands, images that rest until the card is done with them, all without a card; --mutate gone. In the folder of a game)
     python tests/disc_names/disc_names_test.py --mutate      (disc images as the setup reads them: names, incomplete copies, .chd; Windows, two minutes)
@@ -68,6 +68,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/build_game_test.py             (the large header of a translated program is read once by tools/build_game.py; Windows)
     python launcher/tests/header_test.py        (the same in the step that compiles on the player's PC: the same objects, nothing stays behind, and without it the old way; Windows)
     python launcher/tests/module_test.py        (the player's half with stand-ins for the translated code, for two made-up programs and for the game of this folder)
+    python tests/ppu/variables_test.py         (variables that one of Sony's libraries gives to another, with a made-up library)
     python ../kit/tests/ppu/hooks_test.py       (needs a game: exe/game/EBOOT.elf)
     python ../kit/tests/ppu/device_test.py      (loads and stores that patches.txt marks with `device`; needs build/tools/ppu.exe)
     python ../kit/tests/ppu/row_test.py         (jumps into a row of stores; needs build/tools/ppu.exe)

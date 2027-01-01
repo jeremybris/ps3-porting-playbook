@@ -94,15 +94,21 @@ LIB(cellMsgDialogClose) {  // (milliseconds, a float): closes by itself after a 
 // ---- cellOskDialog: text input. The game waits for FINISHED, fetches the text by unloading, and waits for UNLOADED
 enum : u32 { OSK_LOADED = 0x502, OSK_FINISHED = 0x503, OSK_UNLOADED = 0x504 }; enum : u32 { OSK_OK = 0, OSK_CANCELLED = 1, OSK_ABORTED = 2 };
 static const u64 OSK_PARAM = 0xFFFFFFFF8002B504ull;
-static SRWLOCK osk_lock = SRWLOCK_INIT; static bool osk_loaded; static u32 osk, osk_result; static std::u16string osk_text;
+static SRWLOCK osk_lock = SRWLOCK_INIT; static bool osk_loaded; static u32 osk, osk_result, osk_filter; static std::u16string osk_text;
+// The game may look at the confirmed text before it counts, and change it (take out letters its font lacks): (512 characters of room, how many there are). What it leaves there is the text; the return value says nothing more
+static std::u16string filtered(Ppu& c, u32 f, std::u16string t) {
+    u32 at = library_memory.take(1024, 16); if (!at) stop("no memory for the typed text"); if (t.size() > 511) t.resize(511); memset(g + at, 0, 1024); for (size_t k = 0; k < t.size(); k++) st16(g + at + 2 * k, t[k]);
+    guest_call(c, f, { at, t.size() }); t = text16_at(at, 511); library_memory.give(at); return t;
+}
 LIB(cellOskDialogLoadAsync) {  // (container, { panels, first panel, x, y, forbidden }, { title*, text at the start*, limit })
     u32 p = A(1), i = A(2); if (!p || !i || !ld32(m + i) || !ld32(m + i + 4) || ld32(m + i + 8) > 512) return OSK_PARAM; Lock l(osk_lock); if (osk_loaded) return BUSY;
     Dialog d; d.text = narrow16(text16_at((u32)ld32(m + i), 512)); d.buttons = Buttons::OK; d.can_cancel = d.typing = true; d.limit = (u32)ld32(m + i + 8); d.typed = text16_at((u32)ld32(m + i + 4), d.limit); osk_loaded = true; osk_result = OSK_ABORTED; osk_text.clear(); system_event(OSK_LOADED, 0);
-    osk = dialog_open(d, [](Ppu&, Answer a, const std::u16string& typed) { Lock l(osk_lock); if (!osk) return; osk = 0; osk_result = a == Answer::CANCEL ? OSK_CANCELLED : OSK_OK; osk_text = typed; system_event(OSK_FINISHED, 0); }); return OK;
+    osk = dialog_open(d, [](Ppu& c, Answer a, const std::u16string& typed) { u32 f; { Lock l(osk_lock); if (!osk) return; f = osk_filter; } std::u16string t = f && a != Answer::CANCEL ? filtered(c, f, typed) : typed;      // without the lock: the game's function may call us
+        Lock l(osk_lock); if (!osk) return; osk = 0; osk_result = a == Answer::CANCEL ? OSK_CANCELLED : OSK_OK; osk_text = t; system_event(OSK_FINISHED, 0); }); return OK;
 }
 LIB(cellOskDialogAbort) { Lock l(osk_lock); if (!osk || !dialog_is_open(osk)) return NOT_OPENED; dialog_close(osk); osk = 0; system_event(OSK_FINISHED, 0); return OK; }
 LIB(cellOskDialogUnloadAsync) {  // ({ result, room in characters without the 0 at the end, text* })
-    u32 o = A(0); if (!o || (s32)ld32(m + o + 4) < 0) return OSK_PARAM; Lock l(osk_lock); if (!osk_loaded) return NOT_OPENED; if (osk) { dialog_close(osk); osk = 0; } osk_loaded = false; st32(m + o, osk_result);
+    u32 o = A(0); if (!o || (s32)ld32(m + o + 4) < 0) return OSK_PARAM; Lock l(osk_lock); if (!osk_loaded) return NOT_OPENED; if (osk) { dialog_close(osk); osk = 0; } osk_loaded = false; osk_filter = 0; st32(m + o, osk_result);
     if (u32 to = (u32)ld32(m + o + 8); to && osk_result == OSK_OK) { u32 n = std::min((u32)osk_text.size(), (u32)ld32(m + o + 4)); for (u32 k = 0; k < n; k++) st16(m + to + 2 * k, osk_text[k]); st16(m + to + 2 * n, 0); } system_event(OSK_UNLOADED, 0); return OK;
 }
 // The look of the console's keyboard, which is not drawn: only checked
@@ -110,6 +116,8 @@ LIB(cellOskDialogAddSupportLanguage) { return OK; }
 LIB(cellOskDialogSetKeyLayoutOption) { return A(0) && A(0) <= 3 ? OK : OSK_PARAM; }
 LIB(cellOskDialogSetInitialKeyLayout) { return A(0) <= 2 ? OK : OSK_PARAM; }     // the system's, that of a phone, a full one: the player has a keyboard. The limit as in RPCS3 (from memory)
 LIB(cellOskDialogSetLayoutMode) { return OK; }
+LIB(cellOskDialogDisableDimmer) { return OK; }                          // the picture behind it is not darkened
+LIB(cellOskDialogExtRegisterConfirmWordFilterCallback) { if (!A(0)) return OSK_PARAM; Lock l(osk_lock); osk_filter = A(0); return OK; }
 LIB(cellOskDialogGetSize) { stop("cellOskDialogGetSize: the size of the console's keyboard is not known"); }   // imported, but no code of the game calls it
 
 // ---- errors of game data, and deleting it
