@@ -39,6 +39,15 @@ Plug it in or pair it with Windows; nothing has to be chosen. Any controller can
 (2) Windows has no driver for it. Sony's own (it came with PlayStation Now) or DsHidMini. Which of them is installed is found by itself. DsHidMini can also show it as an Xbox controller; then the pictures are Xbox ones until PlayStation is chosen under BUTTON PICTURES.
 (3) Started from Steam, Steam Input shows an Xbox controller to the game. Without Steam a Steam Controller acts as a mouse and keyboard.
 
+## How a controller is found
+
+1. **SDL 3 is the standard.** Everything in the table above goes through it, with its own list of controllers and the longer one of SDL_GameControllerDB.
+2. **Windows' XInput is the backup.** It is used when SDL does not start, or when SDL sees no controller for two seconds although XInput has one. As soon as SDL has any controller XInput is left alone, so none is there twice. One player keeps the place, and the game does not pause; with two and more on XInput the places may change.
+
+XInput knows Xbox controllers and what pretends to be one (DS4Windows, Steam Input, the X switch of others), four at most. It has no motion, light or motors in the triggers, and all of them count as an Xbox 360 one. The Guide button does not arrive. A DualShock, a DualSense or a Switch controller needs SDL. SET UP A CONTROLLER needs it too.
+The log says which way was taken: `controls: SDL 3.5.0 ready`, or `"Xbox controller 1" by way of XInput (xinput1_4), because SDL does not start`. `SDL_XINPUT_ENABLED=0` in the environment shuts XInput out of both.
+The window of the setup reads controllers with SDL only. The backup was tested with a made-up XInput, not with a real controller.
+
 ## What is taken care of
 
 - **One controller seen twice.** Programs like DS4Windows or reWASD show the real controller and a made-up Xbox one. When both press and let go of the same buttons within a few thousandths of a second, seven presses or so in a row without any that only one of them has, the made-up one is left out. Until then it counts as a second player. With the first thing that only one of them does they are two again. In doubt they are two players: two people never lose a controller to this. Two Xbox controllers, and two whose players are both in the game, are never taken for one.
