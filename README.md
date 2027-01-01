@@ -38,7 +38,7 @@ If you use another toolkit, most of the guides still apply: the hard parts are w
 
 ## What you need
 
-- Your own copy of the game, decrypted by your own RPCS3.
+- Your own copy of the game, decrypted by your own RPCS3: an `.iso`, a `.chd` or a folder.
 - A Windows PC with a Vulkan graphics card and a lot of free space on a fast drive.
 - Visual Studio 2022 (the free Build Tools are enough) with "C++ Clang tools", Python 3 with `numpy`, `capstone` and `Pillow`, Git Bash, and for the shaders MSYS2 with shaderc, glslang, SPIRV-Tools and the Vulkan validation layers. `kit/tools/where.py` finds them, or tells you what is missing.
 - An AI coding assistant, unless you want to write a great deal of C++ yourself.

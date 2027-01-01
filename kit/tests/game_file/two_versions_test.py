@@ -29,7 +29,10 @@ def sfo(version, title=ID):
     return b'\0PSF' + struct.pack('<IIII', 0x101, 20 + len(table), 20 + len(table) + len(keys), 3) + table + keys + data
 def put(p, b): p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b)
 def build(t, L):
-    r = subprocess.run([str(where.CLANG_CL), '-nologo', '-std:c++20', '-EHsc', '-O1', '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_CRT_SECURE_NO_WARNINGS', '-w', f'-I{K / "runtime/src"}', f'-I{K / "launcher/src"}', str(H / 'two_versions.cpp'), str(L / 'sources.cpp'), str(L / 'packages.cpp'), str(L / 'game_file.cpp'), str(t / 'made/game_text.cpp'), f'-Fe{t / "two.exe"}', f'-Fo{t}/', '-link', 'shell32.lib', 'ole32.lib', 'user32.lib'], capture_output=True, text=True, errors='replace')
+    for o, f in (('chd', K / 'launcher/src/chd.c'), ('libchdr', K / 'third_party/libchdr/all.c')):                # sources.cpp reads packed images with them
+        c = subprocess.run([str(where.CLANG_CL), '-nologo', '-c', '-O1', '-w', '-D_CRT_SECURE_NO_WARNINGS', f'-I{K / "third_party"}', f'-I{K / "launcher/src"}', str(f), f'-Fo{t / o}.obj'], capture_output=True, text=True, errors='replace')
+        if c.returncode: return False, (c.stdout + c.stderr)[-1500:]
+    r = subprocess.run([str(where.CLANG_CL), '-nologo', '-std:c++20', '-EHsc', '-O1', '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_CRT_SECURE_NO_WARNINGS', '-w', f'-I{K / "runtime/src"}', f'-I{K / "launcher/src"}', str(H / 'two_versions.cpp'), str(L / 'sources.cpp'), str(L / 'packages.cpp'), str(L / 'game_file.cpp'), str(t / 'made/game_text.cpp'), str(t / 'chd.obj'), str(t / 'libchdr.obj'), f'-Fe{t / "two.exe"}', f'-Fo{t}/', '-link', 'shell32.lib', 'ole32.lib', 'user32.lib'], capture_output=True, text=True, errors='replace')
     return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
 WANT = {}                                                              # name: (words the program has to say, or a "!" before them: must not)
 def ask(t):

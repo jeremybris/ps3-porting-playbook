@@ -5,7 +5,7 @@
 //   --repair              looks at every file that the setup made or copied and makes the bad ones again; then the game
 //   --engine              the game alone, as the variables TMX_... say it, without any of the above (docs/STATUS.md)
 //   --prepare --game PATH --update PATH --decrypt PATH [--system PS3UPDAT.PUP] [--data FOLDER] [--copy]      everything the setup does, without a window: prints "progress 0.40 text" lines (RecompLauncher's setup step). What is not said is as it was the last time (user/setup.ini)
-//   --folder PATH         one folder (or an .iso) with the game in it: the setup looks through it for everything. The same without --folder, when something is dropped on the program. With --prepare it fills what is not said
+//   --folder PATH         one folder (or an .iso or .chd) with the game in it: the setup looks through it for everything. The same without --folder, when something is dropped on the program. With --prepare it fills what is not said
 //   --prepare ... --download      what is missing and not said (the update, RPCS3 with the system software) is downloaded from the makers' servers
 //   --play                nothing special any more: what RecompLauncher and old shortcuts say
 // For tests: TMX_LOOK_ONLY_HERE=1: only what is said, not what else is on this PC; 2: the program's folder and the one above it too. --setup-script "look PATH; snap NAME; press again; ..." (shared/ui/native_setup.h), --root FOLDER, --data FOLDER, --setup-choices "disc|update|decrypt|folder", --setup-stay, --snap FOLDER, --theme light|dark, --shortcut-folder FOLDER, --hidden, --no-game, --no-shaders,

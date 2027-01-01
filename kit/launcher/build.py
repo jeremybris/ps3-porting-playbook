@@ -32,7 +32,7 @@ libs = 'user32.lib gdi32.lib shell32.lib ole32.lib advapi32.lib dxgi.lib bcrypt.
 FONT = P / 'launcher/look/title.ttf'; FONT = FONT if FONT.exists() else R / 'fonts/Anton-Regular.ttf'; t = f'#define LOOK_FONT "{str(FONT).replace(chr(92), "/")}"\n'; f = MADE / 'look_font.h'      # the lettering: the game's own (overlay/style.h) or the kit's
 if not f.exists() or f.read_text('utf8') != t: f.write_text(t, 'utf8')
 n = f'builddir = {q(obj)}\n'
-for r, f in (('ui', ui), ('rt', rt), ('one', rt + ' -DTMX_ONE_PROGRAM'), ('join', con_), ('set', f'{ui} -I"{K}/runtime/include"'), ('tool', f'{both} -MT -W4'), ('dev', rt.replace(' -DTMX_SPLIT', '')), ('lib', rt.replace(' -DTMX_SPLIT', '').replace('-W4', '-w') + ' -clang:-march=x86-64-v3')): n += f'rule {r}\n  command = "{where.CLANG_CL}" {f} -c $in -Fo$out -showIncludes\n  deps = msvc\n  description = $in\n'
+for r, f in (('c', f'-nologo -O2 -MT -w -D_CRT_SECURE_NO_WARNINGS {prefix} -I"{K}/third_party"'), ('ui', ui), ('rt', rt), ('one', rt + ' -DTMX_ONE_PROGRAM'), ('join', con_), ('set', f'{ui} -I"{K}/runtime/include"'), ('tool', f'{both} -MT -W4'), ('dev', rt.replace(' -DTMX_SPLIT', '')), ('lib', rt.replace(' -DTMX_SPLIT', '').replace('-W4', '-w') + ' -clang:-march=x86-64-v3')): n += f'rule {r}\n  command = "{where.CLANG_CL}" {f} -c $in -Fo$out -showIncludes\n  deps = msvc\n  description = $in\n'
 n += f'rule link\n  command = "{where.LLD_LINK}" -nologo -out:$out @$out.rsp $how {libs} {os.environ.get("TMX_LINK_MORE", "")}\n  rspfile = $out.rsp\n  rspfile_content = $in_newline\n  description = $out\n'
 n += f'rule rc\n  command = cmd /c cd /d "{R}" && rc.exe /nologo /i "{P}/launcher" /i "{P}/launcher/packaging" /i "{R}/packaging" /i "{MADE}" /fo $out $in\n  description = $in\n'
 made = {}
@@ -41,7 +41,7 @@ def one(rule, f, tag=''):
     if o not in made: made[o] = f; n += f'build {q(o)}: {rule} {q(f)}\n'
     assert made[o] == f, (made[o], f); return q(o)
 def program(name, objects, how): global n; n += f'build {q(O / name)}: link {" ".join(objects)}\n  how = {how}\n'; goals.append(q(O / name))
-goals = []; WORDS = lambda: [one('ui', K / 'runtime/src/game_file.cpp'), one('ui', MADE / 'game_text.cpp')]; S = lambda *x: [one('ui', MINE / f'src/{f}.cpp') for f in x]; H = lambda *x: [one('ui', R / f'shared/ui/{f}.cpp') for f in x]; T = lambda *x: [one('ui', MINE / f'tests/{f}.cpp') for f in x]
+goals = []; WORDS = lambda: [one('ui', K / 'runtime/src/game_file.cpp'), one('ui', MADE / 'game_text.cpp')]; S = lambda *x: [one('ui', MINE / f'src/{f}.cpp') for f in x] + ([one('c', R / 'src/chd.c'), one('c', K / 'third_party/libchdr/all.c')] if 'sources' in x else []); H = lambda *x: [one('ui', R / f'shared/ui/{f}.cpp') for f in x]; T = lambda *x: [one('ui', MINE / f'tests/{f}.cpp') for f in x]
 imgui = [one('ui', IM / f'{f}.cpp') for f in ('imgui', 'imgui_draw', 'imgui_tables', 'imgui_widgets')]; resources = q(obj / 'launcher.res')
 drawn = S('raster', 'options', 'pointer') + H('overlay/overlay_text', 'fonts_inter', 'menu_cursor') + imgui; overlay = [one('ui', R / 'overlay/overlay.cpp'), one('ui', R / 'overlay/panel.cpp')] + H('overlay/fps_overlay', 'overlay/pause_menu_draw', 'overlay/pause_menu_state') + drawn; menu = H('overlay/pause_menu_draw', 'overlay/pause_menu_state') + drawn      # menu: the Configuration program's, none of it is in the game
 n += f'build {resources}: rc {q(R / "launcher.rc")} | {q(MINE / G.game.icon)} {q(MADE / "launcher_names.h")} {q(FONT)} {q(MADE / "look_font.h")} {q(MINE / "packaging/LICENCES.txt")} {q(R / "launcher.manifest")}\n'

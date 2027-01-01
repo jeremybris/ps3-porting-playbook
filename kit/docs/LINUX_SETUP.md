@@ -31,6 +31,8 @@ An Xbox 360 game needs only the steps `disc` and `finish`: leave the others out 
 
 Clang and LLD 20.1.8 of apt.llvm.org with all their libraries (259 MB, 80 packed) and Python 3.12 of Ubuntu 24.04 (24 MB): nothing of the player's system is used but the C library, 2.38 or newer. `pack_llvm.sh` and `pack_python.sh` of the first game's work folder take them out of WSL.
 
+**`libdiscchd.so`** (270 KB) reads disc images packed as `.chd`. `linux_setup/pack/disc_chd.sh OUT` makes it from the same C code as the Windows setup has; put it beside `ps3.py` in `engine`, and `launcher/packaging/licenses/libchdr.txt` with the licences. Without it a `.chd` is refused with a plain sentence, everything else works.
+
 ## Learnt
 
 - **The same machine code as on Windows:** with the same flags every section of the library is the same, byte for byte. Only `.comment` and the build number differ. So a game that is proven on the Deck stays what it is.
