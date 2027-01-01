@@ -7,7 +7,7 @@ Written by an AI (Claude). Asked for by the owner: SDL 3 first, then XInput, as 
 - It stays away in hidden runs, in the second copy and with `SDL_XINPUT_ENABLED=0`.
 - RPCS3's controller code was read for how it behaves, not copied: it is under GPL version 2 only, which does not go together with version 3 here. There each player chooses one way in the settings; the change from one to the other is ours.
 - Tests: `backup` and `takeover` in `tests/input`, 21 planted mistakes. With a made-up XInput, no real controller.
-- Seen in the comparison and not changed: RPCS3 passes on forward tilt and turning, and its sideways tilt has the other sign; it has a round dead zone of about a quarter and widens diagonals; it takes the "intercepted" mark away as soon as a dialog closes; it keeps `cellPadSetPressMode` for a place without a controller; it has `cellPadGetDataExtra`.
+- Seen in the comparison and not changed: RPCS3 has a round dead zone of about a quarter and widens diagonals; it takes the "intercepted" mark away as soon as a dialog closes; it keeps `cellPadSetPressMode` for a place without a controller; it has `cellPadGetDataExtra`.
 
 ## 31 December 2026: a title that no button gets past, because a file is missing
 Written by an AI (Claude). Found with a player's log: "the controller does nothing at the title". The presses arrived. The game looks for fourteen files before its menu, one was not in the player's copy, and it says nothing about that: its title waits for ever.
@@ -17,6 +17,15 @@ Written by an AI (Claude). Found with a player's log: "the controller does nothi
 - **The log names the first button of each controller** ("controls: the first button from ..."), with the player it counts for. Without it, such a report does not say whether a press arrived at all.
 - Tests: `disc_names` (16 planted mistakes), `game_file`, `input` (`first`; `title`: START and CROSS reach player 1 with motion, with sticks off their middle, and with the controller shown a second time as an Xbox 360 or a DualShock 4).
 - Seen and not changed: a controller that another program shows again as a DualShock 4 is not recognised as the same one and takes player 2's place (only a pretended Xbox 360 is).
+
+## 31 December 2026: forward tilt and turning, and sideways tilt the right way round
+Written by an AI (Claude). Asked for by the owner.
+- **All four motion values reach the game** (`read` in `input.cpp`). Before, z stayed in the middle except for the made-up fall of the turbo dash, and turning was always 512. The scale is the console's: 113 steps for the weight of the earth, 123 for a quarter turn in a second.
+- **Sideways tilt had the wrong sign** and is turned round. A port that is built again with this kit steers the other way when it is tilted. Not with a DualShock 3 on Sony's own Windows driver: that one was right and stays as it was.
+- **The made-up fall of z is for the game with the dash only.** A game with `own_keys` got it too, after every quick flick; now it gets the real z.
+- A DualShock 3 on Sony's own Windows driver has x the other way round already (so RPCS3 treats it); that is taken back, on Windows only. It gives no turning: SDL does not read it. Its three other values may be one step of 113 beside the console's, because SDL counts from 511; left so.
+- For turning the two ways of RPCS3 contradict each other. Its own code for the DualShock 4 and the DualSense is followed, for what it does: nothing is copied. CONTROLLERS.md, "Tilting and turning", has the table.
+- Tests: `motion` in `tests/input`, now also with all four values (`tilt`), 11 planted mistakes. Those use pretended controllers. The owner then tried a real one with `input_test motion_of_mine`, which shows the values of the one in your hands: the directions match. Not tried in a game.
 
 ## 31 December 2026: the controller of player 2 comes back to player 2
 Written by an AI (Claude), for a game with a split-screen of its own. Tested with made-up controllers only.
