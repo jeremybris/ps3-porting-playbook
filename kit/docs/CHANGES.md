@@ -1,5 +1,13 @@
 # What changed in the kit
 
+## 1 January 2027: the program of a port on this PC picks the version with the update by itself
+Written by an AI (Claude). For a port whose game runs with and without its update (`game_update.txt`).
+- **`tools/make_exe.py`, `launcher/starter`:** with a second program in `build/runtime_update` the start program looks for the update, in `game/update` and in `updates or DLC` (also some folders deep), by the files and lengths of `must_have`. There: the version with the update. Not there, only half or another one: the version of the disc. `TMX_GAME_VERSION` decides instead. Make the start program anew after a change of `must_have`.
+- **`translate_game.py` takes `TMX_GEN`**, as `build_spu.py` does, so that the SPU programs of the two versions do not overwrite each other. How to build both: `INTERFACE.md`, "An update that the game can do without".
+- **An update folder that was refused or deleted comes back** (`brought.cpp`): the version with the update takes the right one out of `updates or DLC` whenever the game has none. Before, a folder that the version of the disc had refused was never looked at again. A port without a setup no longer speaks of the Shift key.
+- **Who leaves the update out in the setup is not asked about it at once** (`app.cpp`, `update_not_wanted`), and the game does not say again that it was not added. Another update is still spoken of.
+- Tests: `tests/starter/starter_test.py`, `tests/brought/brought_test.py --mutate`.
+
 ## 1 January 2027: functions that the kit had and no game could reach, variables between Sony's libraries, and a third form of SPU job
 Written by an AI (Claude). One finished port was still built with a toolkit of its own; with this one it stopped at "nid_A9B0C1D9 is called, which is not written yet". These are the pieces that were missing here; the rest of that copy stood here already, in the same or a later form.
 - **A function needs its name in `tools/nid/names.txt`.** A game only knows the number. Eleven functions were written and tested, but their names were not listed, so a game was told that they are not written yet: `cellGameDataGetSizeKB` (the one above), `cellPhotoExportInitialize`, `...FromFile`, `...Finalize`, `cellPngDecCreate` and calls of `cellHttp`. The tests of the functions call them by name and never saw it. `tests/scan/names_test.py` now compares the two lists. Build the runtime of a port again after this: the names are built in.
