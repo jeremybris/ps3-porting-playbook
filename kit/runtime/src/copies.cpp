@@ -72,6 +72,7 @@ static std::string hello(u64 to, u32 visit, u64 token, u64 back, bool all) { std
 static void greet(const Known& k) { send_to(k.where, hello(k.id, k.visit, proof(k.where, k.id), k.token, true)); }
 static void meet(Known& k, u32 visit) { if (!visit || visit == k.its_visit) return; if (k.its_visit) { k.next_in = 1; k.next_out = 1; k.sent = 0; for (auto& x : k.out) x.first = k.next_out++; } k.its_visit = visit; }
 static Known* by_ip(u32 ip) { for (auto& k : known) if (k.ip == ip) return &k; return nullptr; }
+static u32 shared_ip(u64 who) { return NET_ME + 1 + (u32)(who % 65533); }      // 10.88.0.2 to 10.88.255.254
 static bool is_friend(const At& a) { return std::any_of(friends.begin(), friends.end(), [&](auto& f) { return same(f, a); }); }
 
 static std::vector<u32> broadcasts() {                                // of every network this PC is in: 255.255.255.255 alone goes out by one of them only
@@ -100,7 +101,8 @@ static void take(const At& from, const u8* p, size_t n) {              // a pack
             std::erase_if(known, [&](auto& x) { return same(x.where, from); });      // the same copy, started again
             if (std::count_if(known.begin(), known.end(), [&](auto& x) { return x.where.sin_addr.s_addr == from.sin_addr.s_addr; }) >= PORTS) return;
             if (known.size() >= NEIGHBOURS) { auto x = is_friend(from) ? std::find_if(known.begin(), known.end(), [](auto& y) { return !is_friend(y.where); }) : known.end(); if (x == known.end()) return; known.erase(x); }
-            do next_ip = next_ip % 60000 + 1; while (by_ip(NET_ME + next_ip)); known.push_back({ who, NET_ME + next_ip, from, name, what, t0, token, (u32)random64() | 1 }); k = &known.back();
+            u32 ip = shared_ip(who); if (now.same_numbers) { if (by_ip(ip) || ip == shared_ip(me)) { static bool told; if (!told) { told = true; log("copies: %s has the address of another copy by chance and is left out; starting it again helps", name.c_str()); } return; } }
+            else { do next_ip = next_ip % 60000 + 1; while (by_ip(NET_ME + next_ip)); ip = NET_ME + next_ip; } known.push_back({ who, ip, from, name, what, t0, token, (u32)random64() | 1 }); k = &known.back();
         }
         meet(*k, visit); k->where = from; k->token = token; k->heard = t0; k->name = name; k->about = what; if (first) { static u32 told; if (told++ < 300) log("copies: %s is at %s, here 10.88.%u.%u", name.c_str(), shown(from).c_str(), k->ip >> 8 & 255, k->ip & 255); greet(*k); } l.unlock(); net_wake(); return;
     }
@@ -156,5 +158,5 @@ void about(const std::string& t) { std::lock_guard l(m); if (t == mine) return; 
 std::vector<Neighbour> neighbours() { std::lock_guard l(m); std::vector<Neighbour> r; for (auto& k : known) r.push_back({ k.ip, k.name, k.about, (u64)ntohl(k.where.sin_addr.s_addr) << 16 | (here_too(k.where) ? ntohs(k.where.sin_port) : 0) }); return r; }
 void tell(u32 ip, const std::string& t) { std::lock_guard l(m); if (Known* k = by_ip(ip); k && t.size() <= MOST && k->out.size() < WAITING) k->out.push_back({ k->next_out++, t }); }
 bool hear(u32& ip, std::string& t) { std::lock_guard l(m); if (heard_.empty()) return false; ip = heard_.front().first; t = std::move(heard_.front().second); heard_.pop_front(); return true; }
-void packet(u32 from, u32 to_ip, u32 to, const char* d, size_t n) { if (n > 1900) return; std::lock_guard l(m); if (Known* k = by_ip(to_ip)) { std::string o = head(GAME, *k); put(o, from, 2); put(o, to, 2); o.append(d, n); send_to(k->where, o); } }
+void packet(u32 from, u32 to_ip, u32 to, const char* d, size_t n) { if (n > 1900) return; std::lock_guard l(m); for (auto& k : known) if (k.ip == to_ip || to_ip == NET_ALL) { std::string o = head(GAME, k); put(o, from, 2); put(o, to, 2); o.append(d, n); send_to(k.where, o); } }
 }

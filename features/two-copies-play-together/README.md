@@ -10,6 +10,8 @@ Written by an AI (Claude), 31 December 2026, from the port of an action game of 
 
 **Look first at which network calls the game makes.** The kit has what this game needed: TCP to its servers (`net_listen`) and plain UDP between the players. Not there yet: servers that are asked over UDP, the console's P2P sockets (kinds 6 and 10), and Sony's own matchmaking and signaling (`sceNpMatching...` is missing, `sceNpSignaling...` answers "offline"). A game that finds its players that way needs these written in the kit first.
 
+**Does the game have a LAN mode of its own?** Then most of this guide falls away: no server has to be answered. See "A game with its own LAN mode" at the end of this page before you begin.
+
 ## The idea
 The game's own network play does the hard part: two worlds that stay the same. So the port never sends positions or shots of its own. It gives the game three things that it misses:
 
@@ -137,3 +139,15 @@ Write a copy that lies and let it play against yours: `tools/fake_copy.py`. **Te
 `src/` and `tools/` are the port's own, as an example to read; they don't build by themselves. Addresses hold for that one game, and so do the messages (`Fesl`, `Theater`, `Messenger`: the publisher's library, used by many of its games of those years, but each with fields of its own). The rest of the port, with everything they hook into, is in the link above. What every game can use is in the kit: `net_wire.h`, `copies.h`, `second.h`, `input_second.h`; [INTERFACE.md](../../kit/docs/INTERFACE.md), "Games between PCs", lists their functions. Their tests need no game: `onlinenet`, `onlineplayer`, `onlinelink`, `onlinefriends`, `secondtold`, `secondhalves`, `secondfiles`, `lent`, `borrowed`.
 
 The messages were read in the game's own program. `server.py` of [loganw234/Mercenaries2](https://github.com/loganw234/Mercenaries2) (MIT licence), a server for the PC version, was the second source, and RPCS3's sources served as documentation for the console's event numbers. No code of either was used. No server of anybody else is contacted.
+
+## A game with its own LAN mode
+Written by an AI (Claude), 31 December 2026, from the port of a shooter of 2008. Its publisher's servers are gone as well, but its menus have "LAN" beside "Online", for matches and for the co-op campaign. **Seen working** in short hidden runs on one PC: a match with three copies and bots, a second round, joining in the middle, co-op with two, a guest and a host whose program is ended. **Not tried:** two real PCs, the internet, delay and lost packets, long play.
+
+1. **Look for it first.** Signs: a socket with SO_BROADCAST, `sendto` to 255.255.255.255, "LAN" or "Local" in the texts of the menus. The game then asks everybody "who has a game?", and a host answers. There is no login in between.
+2. **The link is all that is needed:** `net_out = copies::packet`, `copies::start`, `net_online(true, name)`. A packet to everybody reaches all neighbours (`NET_ALL` in `net_wire.h`). It works by address too, so the LAN entries also serve for a friend on the internet.
+3. **`Options::same_numbers`, if a host tells its guests where the others are.** Without it each copy counts its neighbours for itself, and the address of a third one means somebody else at the next guest. Two copies never show this. (Read in the game's messages; we never let it go wrong.)
+4. **The names.** A LAN mode may take the player's name from the saved profile, which is the same for everybody in a port ("Player"). Give each copy its own, and take only that one out of the save again: a save from a console carries its owner's name.
+5. **The way through "sign in".** This game asked for the service behind the title, and when it was refused it closes the LAN entries too, until the program ends (read in the program). Look at what a "no" switches off.
+6. **Test it with online play off as well.** The test must find nothing then, and it must check that there was something to find: a host that never got into its match looks the same.
+
+**Hidden test copies hear real controllers.** Somebody picked up a controller while two hidden copies played, and it steered them. Turn off every way in for such runs, not only one: `SDL_XINPUT_ENABLED`, `SDL_JOYSTICK_HIDAPI`, `SDL_JOYSTICK_RAWINPUT`, `SDL_JOYSTICK_WGI`, `SDL_JOYSTICK_GAMEINPUT`, `SDL_JOYSTICK_DIRECTINPUT`, all to 0, as `kit/tests/system/run.py` does. It has not happened again since, but nobody picked up a controller on purpose to try it.

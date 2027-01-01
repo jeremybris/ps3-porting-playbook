@@ -6,7 +6,7 @@
 #include "rt.h"
 namespace tmx::rt::copies {
 constexpr u32 PORTS = 4;                                              // the first free one of so many is taken, for several copies on one PC
-struct Options { std::string game, name, friend_address; u32 port = 0; bool only_here = false; };      // only_here: copies on this PC and nothing else, for tests: no question of the firewall. game: only copies with the same text see each other (title and version of what they say). friend_address: "1.2.3.4", "name.example", either with ":port", or empty
+struct Options { std::string game, name, friend_address; u32 port = 0; bool only_here = false, same_numbers = false; };      // only_here: copies on this PC and nothing else, for tests: no question of the firewall. game: only copies with the same text see each other (title and version of what they say). friend_address: "1.2.3.4", "name.example", either with ":port", or empty. same_numbers: a neighbour has the same address in every copy, made of its random number, for games in which players tell each other the addresses of third ones; without it each copy counts for itself. This copy still calls itself NET_ME
 struct Neighbour { u32 ip = 0; std::string name, about; u64 place = 0; };      // ip: its address in the game's network (net_wire.h), 10.88.0.2 and on, another one each time it comes. place: the PC where it really is, which stays the same (on this PC: the copy)
 void friend_at(const std::string& address);                              // another address, while it runs: those already found stay
 bool start(const Options& o); void stop(); bool running(); u32 port();  // start: false if no port is free. A second start ends the first one
