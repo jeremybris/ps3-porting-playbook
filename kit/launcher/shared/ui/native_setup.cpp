@@ -532,6 +532,7 @@ enum Hot : int {
   kGetOptional = 431,
   kOptions = 432,
   kLink = 450,     // + number
+  kHave = 470,     // + slot
   kLeaveOut = 480,  // + slot
   kOther = 500,    // + slot * 20 + number
 };
@@ -1379,6 +1380,13 @@ float SetupWindow::DrawFound(ID2D1RenderTarget* rt, bool measure, float y) {
       cy += 3.0f;
       cy += Text(rt, measure, check.more, f_small_.Get(), tx, cy, right - tx, theme_.text2);
     }
+    if (!slot.have.empty() && (path.empty() || !check.ok)) {
+      const int id = kHave + int(i);
+      cy += 4.0f;
+      const float h = Text(rt, measure, slot.have, f_small_.Get(), tx, cy, right - tx, hover_ == id ? theme_.text : theme_.accent);
+      hot_.push_back({id, D2D1::RectF(tx, cy - 2.0f, right, cy + h + 2.0f), true});
+      cy += h;
+    }
     cy += 9.0f;
   }
   for (const std::string* note : {&together_, &look_note_}) {
@@ -2028,7 +2036,7 @@ void SetupWindow::Script() {
       sscanf(rest.c_str(), "%*s %d %d", &a, &b);
       id = rest == "again" ? int(kLookAgain) : rest == "stop" ? int(kLookStop) : rest == "install" ? int(kPrimary)
            : rest == "cancel" ? int(kSecondary) : rest == "extra" ? int(kToggleExtra)
-           : rest.starts_with("other") ? kOther + a * 20 + b : rest.starts_with("leave") ? kLeaveOut + a : rest == "get" ? int(kGet) : rest == "optional" ? int(kGetOptional)
+           : rest.starts_with("other") ? kOther + a * 20 + b : rest.starts_with("leave") ? kLeaveOut + a : rest.starts_with("have") ? kHave + a : rest == "get" ? int(kGet) : rest == "optional" ? int(kGetOptional)
            : rest == "options" ? int(kOptions) : rest.starts_with("link") ? kLink + a : int(kNone);
       ComPtr<IWICImagingFactory> wic;  // the page as it is now, so that everything lies where it is drawn
       ComPtr<IWICBitmap> probe;
@@ -2298,6 +2306,13 @@ void SetupWindow::OnClick(int id) {
     checked_[slot] = false;
     UpdateSpace();
     InvalidateRect(hwnd_, nullptr, FALSE);
+    return;
+  }
+  if (id >= kHave && id < kHave + int(options_.discs.size())) {
+    REXLOG_INFO("Setup: asks for the file of choice {}", id - kHave);
+    if (!test_ && setup::test.script.empty()) {  // a test only says it
+      PickLook(false, id - kHave);
+    }
     return;
   }
   if (id >= kChange && id < kChange + int(options_.discs.size())) {

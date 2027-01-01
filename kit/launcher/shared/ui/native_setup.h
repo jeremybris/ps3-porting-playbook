@@ -44,6 +44,7 @@ struct DiscSlot {
   bool file_ok = true;           // a "Browse..." button for a file
   std::string filter_name = "Disc images (*.iso)", filter = "*.iso";
   std::string empty_note;        // while nothing is chosen
+  std::string have;              // a line to click while nothing right is chosen, for who has it somewhere on this PC: asks for the file at once (empty = none)
   std::string leave_out;         // the word beside "Change..." that takes an optional one away again (empty = none)
 };
 
@@ -255,7 +256,7 @@ struct TestSwitches {
   bool play = false;            // press Play at the end instead of closing
   // The page driven from inside, for tests; commands with ; between them, each after the search has ended:
   // look PATH | begin PATH (doesn't wait for the end) | slot NUMBER PATH (as "Change..." does) | drop PATH |
-  // say (the choices into the log) | press NAME (again, stop, install, cancel, leave NUMBER,
+  // say (the choices into the log) | press NAME (again, stop, install, cancel, leave NUMBER, have NUMBER (into the log),
   // other SLOT NUMBER, get, optional, link NUMBER (into the log), options, extra) | snap NAME | wait MS | close. The clicks go through the window's
   // own mouse messages, to the middle of what was drawn last.
   std::string script;
