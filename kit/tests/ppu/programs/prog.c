@@ -118,5 +118,5 @@ API u64 t_scratch(u64 s) {
         h = each(h, (u32)(a & 7) + 1, steps[k & 3]); h = mix(h, s_tail(a, b, (u32)k)); h = mix(h, bits(many(3 + k % 9, (s64)a, 1.5 * k, k, (s64)b, 0.25 * k, -k, (s64)h, 3.0, 7, (s64)a, 9.0, k)));
         h = mix(h, guest_odd(a, k % 5 ? b : a));
     }
-    volatile u64 g = h; volatile int i = 0; int r = guest_setjmp(&jb3); if (r) g = mix(g, (u64)r); while (i < 12) { i++; g = mix(g, each(g, 3, f[i & 1])); } return mix(g, state);      /* out of a function that was called through a pointer, over its caller */
+    volatile u64 g = h; volatile int i = 0; int r = guest_setjmp(&jb3); if (r) g = mix(g, (u64)r); while (i < 12) { i++; g = mix(g, each(g, 3, f[i & 1])); g = mix(g, steps[i & 3](g, (u64)i)); } return mix(g, state);      /* out of a function that was called through a pointer, over its caller; and a call through a pointer from a function that works in memory */
 }

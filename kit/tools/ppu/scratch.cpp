@@ -147,8 +147,9 @@ S Scratch::noise_code() {                                              // other 
 }
 S Scratch::spoil(S s, const Info& y, u32 a, u32 w, u32 next) const {   // one instruction of a function that works in memory
     if (!poison || !is_jump(w)) return s;
+    if (f_op(w) == 19 && f_xo(w) == 528) if (const size_t i = s.find("call(c, m, "), k = s.find("(tmx::u32)c.ctr & ~3u", i == S::npos ? 0 : i); i != S::npos && k != S::npos) { s.replace(k, strlen("(tmx::u32)c.ctr & ~3u"), "to"); const size_t at = s.find("{ call(c, m, "); s.insert(at == S::npos ? i : at + 2, "const tmx::u32 to = (tmx::u32)c.ctr & ~3u; "); }      // the jump itself still reads the counter, before the nonsense
     if (w & 1) { if (f_op(w) == 19 || jump_target(a, w) != a + 4) { const u32 li = f_op(w) == 19 ? any_li : li_of(jump_target(a, w)); size_t i = f_op(w) == 19 ? s.find("call(c, m, ") : s.find("f_"); if (i == S::npos) return s; const size_t j = s.find("TMX_SETJMP("), b = s.find(");", j == S::npos ? i : j) + 2; s.insert(b, " " + noise('c', next)); s.insert(i, noise('c', li | next)); } }      // behind setjmp: a longjmp comes back there, too
-    else if (size_t i = s.find("{ call(c, m, "); f_op(w) == 19 && f_xo(w) == 528 && i != S::npos) s.insert(i + 2, noise('c', any_li | y.ret));
+    else if (size_t i = s.find("call(c, m, "); f_op(w) == 19 && f_xo(w) == 528 && i != S::npos) s.insert(i, noise('c', any_li | y.ret));
     else tails(s, y);
     return s;
 }

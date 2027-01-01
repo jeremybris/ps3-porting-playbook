@@ -128,7 +128,7 @@ This repository holds tools and texts only: no game files (single instruction wo
 
 ## Thanks
 
-- [K2XPC](https://github.com/dodoflump/K2XPC), the Killzone 2 port, for showing that a PS3 game can run this way with a renderer of its own. We took ideas, not code.
+- [K2XPC](https://github.com/dodoflump/K2XPC) and its [BTD collaboration](https://github.com/BevelTipDrip/K2XPC-BTD-Collaboration), the Killzone 2 port, for showing that a PS3 game can run this way with a renderer of its own. We took ideas, not code.
 - [RPCS3](https://rpcs3.net), [envytools](https://github.com/envytools/envytools) and the [nouveau](https://nouveau.freedesktop.org) project, whose public descriptions of the hardware made this possible.
 - The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), with parts of [Xenia](https://github.com/xenia-project/xenia), where the setup window, pause menu and overlay of our ports come from.
 
