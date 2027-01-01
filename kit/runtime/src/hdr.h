@@ -30,6 +30,8 @@ inline std::atomic<uint32_t> refused{ 0 }; inline bool refused_by(const Display&
 inline std::atomic<uint32_t> display_changes{ 0 };                    // grows with every other answer: the window's chain is made anew
 inline float peak_first() { const Display d = display(); return d.peak >= 100 ? std::round(std::fmin(std::fmax(d.peak, 250.f), 4000.f) / 10) * 10 : 1000; }
 inline float peak() { const float p = wish.peak; return p > 0 ? p : peak_first(); } inline float paper_white() { return wish.scene; }
+inline bool one_white = false;                                         // the game says so (before main): it has no row for the menus, they are as bright as the scene
+inline float menus_white() { return one_white ? paper_white() : wish.menus.load(); }
 struct Shine { float more, colour, from, fire; }; inline Shine shine_of(uint32_t look) { return look == FAITHFUL ? Shine{ -0.35f, 0, 0.25f, 0 } : look == STRONG ? Shine{ 1.6f, 0.75f, 0.25f, 2.2f } : Shine{ 0.5f, 0.35f, 0.25f, 1 }; }      // for shine() in colour.glsl: how much steeper the curve gets above white, how much of the colour that an SDR picture would cut off, from where on (parts of white), and how much brighter fire and explosions burn than the game paints them (0: as they are)
 inline std::atomic<bool> bare{ false };                               // the scene alone, without signs and menus: while the calibration window is open the menu behind it must not cover the picture
 inline std::atomic<int> pattern{ 0 }; inline std::atomic<bool (*)(int (&)[4])> pattern_at{ nullptr };      // what the calibration window wants to have painted in its field: 1 peak, 2 scene, 3 menus, 4 black. pattern_at: where, x0, y0, x1, y1 in pixels of the window; false: nowhere yet

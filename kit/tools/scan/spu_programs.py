@@ -1,6 +1,6 @@
 """Extracts every SPU program of an EBOOT: python -I tools/scan/spu_programs.py exe/game/EBOOT.elf exe/game/spu [--images LIST]
 
-Four kinds are known and translated: ELF files, SPURS jobs (raw images with a JOBCRT header at +0x30 and an info block at the end; those of an early SDK have neither, see old_job), SPURS policy modules (raw images for address 0xA00;
+Four kinds are known and translated: ELF files, SPURS jobs (raw images with a JOBCRT header at +0x30 and an info block at the end; those of an early SDK have neither, see old_job, and later ones only a part, see middle_job), SPURS policy modules (raw images for address 0xA00;
 there may be none, one or several) and modules (raw images with a header that says for which place of local store they are linked). Writes the images and index.json.
 
 What looks like an SPU program and is none of these is listed with its place, on the screen and in index.json under "unknown": it is NOT translated, somebody has to look at it. These are
@@ -113,13 +113,20 @@ def old_job(o, end):
     used = len(d[o:end].rstrip(b'\0')) + 3 & ~3; size = length(o, end) or used + 15 & ~15; b = W(o + 28); far = b >> 7 & 0xFFFF
     if b >> 23 != 0x64 or not 0 < far < 0x8000 or 28 + 4 * far >= size: return None      # br: its distance counts in words from itself, 8000 and more go back
     return dict(kind='job', file=o, va=va(o), size=size, header=[size, min(used, size)] + [0] * 7, info=[0] * 8)
+# A job of the SDK between those two (seen in a program for system software 2.76): the filler A5A5A5A5 four times at +20, but no JOBCRT behind it, and the last branch of the start goes over a function that stands at +30. The last info block ends
+# the image 28h bytes behind its beginning (a text inside the job has the same words); its first word is where the code ends, the next is 20h. The size is rounded up to 16, as a job's descriptor counts it
+def middle_job(o, end):
+    if o % 128 or o + 0x80 > end or [W(o + 16 + 4 * k) for k in range(3)] != [0x4400A850, 0x32000080, 0x4400A850] or W(o + 28) >> 23 != 0x64 or [W(o + 32 + 4 * k) for k in range(4)] != [0xA5A5A5A5] * 4: return None
+    i = d.rfind(b'%SPURS JOB INFO%', o, end); size = i + 0x28 - o
+    if i < 0 or i + 0x28 > end or W(i + 16) & 3 or not 0x30 <= W(i + 16) <= i - o or W(i + 20) != 0x20 or any(d[i + 0x28:end].strip(b'\0')): return None
+    return dict(kind='job', file=o, va=va(o), size=size + 15 & ~15, header=[size + 15 & ~15, W(i + 16)] + [0] * 7, info=[W(i + 16 + 4 * k) for k in range(6)] + [0] * 2)
 modules = []; second = []
 for k, o in enumerate(signed):
     if modules and o < modules[-1]['file'] + modules[-1]['size']: second.append((o, modules[-1])); continue      # nothing points to it: a part of the module
     if m := module(o, until(o, signed[k + 1:k + 2])): modules.append(m); continue
     e = until(o, signed[k + 1:k + 2]); reads = {(W(a) >> 7 & 0xFFFF) * 4 for a in range(o + 16, e - 3, 4) if W(a) >> 23 == 0x61}      # lqa: what it loads from fixed places
     if o % 128 == 0 and ({0x1C0, 0x1D0} <= reads or W(o + 16) >> 23 == 0x61 and [W(o + 20), W(o + 24), W(o + 28)] == [0x1C080082, 0x40800005, 0x24000082]): modules.append(dict(kind='policy', file=o, va=va(o), size=until(o, [x for x in signed[k + 1:] if va(x) in address or module(x, until(x, [])) or old_job(x, until(x, []))]) - o)); continue
-    if m := old_job(o, e): modules.append(m); continue
+    if m := middle_job(o, e) or old_job(o, e): modules.append(m); continue
     odd(o, e - o, 'a raw image with a signature', signature=d[o:o + 16].hex(), then=[W(o + 16 + 4 * k) for k in range(4)], pointers=address.get(va(o), [])[:4], length=length(o, e))
 progs += modules; progs.sort(key=lambda p: p['file'])
 for n, a in listed:                                                             # only now are all programs known. Below, one of the two would be dropped, and a wrong line could take away a program that was found without it

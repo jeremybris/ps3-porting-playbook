@@ -146,6 +146,9 @@ float dot0(vec4 a, vec4 b) { precise vec4 p = mul0(a, b); precise float r = p.x 
     { "pack_signed(", "uint pack_signed(vec4 v) { uvec4 b = uvec4(round(127.0 * clamp(v, -128.0 / 127.0, 1.0) + 128.0)); return b.x | b.y << 8 | b.z << 16 | b.w << 24; }\n" },
     { "unpack_signed(", "vec4 unpack_signed(uint x) { return (vec4(x & 255u, x >> 8 & 255u, x >> 16 & 255u, x >> 24) - 128.0) / 127.0; }\n" },
     { "to_srgb(", "vec4 to_srgb(vec4 c) { vec3 x = clamp(c.rgb, 0.0, 1.0); return vec4(mix(1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, x * 12.92, lessThanEqual(x, vec3(0.0031308))), c.a); }\n" },
+    { "to_srgb_light(", "vec4 to_srgb_light(vec4 c) { vec3 x = clamp(c.rgb, 0.0, 64.0); return vec4(mix(1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, x * 12.92, lessThanEqual(x, vec3(0.0031308))), c.a); }\n" },      // for a target with floats: goes on above white
+    { "stored_light(", "vec4 stored_light(vec4 c) { return (modes & 1u) == 0u ? c : (modes & 0x10000u) != 0u ? to_srgb_light(c) : to_srgb(c); }\n" },
+    { "above_white(", "vec3 above_white(vec3 x) { return mix(x, vec3(65504.0), equal(x, vec3(1.0))); } vec4 above_white(vec4 x) { return vec4(above_white(x.rgb), x.a); }\n" },      // the smaller one of a colour and 1: the 1 goes (lets_through)
     { "from_srgb(", "vec4 from_srgb(vec4 c) { return vec4(mix(pow((c.rgb + 0.055) / 1.055, vec3(2.4)), c.rgb / 12.92, lessThanEqual(c.rgb, vec3(0.04045))), c.a); }\n" },
     // vertex data: any address, the console's byte order
     { "bytes(", "uint bytes(int at) { uint w = data[at >> 2], s = uint(at & 3) * 8u; return s == 0u ? w : w >> s | data[(at >> 2) + 1] << (32u - s); }\n" },                       // the byte at `at` lowest
@@ -373,6 +376,7 @@ u32 farthest(const FragmentWords& i) { switch (i.op()) { case F_CAL: return i.el
 
 // Register 0x1FEC, bit 0: colours leave the program as linear light and are stored with the curve of sRGB, before blending. Only for half results (so in public descriptions) and targets without floats.
 bool into_light(const State& s) { return light_target || s(0x1FEC) & 0x10000; }      // the second: a pipeline that is prepared from the list of an earlier start (curve_of)
+bool lets_through(const State& s) { return s(0x1FEC) & 0x20000; }      // scene_follow: this draw takes the scene on, from light to light: where its program cuts a whole colour off at white, it does not
 bool stores_curve(const State& s) { u32 format = s(0x208) & 31; return s(0x1FEC) & 1 && !(s(0x1D60) & 0x40) && !(format >= 11 && format <= 13); }
 constexpr TextureKind kGeneralKinds[5] = { { VK_IMAGE_VIEW_TYPE_2D, false, false, false }, { VK_IMAGE_VIEW_TYPE_1D, false, false, false }, { VK_IMAGE_VIEW_TYPE_3D, false, false, false }, { VK_IMAGE_VIEW_TYPE_CUBE, false, false, false }, { VK_IMAGE_VIEW_TYPE_2D, true, false, false } };      // what general shaders can look at; the place in this list is told in texture_scale.w
 int general_kind(const TextureKind& t) { for (int k = 0; k < 5; k++) if (kGeneralKinds[k].type == t.type && kGeneralKinds[k].compare == t.compare) return k; return -1; }
@@ -461,15 +465,17 @@ struct FragmentTranslator {
         if (t.compare && !deep) return mask[1] ? "vec" + n((int)strlen(mask)) + "(" + r + ")" : r;               // 1 = the comparison is true, in every component
         if (general) return "converted(" + r + ", int(texture_scale[" + n(u) + "].w))." + mask; if (t.is_signed) r = "(" + r + " * 2.0 - 1.0)"; if (t.gamma) r = "from_srgb(" + r + ")"; return r + "." + mask;
     }
+    string smaller(const FragmentWords& i, const Args& a, int k) { const string x = a.in(k); return (i.w[1 + k] & 3) == 2 ? "above_white(" + x + ")" : x; }      // only a constant can be the 1
     // ---- one instruction, without branches
     void one(const FragmentWords& i) {
         u32 op = i.op(); const FragmentOp* o = fragment_op(op); if (!o) { body += "// unknown instruction " + n(op) + "\n"; error = "fragment instruction " + n(op) + " is not supported"; return; } Condition c = test(i); Mask m = mask_of(i.bits(0, 9, 4));
         if (op == F_KIL) { kills = true; body += "if (" + any(c) + ") demote;\n"; return; }      // its write mask is always xy and means nothing
         if ((!o->make && !i.lookup()) || idle(i)) return;           // NOP and the fences
         bool none = i.bits(0, 30, 1), update = i.bits(0, 8, 1), is_half = i.bits(0, 7, 1), saturate = i.bits(0, 31, 1); u32 reg = i.bits(0, 1, 6), scale = i.bits(2, 28, 3), precision = i.bits(0, 22, 2); if ((none && !update) || !m.count) return;
-        Args a{ {}, m.c, m.count, false }; string value; if (i.lookup()) { value = general ? any_lookup(i, m, a.type()) : lookup(i, m.c, kinds[i.unit()]); if (i.bits(0, 21, 1)) value += " * 2.0 - 1.0"; } else { for (int k = 0; k < 3; k++) if (o->reads[k]) a.s[k] = operand(i, k); value = o->make(a); }
+        const bool opened = !general && lets_through(s) && !strncmp(m.c, "xyz", 3);      // a clamp of fewer components is a share or a distance and stays, and so does alpha
+        Args a{ {}, m.c, m.count, false }; string value; if (i.lookup()) { value = general ? any_lookup(i, m, a.type()) : lookup(i, m.c, kinds[i.unit()]); if (i.bits(0, 21, 1)) value += " * 2.0 - 1.0"; } else { for (int k = 0; k < 3; k++) if (o->reads[k]) a.s[k] = operand(i, k); value = opened && op == 0x08 ? "min(" + smaller(i, a, 0) + ", " + smaller(i, a, 1) + ")" : o->make(a); }
         static const char* const factors[8] = { "", "2.0", "4.0", "8.0", "", "0.5", "0.25", "0.125" }; if (*factors[scale]) value = "(" + value + ") * " + factors[scale];
-        if (saturate) value = "clamp(" + value + ", 0.0, 1.0)"; else if (precision == 2) value = "clamp(" + value + ", -2.0, 1.9990234375)"; else if (precision == 3) value = "clamp(" + value + ", -1.0, 1.0)";
+        if (saturate && opened) value = "clamp(" + value + (m.count == 4 ? ", vec4(0.0), vec4(65504.0, 65504.0, 65504.0, 1.0))" : ", 0.0, 65504.0)"); else if (saturate) value = "clamp(" + value + ", 0.0, 1.0)"; else if (precision == 2) value = "clamp(" + value + ", -2.0, 1.9990234375)"; else if (precision == 3) value = "clamp(" + value + ", -1.0, 1.0)";
         else if ((precision == 1 || (is_half && !none)) && !(o->bounded && (!scale || scale > 4)) && !(op == 1 && !(i.w[1] & 3) && i.w[1] >> 8 & 1 && (!scale || scale > 4))) value = "clamp(" + value + ", -65504.0, 65504.0)";      // the largest half; NV_fragment_program lets fp16 overflow to infinity instead, which would only make NaNs here
         string to = (is_half ? "h" : "r") + n(reg); string sync; if (!none) { (is_half ? half : full)[reg] = true; sync = synchronise(reg, is_half, m); }
         if (!update && (sync.empty() || c.test == 7)) { body += assign(to, m.c, value, c) + sync + "\n"; return; }
@@ -522,8 +528,8 @@ struct FragmentTranslator {
         if (!error.empty()) { r.glsl = "#error " + error + "\n"; return r; }
         u32 control = s(0x1D60), used = results_used(); bool exact = control & 0x40; string end, declared; auto& regs = exact ? full : half; const char letter = exact ? 'r' : 'h';
         if (alpha_test()) { u32 f = s(0x308) & 7; static const char* const pass[] = { "", "<", "==", "<=", ">", "!=", ">=" }; regs[0] = true; if (general) end += string("if (!alpha_passes(") + letter + "0.w)) discard;\n"; else if (f == 2 || f == 5) end += string("if (") + (f == 2 ? "!" : "") + "alpha_equal(" + letter + "0.w)) discard;\n"; else end += f ? string("if (!(") + letter + "0.w " + pass[f] + " alpha_reference)) discard;\n" : "discard;\n"; r.discards = true; }
-        for (u32 t = 0; t < 4; t++) if (used >> t & 1) { const u32 to = t, reg = result_register(t);      /* target B alone is bound as the first one (bind in rsx.cpp) */ r.colours |= 1u << to; regs[reg] = true; declared += "layout(location = " + n(to) + ") out vec4 target" + n(to) + ";\n"; const char* curve = general && !exact ? "stored(" : !general && stores_curve(s) ? "to_srgb(" : ""; end += "target" + n(to) + " = " + curve + letter + n(reg) + (*curve ? ");\n" : ";\n"); }
-        if (r.colours & 1 && (general ? scene_two_samples_ever || scene_two_samples : into_light(s))) end += string(general ? "if ((modes & 0x10000u) != 0u) " : "") + "target0 = vec4(max(target0.rgb, vec3(0.0)), clamp(target0.a, 0.0, 1.0));\n" + (scene_glow ? string(general ? "if ((modes & 0x10000u) != 0u) " : "") + "{ float glow_ = max(target0.r, max(target0.g, target0.b)) * (fog.w < 0.0 ? target0.a : 1.0); target0.rgb *= 1.0 + abs(fog.w) * glow_ * glow_; }\n" : string());      // light_scene.inc: a target with floats in place of 8 bits. Colours may be brighter than white in it, but what blends must not leave its range
+        for (u32 t = 0; t < 4; t++) if (used >> t & 1) { const u32 to = t, reg = result_register(t);      /* target B alone is bound as the first one (bind in rsx.cpp) */ r.colours |= 1u << to; regs[reg] = true; declared += "layout(location = " + n(to) + ") out vec4 target" + n(to) + ";\n"; const char* curve = general && !exact ? (scene_follow[0] ? "stored_light(" : "stored(") : !general && stores_curve(s) ? (scene_follow[0] && into_light(s) ? "to_srgb_light(" : "to_srgb(") : ""; end += "target" + n(to) + " = " + curve + letter + n(reg) + (*curve ? ");\n" : ";\n"); }
+        if (r.colours & 1 && (general ? scene_two_samples_ever || scene_two_samples || scene_follow[0] : into_light(s))) end += string(general ? "if ((modes & 0x10000u) != 0u) " : "") + "target0 = vec4(max(target0.rgb, vec3(0.0)), clamp(target0.a, 0.0, 1.0));\n" + (scene_glow ? string(general ? "if ((modes & 0x10000u) != 0u) " : "") + "{ float glow_ = max(target0.r, max(target0.g, target0.b)) * (fog.w < 0.0 ? target0.a : 1.0); target0.rgb *= 1.0 + abs(fog.w) * glow_ * glow_; }\n" : string());      // light_scene.inc: a target with floats in place of 8 bits. Colours may be brighter than white in it, but what blends must not leave its range
         if (control & 0xE) { r.writes_depth = true; full[1] = true; end += "gl_FragDepth = r1.z;\n"; }
         if (end.empty() && !kills) { r.glsl = "#version 450\n// a fragment program without any result\nvoid main() {}\n"; return r; }        // depth only passes: one shader for all of them
         string g = "#version 450\n"; if (kills) g += "#extension GL_EXT_demote_to_helper_invocation : require\n"; g += "// fragment program, constants at"; for (u16 p : places) g += " " + n(p); g += "\n";                        // in the text, so that programs with constants at other places do not count as equal
@@ -542,7 +548,7 @@ struct FragmentTranslator {
 u64 fragment_raw(const State& s, std::span<const TextureKind, kTextures> kinds) {
     ProgramText t(s); Hash h(2); u32 far_end = 0, units = 0, inputs = 0; bool relative = false;
     for (u32 slot = 0; slot < kLongest - 1;) { FragmentWords i; t.get(slot++, i.w); h.words(i.w); if (i.has_constant()) slot++; if (i.lookup()) units |= 1u << i.unit(); if (i.reads_input()) { inputs |= 1u << i.input(); relative |= i.w[3] >> 30 & 1; } far_end = std::max(far_end, farthest(i)); if ((i.end() || (i.op() == F_RET && i.bits(1, 18, 3) == 7)) && slot > far_end) break; }
-    h.add((u64)(s(0x1D60) & 0x4E) << 32 | (u64)stores_curve(s) << 63 | (u64)into_light(s) << 62 | s(0x220), s(0x304) ? s(0x308) | 0x100000000 : 0); if (relative) inputs |= 0x3FF0;
+    h.add((u64)(s(0x1D60) & 0x4E) << 32 | (u64)stores_curve(s) << 63 | (u64)into_light(s) << 62 | (u64)lets_through(s) << 61 | s(0x220), s(0x304) ? s(0x308) | 0x100000000 : 0); if (relative) inputs |= 0x3FF0;
     if (inputs & 6) h.add(s(0x142C) != 0, s(0x368) == 0x1D00); if (inputs & 8) h.add(s(0x8CC)); if (inputs & 0x3FF0) { u64 control = 0; for (u32 a = 4; a < 14; a++) if (inputs >> a & 1) { u64 c = s(0xB40 + (a - 4) * 4); control |= ((c & 1) | (c & 0x10) << 12) << (a - 4); } h.add(control, s(0x1808) == 1 ? s(0x1EE8) : 0); }
     for (u32 u = 0; u < 16; u++) if (units >> u & 1) { const TextureKind& k = kinds[u]; h.add((u64)u << 32 | (u32)k.type << 8 | (u32)k.compare << 2 | (u32)k.is_signed << 1 | (u32)k.gamma); } return h.done();
 }
@@ -606,9 +612,9 @@ bool store_write(const string& name, const u64 key[2], const std::vector<u32>& w
 u64 vertex_key(const State& s) { return known_vertex.key(vertex_raw(s), 11, [&] { return VertexTranslator(s).run(); }); }
 u64 fragment_key(const State& s, std::span<const TextureKind, kTextures> k) { return known_fragment.key(fragment_raw(s, k), 12, [&] { return FragmentTranslator(s, k).run(); }); }
 // ---- general shaders, and programs without what their shaders depend on (gpu.h)
-bool scene_marked = false, scene_halves = false, scene_glow = false; bool scene_two_samples = false, light_target = false;                 // the first: the game says so (game.cpp)
+u32 scene_follow[2] = {}; bool scene_marked = false, scene_halves = false, scene_glow = false; bool scene_two_samples = false; thread_local constinit bool light_target = false;                 // the first: the game says so (game.cpp)
 bool scene_two_samples_ever = false;                                  // one of the game's programs has such a scene: said by the game before main begins (a variable that is set at the start), so that the general shaders have one text for all programs and are prepared once for all of them
-u32 curve_of(const State& s) { return (u32)stores_curve(s) | (u32)into_light(s) << 16; }
+u32 curve_of(const State& s) { return (u32)stores_curve(s) | (u32)into_light(s) << 16 | (u32)lets_through(s) << 17; }
 VertexShader general_vertex(const State& s) { return VertexTranslator(s, true).run(); }
 FragmentShader general_fragment(const State& s) { static const TextureKind none[kTextures]{}; return FragmentTranslator(s, none, true).run(); }
 void general_values(const State& s, std::span<const TextureKind, kTextures> k, VertexBlock& v, FragmentBlock& f) {

@@ -1,5 +1,6 @@
 # mistakes for rsx.cpp: file, original, mistake, tests that should notice one of them
 [
+ ('rsx.cpp', 'memory_of(s); show(shown);', 'show(shown);', 'rsx'),
  ('rsx.cpp', 'if (whole > 0) size[i] = whole;', '', 'rsx'),
  ('rsx.cpp', '? size[i] / whole : 1;', '? 1 : 1;', 'rsx'),
  ('rsx.cpp', 'std::ceil(size[i] - 0.01f)', 'std::ceil(size[i])', 'rsx'),

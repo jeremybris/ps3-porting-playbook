@@ -39,7 +39,7 @@ static std::vector<Settings::Row> rows_now() {                        // m held
     }
     return r;
 }
-void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; }
+void set_choices(std::string_view key, size_t keep, std::vector<Choice> more, const Choice& gone) { std::lock_guard l(m); given[std::string(key)] = { keep, std::move(more), gone }; count++; }      // counted, so that a page that is open draws them
 // ---- what suits this PC: the values of the first start and of "defaults". Everything else is as on the console
 Pc this_pc() {
     static const Pc pc = [] { Pc p; DEVMODEW d{}; d.dmSize = sizeof d; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d)) { p.width = (int)d.dmPelsWidth; p.height = (int)d.dmPelsHeight; }
@@ -54,6 +54,7 @@ static bool quick_built_in(const std::string& n) { if (n.find("Arc") != n.npos) 
 bool by_the_game(const ui::Ini& i) { std::string v; for (auto& o : ui::options()) for (const char* k : { "screen_mode", "window_size", "aspect", "resolution", "gpu_effects", "frame_rate" }) if (o.ready && o.key == k && !i.find(o.part, o.name, v)) return false; return true; }
 std::string suits(const Option& o, const Pc& p) {
     auto has = [&](const std::string& v) { for (auto& x : o.values) if (x.value == v && x.unavailable.empty()) return true; return false; }; auto first = [&](std::initializer_list<const char*> l) { for (auto v : l) if (has(v)) return std::string(v); return o.otherwise; };
+    if (o.as_made) return o.otherwise;
     if (o.key == "screen_mode") return first({ "1" });                // the whole screen, without a frame
     if (o.key == "aspect") return first({ "auto" });                  // the shape of the display; on a 16:9 display the console's
     if (o.key == "frame_rate") return p.built_in() ? first({ "60", "unlimited" }) : first({ "unlimited" });      // the game keeps its speed at any rate from 20 pictures a second on. Built-in graphics share power and heat with the processor: what they draw beyond 60 is missing elsewhere, first in the sound

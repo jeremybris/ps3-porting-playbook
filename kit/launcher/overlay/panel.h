@@ -12,7 +12,7 @@ struct Panel {
     std::string title; std::vector<std::string> tabs; int tab = 0; std::vector<PanelLine> lines; int focus = 0; std::string hint;
     std::vector<std::pair<std::string, std::string>> buttons;         // a button's or key's name ("Cross", "A", "F1", "Left stick") and what it does. The word of a button without text belongs to the next one
     bool keys = false;                                                // the names are those of keys: A is the key, not the button of a controller
-    int corner = 0;                                                   // 0 below on the left, 1 below on the right, 2 on the right in the middle, 3 on the left in the middle
+    int corner = 0;                                                   // 0 below on the left, 1 below on the right, 2 on the right in the middle, 3 on the left in the middle, 4 in the middle of the picture
     float wide = 0.604f, field = 0;                                   // wide: as a part of the window's height. field: height of an empty black rectangle between title and lines as a part of the panel's width, 0: none
     bool hidden = false;                                              // only the marks
     // over the whole picture. area: where the picture lies in the window, as parts of it; shape: width / height of the part that counts, what is outside of it is darkened (0: all of it); at: a point of the picture, below 0 there is none

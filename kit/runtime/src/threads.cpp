@@ -2,6 +2,7 @@
 #include "tape.h"
 #include "game_file.h"
 #include "rt.h"
+#include <memory>
 #include "game.h"
 #include "rate.h"
 #include "waits.h"
@@ -134,11 +135,16 @@ Thread* thread_create(const char* name, u32 entry, u64 arg, s32 priority, u32 st
     AcquireSRWLockExclusive(&all_lock); t->id = ++next_id; all[t->id] = t; ReleaseSRWLockExclusive(&all_lock);
     t->cpu.thread = t; t->cpu.r[1] = t->stack + stack_size - 0x100; t->cpu.r[3] = arg; t->cpu.r[13] = t->tls + 0x30 + 0x7000; return t;
 }
+#ifdef _WIN32
+void invalid_watch();                                                 // failure.cpp
+#else
+static void invalid_watch() {}
+#endif
 static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
     Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); place_own(!strcmp(t.name, "main") || !strcmp(t.name, "graphics") ? t.name : nullptr); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
     if (t.native) { t.native(t); thread_exit(t, 0); }
-    t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
+    invalid_watch(); t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
 }
 void thread_start(Thread* t) {                                        // a thread that nobody joins may be gone, and t with it, as soon as it runs
     HANDLE h = CreateThread(nullptr, 32 << 20, thread_main, t, STACK_SIZE_PARAM_IS_A_RESERVATION | CREATE_SUSPENDED, nullptr); if (!h) stop("Windows gives no more threads (error %lu)", GetLastError()); t->host = h; ResumeThread(h);
@@ -152,8 +158,25 @@ void thread_exit(Thread& t, u64 value) {
 static u64 create(Ppu& c, u8* m) {
     s32 priority = (s32)A(3); if (priority < 0 || priority > 3071) return EINVAL_; u32 flags = (u32)A64(5); if (flags & ~3u) return EINVAL_;
     Thread* t = thread_create(A(6) ? text(m, A(6)) : "", A(1), A64(2), priority, (u32)A64(4), flags & 1); if (!t) return ENOMEM_;
+    if (flags & 2) { t->interrupt = true; st64(m + A(0), t->id); log("thread %08X \"%s\" is for interrupts, its function at %X", t->id, t->name, (u32)ld32(m + A(1))); return OK; }      // it begins when a device is given to it
     log("thread %08X \"%s\" starts at %X, priority %d, stack %X", t->id, t->name, (u32)ld32(m + A(1)), priority, t->stack_size); st64(m + A(0), t->id); thread_start(t); return OK;
 }
+// A thread for interrupts has no life of its own: its function runs from the top for every interrupt, until it says that this one is over (88). That call does not come back
+static thread_local jmp_buf* interrupt_over;
+bool thread_serves(u32 id, std::array<u64, 2> args, std::function<void(Thread&)> wait) {
+    AcquireSRWLockExclusive(&all_lock); auto i = all.find(id); Thread* t = i == all.end() ? nullptr : i->second; if (t && (!t->interrupt || t->native)) t = nullptr;
+    if (t) t->native = [args, wait](Thread& t) {
+        const auto fresh = std::make_unique<Ppu>(t.cpu); static thread_local jmp_buf here; interrupt_over = &here;
+        for (;;) { t.doing = "an interrupt"; wait(t); t.doing = nullptr; t.cpu = *fresh; t.cpu.r[2] = ld32(g + t.entry + 4); t.cpu.r[3] = args[0]; t.cpu.r[4] = args[1];
+            if (!setjmp(here)) {
+#ifdef _WIN32
+                ((_JUMP_BUFFER*)&here)->Frame = 0;                    // nothing on the way back needs undoing
+#endif
+                call(t.cpu, g, 0, (u32)ld32(g + t.entry)); stop("the function for interrupts of %s ends without saying that the interrupt is over", t.name); } }
+    };
+    ReleaseSRWLockExclusive(&all_lock); if (t) thread_start(t); return t != nullptr;
+}
+SYS(88, interrupt_thread_eoi) { if (!interrupt_over) stop("an interrupt is said to be over in a thread that has none"); longjmp(*interrupt_over, 1); }
 LIB(sys_ppu_thread_create) { return create(c, m); }
 LIB(sys_ppu_thread_exit) { thread_exit(self(c), A64(0)); }
 LIB(sys_ppu_thread_get_id) { st64(m + A(0), self(c).id); return OK; }
@@ -199,7 +222,8 @@ static u64 timebase_of_pc() {
     static const bool fast = [] { const char* e = getenv("TMX_CLOCK"); if (e && !strcmp(e, "windows")) return false; for (const char* n : { "TMX_SLOW", "TMX_SOUND_SLOW" }) if (getenv(n)) return false; int r[4]; __cpuid(r, 0x80000000); if ((u32)r[0] < 0x80000007u) return false; __cpuid(r, 0x80000007); return (r[3] >> 8 & 1) != 0; }(); if (fast && !time_is_slowed()) return fast_ticks();
 #endif
     static const u64 f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return (u64)x.QuadPart; }(); LARGE_INTEGER t; QueryPerformanceCounter(&t); t.QuadPart = slowed(t.QuadPart); return (u64)t.QuadPart / f * 79800000 + (u64)t.QuadPart % f * 79800000 / f; }
-u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; return time_from_start && t > minute ? t - minute : 0; }(); return timebase_of_pc() - before; }
+// TMX_PC_ON_FOR=SECONDS, for tests: as if this PC had been on for so long. A game that keeps its time as a float then goes on in coarse steps (300000: of 1/32 s) unless time_from_start is set
+u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; if (time_from_start && t > minute) return t - minute; const char* e = getenv("TMX_PC_ON_FOR"); return e ? t - strtoull(e, nullptr, 10) * 79800000 : 0; }(); return timebase_of_pc() - before; }
 namespace rt { extern const bool watching; void watched_store(u32 ea, u32 n, u64 x, bool ok, u32 lr); }      // spu_threads.cpp: TMX_WATCH
 bool store_conditional(Ppu& c, u8* m, u32 ea, u64 x, u32 size) {
     bool held = c.res_size == size && c.res_addr == ea; c.res_size = 0; volatile LONG* line = (volatile LONG*)&line_version(ea); u32 v = c.res_version; if (!held || InterlockedCompareExchange(line, (LONG)(v | 1), (LONG)v) != (LONG)v) return false;

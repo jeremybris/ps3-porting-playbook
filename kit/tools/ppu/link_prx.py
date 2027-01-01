@@ -1,5 +1,6 @@
 """Puts a decrypted PRX (Sony library) at a fixed address and writes it as an executable that tools/ppu translates and the runtime loads.
-   python tools/ppu/link_prx.py IN.prx BASE(hex) OUT.elf      also writes OUT.exports: library, number of the function, descriptor"""
+   python tools/ppu/link_prx.py IN.prx BASE(hex) OUT.elf      also writes OUT.exports: library, number of the function, descriptor.
+   A library that gives or takes variables: OUT.variables, which the loader joins (gives LIBRARY NUMBER ADDRESS; takes LIBRARY NUMBER PLACE ADDEND)"""
 import struct, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scan')); from prx import Prx
@@ -12,15 +13,25 @@ for at, _, sv, sa, kind, add in p.relocs:                              # the pla
     elif kind == 5: put(a, '>H', v >> 16)
     elif kind == 6: put(a, '>H', (v + 0x8000 >> 16) & 0xFFFF)
     else: sys.exit(f'relocation kind {kind} at {a:X} is not known')
-lines = []; first = 0
+lines = []; variables = []; first = 0
 i = p.info; toc, ex, ex_end, im, im_end = (p.w(i + 32 + 4 * k) - base for k in range(5)); toc += base; p2 = p
 def lib_text(a): return p.text(a - base)
 a = ex
 while a < ex_end:
-    size = m[a]; nf, = struct.unpack_from('>H', m, a + 6); name, nids, addrs = struct.unpack_from('>III', m, a + 16)
+    size = m[a]; nf, nv = struct.unpack_from('>HH', m, a + 6); name, nids, addrs = struct.unpack_from('>III', m, a + 16)
     for k in range(nf):
         d = p.w(addrs - base + 4 * k); lines.append(f'{lib_text(name) if name else "module"} {p.w(nids - base + 4 * k):08X} {d:X}'); first = first or d
         if p.w(d - base + 4) != toc: sys.exit('an exported function has another table of contents')
+    if name: variables += [f'gives {lib_text(name)} {p.w(nids - base + 4 * k):08X} {p.w(addrs - base + 4 * k):X}' for k in range(nf, nf + nv)]      # behind the functions
+    a += size
+a = im
+while a < im_end:
+    size = m[a]; nv, = struct.unpack_from('>H', m, a + 8); name, = struct.unpack_from('>I', m, a + 16); nids, stubs = struct.unpack_from('>II', m, a + 28) if nv else (0, 0)
+    for k in range(nv):                                                # for each variable a list: kind of the place, the place, what to add; a kind of 0 ends it
+        q = p.w(stubs - base + 4 * k) - base
+        while kind := p.w(q):
+            if kind != 1: sys.exit(f'a variable of {lib_text(name)} goes to a place of kind {kind}: not known')
+            variables.append(f'takes {lib_text(name)} {p.w(nids - base + 4 * k):08X} {p.w(q + 4):X} {p.w(q + 8):X}'); q += 12
     a += size
 n = len(p.load); size = sum(s['fs'] for s in p.load); hdr = 0x1000; ph = b''; body = b''; off = hdr
 for s in p.load:
@@ -29,4 +40,6 @@ param = struct.pack('>8I', 32, 0, 0, 0, 0, 0, im + base, im_end + base)   # only
 ph += struct.pack('>IIQQQQQQ', 0x60000002, 4, off, 0, 0, 32, 32, 8); body += param; off += 32
 sh = struct.pack('>IIQQQQIIQQ', 0, 1, 6, base, hdr, text_end, 0, 0, 16, 0); eh = b'\x7fELF\x02\x02\x01\x66' + bytes(8) + struct.pack('>HHIQQQIHHHHHH', 2, 21, 1, first, 64, off, 0, 64, 56, n + 1, 64, 1, 0)
 out.write_bytes((eh + ph).ljust(hdr, b'\0') + body + sh); out.with_suffix('.exports').write_text('\n'.join(lines) + '\n', newline='\n')
+if variables: out.with_suffix('.variables').write_text('\n'.join(variables) + '\n', newline='\n')
+else: out.with_suffix('.variables').unlink(missing_ok=True)
 print(f'{p.name}: {base:X} to {base + max(s["va"] + s["ms"] for s in p.load):X}, code to {base + text_end:X}, {len(p.relocs)} places relocated, {len(lines)} exports')

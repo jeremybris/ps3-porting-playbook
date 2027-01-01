@@ -15,7 +15,8 @@ for lib, base in ((x.split('=')[0], int(x.split('=')[1], 16)) for x in sys.argv[
     if names is not known and found: print(f'{lib}: {len(found)} programs, not those of system software 4.92: named by their offset')
     for k, (o, kind) in enumerate(found):
         end = found[k + 1][0] if k + 1 < len(found) else len(m)
-        while end > o and W(end - 4) == 0: end -= 4
+        least = o + (W(o + 32) + struct.unpack_from('>H', m, o + 46)[0] * struct.unpack_from('>H', m, o + 48)[0] if kind == 'elf' and W(o + 32) else 0)      # an ELF's table of sections stands at its end and may end in zeros
+        while end > max(o, least) and W(end - 4) == 0: end -= 4
         b = m[o:end]; p = dict(kind=kind, name=names[o], va=base + o, size=len(b), image=f'fw_{names[o]}.{"elf" if kind == "elf" else "bin"}'); (out / p['image']).write_bytes(b)
         if kind == 'elf':
             h = struct.unpack_from('>HHIIIIIHHHHHH', b, 16); ph = [struct.unpack_from('>8I', b, h[4] + 32 * i) for i in range(h[9])]

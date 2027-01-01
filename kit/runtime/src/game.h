@@ -11,6 +11,7 @@ namespace tmx { struct SpuProgram; namespace input { struct Feels; struct Happen
 namespace tmx::rt::gpu { struct Blit; struct State; struct Flat { float part = 1, from = 0; bool alone = false; float right = -1; }; }      // Flat: the part of the picture's width that a draw takes, and where it begins (0..1). alone: it is the whole picture, what is beside it becomes black. right: 0 or more: only the left half of the draw goes to `from`, and its right half (what lies right of the middle of the picture) goes here: for a line of signs that a game draws in one piece
 namespace tmx::rt {
 struct Damage { const char* file; u64 at; u8 wrong[16], right[16]; };      // 16 bytes that are damaged in some copies of the disc, and what they have to be (files.cpp)
+struct Piece { u64 at; std::vector<u8> bytes; };                      // what the game reads at this place of a file instead of what is there (GameFunctions::pieces)
 u32 commands_read();                                                  // gcm.cpp: the address of the graphics command that the drawing thread is at, 0 if there is none
 u32 gate_word(u32 ea);                                                 // gcm.cpp: the jump to itself that would hold the reader of the graphics commands at this place of main memory, 0 if the chip does not see it
 u32 chip_offset_of(u32 ea);                                            // where the graphics chip sees this place, in graphics memory or in main memory that is mapped for it; ~0: nowhere
@@ -27,6 +28,7 @@ struct GameFunctions {
     // while it runs
     void (*file)(const std::string& guest, std::wstring& host) = nullptr;      // files.cpp, a file is looked for to be read: `host` is where it lies, and may be changed to another one
     const Damage* damage = nullptr; u32 damage_count = 0;             // files.cpp: known damage of copies of the disc
+    const std::vector<Piece>* (*pieces)(const std::string& guest) = nullptr;      // files.cpp, a file was opened to be read: places of it that the game gets otherwise, in memory only, or nullptr. For a menu that gets a line of ours, say. The list stays as it is from then on and has no overlaps. A piece may lie behind the end of the file: reads get there, but the size that the game is told stays
     void (*network_started)(u8* m) = nullptr;                         // np.cpp, sceNp2Init has just answered: a place where a game asks for the first time who is signed in
     u32 (*language)() = nullptr;                                      // services.cpp: the console's number of the language, 1 = English
     bool (*code_hook)(Ppu& c, u8* m, u32 at) = nullptr;               // rate.cpp, a place of patches.txt with `first` or `instead`; false: nothing is planned there, which ends the program

@@ -3,6 +3,8 @@
 #include "../../launcher/code/parts.h"
 #include "game_file.h"
 #include "rt.h"
+#include <map>
+#include <string>
 
 namespace tmx::rt {
 struct Export { u32 nid, descriptor; Fn* f; };
@@ -25,6 +27,12 @@ void modules_load() {
     for (auto& x : modules()) {
         x.table.resize((x.end - x.text) / 4); for (u32 i = 0; i < x.count; i++) x.table[(x.code[i].at - x.text) / 4] = x.code[i].f; const std::string& p = x.file; load_program((p + ".elf").c_str(), nullptr);
         FILE* f = fopen((p + ".exports").c_str(), "r"); if (!f) stop("%s.exports is missing", p.c_str()); char lib[64]; u32 nid, d; while (fscanf(f, "%63s %X %X", lib, &nid, &d) == 3) if (nid == 0xBC9A0086) x.start = d; else if (strcmp(lib, "module")) x.exports.push_back({ nid, d, x.table[((u32)ld32(g + d) - x.text) / 4] }); fclose(f);
+    }
+    std::map<std::pair<std::string, u32>, u32> given; for (int pass = 0; pass < 2; pass++) for (auto& x : modules()) if (FILE* f = fopen((x.file + ".variables").c_str(), "r")) {      // what one library reads in another without a call: link_prx.py wrote down who gives and who takes
+        char line[200], what[8], lib[64]; u32 nid, at, add; while (fgets(line, sizeof line, f)) {
+            add = 0; if (sscanf(line, "%7s %63s %X %X %X", what, lib, &nid, &at, &add) < 4) stop("%s.variables is damaged", x.file.c_str()); const bool gives = !strcmp(what, "gives"); if (gives != !pass) continue;
+            if (gives) { given[{ lib, nid }] = at; continue; } auto g_ = given.find({ lib, nid }); if (g_ == given.end()) stop("%s needs the variable %08X of %s. That library has to stand in game.txt too", x.name, nid, lib); st32(g + at, g_->second + add);
+        } fclose(f);
     }
     for (auto& x : modules()) { u32 have = 0; x.first = (u32)targets.size(); for (u32 i = 0; i < x.import_count; i++) { Target t = find_target(x.imports[i].library, x.imports[i].nid, library_name(x.imports[i].nid)); have += t.code || t.native; st32(g + x.imports[i].slot, 0); targets.push_back(t); } log("%s: %u functions, %u of %u imports written", x.name, x.count, have, x.import_count); }
 }

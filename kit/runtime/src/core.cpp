@@ -64,6 +64,7 @@ LIB(sys_mmapper_map_memory) {
     if (!commit(at, b.size)) stop("Windows has no memory left"); if (!b.saved.empty()) { memcpy(g + at, b.saved.data(), b.size); std::vector<u8>().swap(b.saved); } b.at = b.last = at; return OK;
 }
 LIB(sys_mmapper_unmap_memory) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; for (auto& [id, b] : shared) if (b.at == A(0)) { b.at = 0; st32(m + A(1), id); return OK; } return EINVAL_; }
+SYS(331, mmapper_free_address) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; const u32 at = A(0); if (mapped_memory.holds(at) != at || !at) return EINVAL_; for (auto& [id, b] : shared) if (b.at && mapped_memory.holds(b.at) == at) return EBUSY_; AcquireSRWLockExclusive(&mapped_memory.lock); mapped_memory.used.erase(at); ReleaseSRWLockExclusive(&mapped_memory.lock); return OK; }      // the other way round from 330: only the addresses, most of which never held anything; what lay there was emptied with its block. Games do it when they end
 LIB(sys_mmapper_free_memory) { AcquireSRWLockExclusive(&blocks_lock); struct Open { ~Open() { ReleaseSRWLockExclusive(&blocks_lock); } } open_; auto i = shared.find(A(0)); if (i == shared.end()) return ESRCH_; if (i->second.at) return EBUSY_; if (i->second.last) empty(i->second.last, i->second.size); in_use -= i->second.size; shared.erase(i); return OK; }
 
 // ---- the system library's heaps

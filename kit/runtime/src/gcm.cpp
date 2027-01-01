@@ -140,8 +140,8 @@ static void statistics(u32 n) {
     if (on) if (std::string x = spu_handover(); !x.empty()) log("  SPUs, %s", x.c_str());
     u64 t = __rdtsc(); double ms = (double)(t - ticks) / all / 300; if (on && before) log("  of the work: draws %.2f ms (%.2f of it for %llu new pipelines, %.2f for new shaders), before labels %.2f (the thread waited %.2f for the card), flips %.2f, after waits %.2f; memory asked %llu times (%.2f ms), %llu pages written, %.1f MB hashed, %llu textures (%.1f MB) sent", (spent[0] - w2[0]) / ms / 300, (x.making - c.making) / ms / 300, x.pipelines - c.pipelines, (x.translating - c.translating) / ms / 300, (spent[1] - w2[1]) / ms / 300, (z.waited - y.waited) / ms / 300, (spent[2] - w2[2]) / ms / 300, (spent[3] - w2[3]) / ms / 300, (z.asked - y.asked) / 300, (z.ask_ticks - y.ask_ticks) / ms / 300, (z.pages_written - y.pages_written) / 300, (z.hashed - y.hashed) / 300 / 1048576.0, (z.uploads - y.uploads) / 300, (z.uploaded - y.uploaded) / 300 / 1048576.0);
     { static gpu::ShelfStats w; const gpu::ShelfStats& h = gpu::shelf_stats; if (on && before && gpu::shelf_wanted()) log("  the shelf, a picture: %.0f pieces there, %.0f kept off for a while (%.1f MB), %.0f just written, %.0f without room, %.1f put there (%.1f MB), %.0f in main memory (%.1f MB); indices: %.0f there, %.0f not; emptied %llu times", (h.there - w.there) / 300., (h.waits - w.waits) / 300., (h.waits_bytes - w.waits_bytes) / 300. / 1048576, (h.written - w.written) / 300., (h.no_room - w.no_room) / 300., (h.put - w.put) / 300., (h.put_bytes - w.put_bytes) / 300. / 1048576, (h.main - w.main) / 300., (h.main_bytes - w.main_bytes) / 300. / 1048576, (h.indices_there - w.indices_there) / 300., (h.indices_not - w.indices_not) / 300., h.emptied - w.emptied); w = h; }
-    static gpu::MirrorStats m; const gpu::MirrorStats& o = gpu::mirror_stats; if (on && before) log("  sent to the card %llu times; %.1f MB of vertices drawn; the mirror: %llu pieces there, %llu not, %llu pages copied, %llu MB in use; commands came into sight %llu times, looked at memory for them %llu times; %llu descriptors written",
-        (z.submits - y.submits) / 300, (x.vertex_bytes - c.vertex_bytes) / 300 / 1048576.0, (o.found - m.found) / 300, (o.left - m.left) / 300, (o.copied - m.copied) / 300, o.places, (z.doubts - y.doubts) / 300, (z.looks - y.looks) / 300, (x.descriptors - c.descriptors) / 300); if (on && o.checked) log("  the mirror: %llu pieces compared, %llu had other bytes", o.checked, o.wrong); m = o;
+    static gpu::MirrorStats m; const gpu::MirrorStats& o = gpu::mirror_stats; if (on && before) log("  sent to the card %llu times; %.1f MB of vertices drawn; the mirror: %llu pieces there, %llu not, %llu pages copied, %llu MB in use; commands came into sight %llu times, looked at memory for them %llu times, %llu gates opened, %llu commands counted; %llu descriptors written",
+        (z.submits - y.submits) / 300, (x.vertex_bytes - c.vertex_bytes) / 300 / 1048576.0, (o.found - m.found) / 300, (o.left - m.left) / 300, (o.copied - m.copied) / 300, o.places, (z.doubts - y.doubts) / 300, (z.looks - y.looks) / 300, (z.gates - y.gates) / 300, (z.counted - y.counted) / 300, (x.descriptors - c.descriptors) / 300); if (on && o.checked) log("  the mirror: %llu pieces compared, %llu had other bytes", o.checked, o.wrong); m = o;
 #ifndef __linux__
     static std::atomic<bool> counting; if (on && !counting.exchange(true)) std::thread([] {          // Windows needs about 0.1 s to list all threads of the PC: never on the thread that draws
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); if (const std::string t = threads_work(300); !t.empty()) log("  threads at work, ms of a processor a picture: %s", t.c_str()); counting = false; }).detach();
@@ -196,6 +196,7 @@ static void tour() {                                                  // TMX_PIC
         log("tour: %s = %s from flip %u on", name, v, flips + 1); if (!strcmp(name, "resolution")) gpu::picture_size(gpu::lines_of(v), 0); else if (!strcmp(name, "scale")) gpu::picture_size(~0u, (float)atof(v)); else if (!game.option || !game.option(name, v)) log("tour: there is no such option"); s += n; s = *s == ',' ? s + 1 : nullptr; }
 }
 static struct Passed { u32 place, value, came, went, looks; } passed[64]; static u32 passed_count;      // the last labels that the reader waited for, for the log before a stop (lost_way)
+static u32 released(u32 at, u32 back, u32 most = 1u << 18); static bool gate_ahead = false; static std::atomic<bool>& counts_anew(); static u32 behind_at = ~0u, behind_back, anew = ~0u; static constexpr u32 kNear = 1024;      // what follows the command at hand (~0: words that were taken along), and how much lies ahead of there, counted at the end of a wait
 static void method(Thread& t, u32 at, u32 x) {
     if (at == 0x1800 && gpu::chip_asked(x)) answer_reports();
     if (at == 0x1800 && x >> 28 == 7 && game.marked) { game.marked(x >> 24 & 15); return; }      // no kind of report of the chip: a mark that the game's own part here put among the commands
@@ -203,7 +204,7 @@ static void method(Thread& t, u32 at, u32 x) {
     switch (at) {
     case 0x0100: if (auto* p = photo::hooks.load(); p && x == photo::kFlat) { p->flat(chip); } break;
     case 0x0050: before_label(); _ReadWriteBarrier(); st32(g + control + 8, x); break;
-    case 0x0068: { u32 a = semaphore_place(chip(0x60), chip(0x64)); t.on = a; Passed& p = passed[passed_count++ & 63]; p = { a, x, (u32)(__rdtsc() >> 12), 0, 0 }; Waiting w{ ON_LABEL }; for (u32 i = 0; rd(a) != x; i++, p.looks++) { if (i == 1) t.doing = "label"; w.a_little(a, [&] { return rd(a) == x; }); } p.went = (u32)(__rdtsc() >> 12); t.doing = nullptr; if (drawing) { gpu::Ticks k{ spent[3] }; gpu::chip_waited(chip); } break; }
+    case 0x0068: { u32 a = semaphore_place(chip(0x60), chip(0x64)); t.on = a; Passed& p = passed[passed_count++ & 63]; p = { a, x, (u32)(__rdtsc() >> 12), 0, 0 }; Waiting w{ ON_LABEL }; for (u32 i = 0; rd(a) != x; i++, p.looks++) { if (i == 1) t.doing = "label"; w.a_little(a, [&] { return rd(a) == x; }); } p.went = (u32)(__rdtsc() >> 12); t.doing = nullptr; if (behind_at != ~0u && !counts_anew()) { if (p.looks) anew = released(behind_at, behind_back); else { const bool was = gate_ahead; anew = released(behind_at, behind_back, kNear); if (anew == kNear) anew = ~0u, gate_ahead = was; } } if (drawing) { gpu::Ticks k{ spent[3] }; gpu::chip_waited(chip); } break; }      // counted before the look: a gate that was opened until now is covered by it. Where the label was there already only the next 1024 commands are looked through for a gate: a game had 25 such labels in a picture, and all of it was counted at each. A gate further on is missed if the game has written it over commands that were released, as many as before, and opens it before the reader comes
     case 0x0104: before_label(); if ((chip(0x180) & ~7u) == 0x66604208) { u32 a = io_address(0x0F100000 + ((chip(0x180) & 7) ^ 7) * 0x40); if (!a) { log("a notification, but its place is not mapped"); break; } st64(g + a, micros() * 1000); _ReadWriteBarrier(); st64(g + a + 8, 0); } break;   // { time, 0 = done }
     case 0x006C: before_label(); st32(g + semaphore_place(chip(0x60), chip(0x64)), x); break;
     case 0x1D70: before_label(gpu::counting_label && chip(0x1D6C) == gpu::counting_label); st32(g + semaphore_place(0, chip(0x1D6C)), (x & 0xFF00FF00) | (x & 0xFF) << 16 | (x >> 16 & 0xFF)); break;
@@ -235,13 +236,13 @@ u32 gate_word(u32 ea) {                                                // game.h
     if (!control) return 0; const u16 p = *(volatile u16*)&io_of_ea[ea >> 20 & 0xFFF]; return p == 0xFFFF ? 0 : 0x20000000 | (u32)p << 20 | (ea & 0xFFFFF);
 }
 u32 commands_read() { return control ? io_address(rd(control + 4)) : 0; }      // game.h: where the drawing thread reads
-static bool gate_ahead = false;                                       // released() stopped at a closed gate
-static u32 released(u32 at, u32 back) {                               // how many steps of run_queue's loop lie ahead before PUT or a closed gate: what they draw was written before they were released, that is before now
-    u32 put = rd(control), n = 0; gate_ahead = false; for (; at != put && n < 1u << 18; n++) {
+// gate_ahead: released() stopped at a closed gate
+static u32 released(u32 at, u32 back, u32 most) {                               // how many steps of run_queue's loop lie ahead before PUT or a closed gate: what they draw was written before they were released, that is before now
+    u32 put = rd(control), n = 0; gate_ahead = false; for (; at != put && n < most; n++) {
         u32 a = io_address(at); if (!a) break; u32 h = rd(a); if ((h & 0xE0000003) == 0x20000000 || (h & 3) == 1) { u32 to = (h & 3) == 1 ? h & 0xFFFFFFFC : h & 0x1FFFFFFC; if (to == at) { gate_ahead = true; break; } at = to; }
         else if ((h & 3) == 2) { if (back) break; back = at + 4; at = h & 0xFFFFFFFC; } else if ((h & 0xFFFF0003) == 0x00020000) { if (!back) break; at = back; back = 0; } else if (h & 0xA0030003) break; else at += 4 + (h >> 18 & 0x7FF) * 4;
     }
-    return n;
+    gpu::statistics.counted += n; return n;
 }
 // Something that is no command where the reader is: what stands there and before it, and around the call it came in by. For the log, before the stop. Then a second look: words that are others now were being written at that moment
 void (*lost_more)();                                                  // tests: what a game's part has to say about it
@@ -265,34 +266,41 @@ static struct Kept {
         if (i == n) i = n = 0, end = from; else if (i) { memmove(list, list + i, (n - i) * sizeof *list); n -= i; i = 0; }
         for (const u32 put = rd(control); end != put && n < kMost;) {
             const u32 a = io_address(end); if (!a) return; const u32 h = rd(a); told = false; if ((h & 0xE0000003) == 0x20000000 || (h & 3) == 1) { const u32 to = (h & 3) == 1 ? h & 0xFFFFFFFC : h & 0x1FFFFFFC; if (to == end) { gate = end; return; } list[n++] = { end, h }; end = to; continue; }
-            const u32 many = h >> 18 & 0x7FF; if (h & 0xA0030003 || (h & 0xFFFC) == 0x68 || n + 1 + many > kMost || (end & 0xFFFFF) + 4 + many * 4 > 0x100000 || (put > end && put - end < 4 + many * 4)) return;
+            const u32 many = h >> 18 & 0x7FF; if (h & 0xA0030003 || (h & 0xFFFC) <= 0x68 && (h & 0xFFFC) + many * 4 > 0x68 || n + 1 + many > kMost || (end & 0xFFFFF) + 4 + many * 4 > 0x100000 || (put > end && put - end < 4 + many * 4)) return;
             for (u32 k = 0; k <= many; k++) list[n++] = { end + k * 4, rd(a + k * 4) }; end += 4 + many * 4;
         }
     }
 } kept;
+std::atomic<bool> count_anew{ false };                                // set when the reader starts, and for good as soon as a game writes over commands that it has released; a test changes it
+static std::atomic<bool>& counts_anew() { return count_anew; }
+static void written_over(u32 at) { if (!count_anew.exchange(true)) log("graphics commands: the game writes over some that it has released (near %X): from now on they are counted anew behind each label", at); }
 static void run_queue(Thread& t) {
     if (const u32 late = number("TMX_CARD_LATE", 0)) Sleep(late);       // for the test: a card that takes its time (milliseconds)
-    start_drawing(); reader_ready = true; u32 get = rd(control + 4), back = 0, ahead = 0; reader_at = (u64)get << 32;
+    start_drawing(); u32 get = rd(control + 4), back = 0, ahead = 0; reader_at = (u64)get << 32;
+    // A label may let the game write over what comes behind it, and then the count of what lies ahead is wrong. The shelf and the mirror need it exact: they count anew behind every label. For a game with many labels in a picture that is most of
+    // the reader's work (25 labels: 470000 commands counted a picture, a sixth of the thread's time). Without them the count only finds the gates: it goes on, and is made anew wherever the reader had to wait. A game that is seen to write over
+    // commands it has released (words taken along are others in memory by now, or the count does not end where the commands do) is counted for exactly from then on
+    count_anew = gpu::shelf_wanted() || gpu::mirror_wanted(); reader_ready = true;
     for (;;) {
-        if (get == rd(control)) { t.doing = "graphics commands"; Waiting w{ ON_COMMANDS }; while (get == rd(control)) w.a_little(control, [&] { return get != rd(control); }); t.doing = nullptr; }
-        const bool own = kept.has(get); if (!own && kept.i != kept.n) kept.i = kept.n = 0; if (own) ahead = 0;      // counted in memory that may be another picture's by now
-        if (own && !kept.told) { kept.told = true; if (gate_ahead) { gate_ahead = false; gpu::chip_gate(chip); } gpu::memory_doubt(); }
-        u32 taken = 0; if (!capture.on && ahead) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
+        if (get == rd(control)) { if (ahead) { written_over(get); ahead = 0; } t.doing = "graphics commands"; Waiting w{ ON_COMMANDS }; while (get == rd(control)) w.a_little(control, [&] { return get != rd(control); }); t.doing = nullptr; }
+        const bool own = kept.has(get); if (!own && kept.i != kept.n) kept.i = kept.n = 0; if (own && count_anew || kept.gate == get) ahead = 0;
+        if (own && !kept.told) { kept.told = true; gpu::memory_doubt(); } if (own && (gate_ahead && !ahead || kept.gate == get)) { gate_ahead = false; if (kept.gate == get) kept.gate = ~0u; gpu::chip_gate(chip); }
+        u32 taken = 0; if (!capture.on && ahead && !own) if (const u32 a = io_address(get)) {      // most commands only set values: as many of them at once as are released, in one piece, and before anybody waits long to hear how far the reader is
             const u32 put = rd(control); u32 bytes = std::min(0x100000 - (get & 0xFFFFF), 0x2000u), headers; if (put > get) bytes = std::min(bytes, put - get); if (const u32 k = gpu::chip_run(chip, g + a, bytes, ahead, headers, taken)) { get += k; ahead -= headers; _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get); if (!taken) continue; }
         }
         if (ahead) ahead--; else if (!own) { const bool gate = gate_ahead || kept.gate == get; kept.gate = ~0u; ahead = released(get, back); if (gate && (ahead || !gate_ahead)) gpu::chip_gate(chip); if (ahead) ahead--; gpu::memory_doubt(); }      // new commands came into sight. The next draw looks
         static u32 before, now_at; before = now_at; now_at = get; u32 a = io_address(get); _mm_prefetch((const char*)g + a + 512, _MM_HINT_T0); _mm_prefetch((const char*)g + a + 576, _MM_HINT_T0); if (!a) lost_way(before, back), stop("the graphics commands go on at offset %X, which is not mapped (put %X)", get, rd(control)); u32 h = own ? kept.list[kept.i++].word : rd(a);
-        if ((h & 0xE0000003) == 0x20000000) { u32 to = h & 0x1FFFFFFC; if (to == get) { t.doing = "a gate in the graphics commands"; Waiting w{ ON_COMMANDS }; while (rd(a) == h) w.a_little(a, [&] { return rd(a) != h; }); t.doing = nullptr; continue; } get = to; say_flipped(); } else if ((h & 3) == 1) get = h & 0xFFFFFFFC; else if ((h & 3) == 2) { if (back) lost_way(get, back), stop("a second call inside graphics commands at %X", get); back = get + 4; get = h & 0xFFFFFFFC; }
+        if ((h & 0xE0000003) == 0x20000000) { u32 to = h & 0x1FFFFFFC; if (to == get) { if (ahead) written_over(get); t.doing = "a gate in the graphics commands"; Waiting w{ ON_COMMANDS }; while (rd(a) == h) w.a_little(a, [&] { return rd(a) != h; }); t.doing = nullptr; ahead = 0; gate_ahead = true; continue; } get = to; say_flipped(); } else if ((h & 3) == 1) get = h & 0xFFFFFFFC; else if ((h & 3) == 2) { if (back) lost_way(get, back), stop("a second call inside graphics commands at %X", get); back = get + 4; get = h & 0xFFFFFFFC; }
         else if ((h & 0xFFFF0003) == 0x00020000) { if (!back) lost_way(get, 0), stop("a return without a call in graphics commands at %X", get); get = back; back = 0; }
         else if (h & 0xA0030003) lost_way(get, back), stop("graphics command %08X at %X is not one", h, get);
         else {
-            u32 at = h & 0xFFFC, n = h >> 18 & 0x7FF, step = h & 0x40000000 ? 0 : 4, i = taken; at += taken * step; const bool is_flip = at == 0xE920 || at == 0xE924 || at == 0xE940; const u32 after = get + 4 + n * 4; const u32* words = nullptr; u32 copy[Kept::kMost]; if (own) { for (u32 k = 0; k < n; k++) copy[k] = kept.list[kept.i++].word; words = copy; }
+            u32 at = h & 0xFFFC, n = h >> 18 & 0x7FF, step = h & 0x40000000 ? 0 : 4, i = taken; at += taken * step; const bool is_flip = at == 0xE920 || at == 0xE924 || at == 0xE940; const u32 after = get + 4 + n * 4; const u32* words = nullptr; u32 copy[Kept::kMost]; if (own) { for (u32 k = 0; k < n; k++) copy[k] = kept.list[kept.i++].word; words = copy; bool same = rd(a) == h; for (u32 k = 0; k < n; k++) same &= rd(a + 4 + k * 4) == copy[k]; if (!same) written_over(get), ahead = 0; } behind_at = kept.has(after) ? ~0u : after; behind_back = back;
             for (u32 k = i, m = at; k < n; k++, m += step) if (m == 0x6C || m == 0x1D70 || m == 0x1D74) { kept.take(after); break; }
             u32 onward = 0; if (is_flip && kept.has(after)) { if (const u32 w = kept.list[kept.i].word; (w & 0xE0000003) == 0x20000000 || (w & 3) == 1) { kept.i++; onward = (w & 3) == 1 ? w & 0xFFFFFFFC : w & 0x1FFFFFFC; } } else if (is_flip) onward = jump_behind(after);
             const u32 p = !n || capture.on || words ? 0 : (get & 0xFFFFC) != 0xFFFFC ? a + 4 : io_address(get + 4);
             if (p && (p & 0xFFFFF) + n * 4 <= 0x100000) for (; i < n; i++, at += step) { const u32 k = gpu::chip_values(chip, at, step, g + p + i * 4, n - i); i += k; at += k * step; if (i == n) break; method(t, at & 0xFFFC, rd(p + i * 4)); }
             else if (words) for (; i < n; i++, at += step) method(t, at & 0xFFFC, words[i]);
-            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = after; if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
+            else for (; i < n; i++, at += step) { u32 p = io_address(get + 4 + i * 4); if (!p) stop("graphics commands run out of mapped memory at %X", get); method(t, at & 0xFFFC, rd(p)); } get = after; if (anew != ~0u) { ahead = anew; anew = ~0u; } if (onward) { get = onward; if (ahead) ahead--; say_flipped(); }
         }
         _ReadWriteBarrier(); reader_at.store((u64)get << 32 | back, std::memory_order_release); st32(g + control + 4, get);
     }

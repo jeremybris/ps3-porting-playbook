@@ -67,6 +67,14 @@ def lengths(what, size, want, start=NEXT, told=0):
 lengths('an early job by its length, empty memory at its end', 0x400, [(0x400, 0x80)]); lengths('   the other form too', 0x400, [(0x400, 0x80)], OVER)
 for size, how in (0x500, 'too long'), (0x100, 'far too short'), (0x3F8, 'odd'): lengths(f'   a length that is {how} is none: up to the last word that is not zero', size, [(0x80, 0x80)])
 lengths('a pointer with a length makes no job: unknown, and the length is told', 0x400, [], PLAIN, 0x400); lengths('   one that is too long is not told', 0x500, [], PLAIN)
+# jobs between the early form and the one with JOBCRT
+def middle(n, filler=0xA5A5A5A5, code=0x90, tail=0x20, text=True, info=True):
+    b = sign(n) + W(0x4400A850, 0x32000080, 0x4400A850, 0x32000B80, *[filler] * 4) + W(*[0x40200000] * 23, RETURN); b += (b'%SPURS JOB INFO%' + bytes(16)) if text else b''
+    return b + (b'%SPURS JOB INFO%' + W(code, tail, *[0xFFFFFFFF] * 4) if info else b'')
+j, at = run('jobs with the filler but without JOBCRT', [E, middle(1), M, middle(2, text=False)], [('elf', 0), ('job', 1), ('policy', 2), ('job', 3)], pointers=[2])
+say([(p['size'], p['header'][1]) for p in j['programs'] if p['kind'] == 'job'] == [(0xE0, 0x90), (0xC0, 0x90)], '   up to the last info block, code up to where it says')
+j, at = run('   with an info block that makes no sense, or none, they are early jobs by their first words', [middle(1, code=0x4000), middle(2, tail=0x21), middle(3, code=0x92), middle(4, filler=0xA5A5A5A4), middle(5, text=False, info=False), M], [('job', 0), ('job', 1), ('job', 2), ('job', 3), ('job', 4), ('policy', 5)], pointers=[5])
+say([p['header'][1] for p in j['programs'] if p['kind'] == 'job'][:1] != [0x90], '   and the code goes up to the last word')
 run('an ELF file that is not whole', [J, elf(cut=True)], [('job', 0)], odd=[1])
 j, at = run('a return in the open', [E, bytes(64) + W(RETURN) + bytes(60), J], [('elf', 0), ('job', 2)]); say([(g['first'], g['count']) for g in j['returns_outside']] == [(at[1] + 64, 1)], '   listed with its place, and none out of the PPU code')
 # modules: a header with the entry, the end and the place in local store

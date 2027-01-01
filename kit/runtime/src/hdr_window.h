@@ -71,7 +71,7 @@ static void hdr_show(Surface* s, const Rect& r, Image& to, const Cover* v, bool 
         }
     }
     if (v && fill_cover(*v)) { for_shaders(cover_image); i[3].imageView = look_at(cover_image, cover_kept, {}, VK_IMAGE_VIEW_TYPE_2D, cover_image.format); i[3].imageLayout = cover_image.layout; p.cover[0] = (float)v->x; p.cover[1] = (float)v->y; p.kind |= 2; } if (scrgb) p.kind |= 1; if (hdr::bare) p.kind |= 8;
-    p.nits[0] = hdr::paper_white(); p.nits[1] = hdr::wish.menus; p.nits[2] = hdr::peak(); p.nits[3] = hdr::wish.black; if (const int k = hdr::pattern) { int q[4]; const auto at = hdr::pattern_at.load(); if (at && at(q)) { p.pattern = k; for (u32 n = 0; n < 4; n++) p.field[n] = (float)q[n]; } }
+    p.nits[0] = hdr::paper_white(); p.nits[1] = hdr::menus_white(); p.nits[2] = hdr::peak(); p.nits[3] = hdr::wish.black; if (const int k = hdr::pattern) { int q[4]; const auto at = hdr::pattern_at.load(); if (at && at(q)) { p.pattern = k; for (u32 n = 0; n < 4; n++) p.field[n] = (float)q[n]; } }
     draw_into(to, { {}, { to.width, to.height } }, true, l, i, 4, hdr_layout); VkCommandBuffer c = cb(); vkCmdPushConstants(c, hdr_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
 }
 // The format of the window's pictures, when the player wants HDR and it is there. HDR10 first: half as many bytes as scRGB, and a window without exclusive full screen goes to the display without another turn
