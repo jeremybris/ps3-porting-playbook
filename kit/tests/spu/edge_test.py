@@ -15,13 +15,18 @@ for size, limit, want, what in ((3.0, 2.0, [(REG, 2.0)], 'greater than the limit
     try: got = looks(size, limit)
     except TypeError as e: got = f'ended with {e}'
     ok = got == want; bad += not ok; print('ok  ' if ok else 'BAD ', what, '' if ok else got)
-def program(high):  # -> how the translator ended, whether its quick version looks at r3 before it goes round, what it said last
-    w = [enc('ila', 2, i=1 + k) for k in range(4)] + [0x40, 0, 0, 0x40, 0xC0DEC0DE, 4, 0x4000, 4] + [0] * 4 + [enc('fa', 4, 3, 3), enc('ilhu', 3, i=high), enc('ai', 5, 5, i=-1), enc('brnz', 5, i=-3), enc('ori', 3, 4, i=0), enc('bi', 0, 0), 0x3FFE, 0x3FFE]
+def translated(w):  # -> how the translator ended, its text, what it said last
+    w = [enc('ila', 2, i=1 + k) for k in range(4)] + [0x40, 0, 0, 0x40, 0xC0DEC0DE, 4, 0x4000, 4] + [0] * 4 + w
     w[5] = 4 * len(w); b = struct.pack(f'>{len(w)}I', *w)
     with tempfile.TemporaryDirectory() as T:
         T = Path(T); (T / 'm.bin').write_bytes(b); json.dump(dict(programs=[dict(kind='module', file=0, va=0x100000, size=len(b), entry=0x4040, image='m.bin', loads=[dict(at=0x4000, file=0, bytes=len(b), memory=len(b), code=True)])]), open(T / 'index.json', 'w'))
         r = subprocess.run([sys.executable, '-B', str(K / 'tools/spu/translate.py'), str(T), str(T / 'g')], capture_output=True, text=True); text = ''.join(p.read_text('utf8') for p in (T / 'g').glob('*.cpp'))
-    return r.returncode, 'SPU_LOOK("p00", "4040", 3, r3, ' in text, ((r.stdout + r.stderr).strip().split('\n') or [''])[-1]
+    return r.returncode, text, ((r.stdout + r.stderr).strip().split('\n') or [''])[-1]
+def program(high):  # -> how the translator ended, whether its quick version looks at r3 before it goes round, what it said last
+    w = [enc('fa', 4, 3, 3), enc('ilhu', 3, i=high), enc('ai', 5, 5, i=-1), enc('brnz', 5, i=-3), enc('ori', 3, 4, i=0), enc('bi', 0, 0), 0x3FFE, 0x3FFE]
+    code, text, last = translated(w); return code, 'SPU_LOOK("p00", "4040", 3, r3, ' in text, last
 for high, look, what in ((0x3F80, False, 'a loop that puts 1.0 there: translated, no look'), (0x7F80, True, 'a loop that puts infinity there: translated, looked at'), (0x7FC0, True, 'a loop that puts a NaN there: translated, looked at')):
     code, seen, last = program(high); ok = not code and seen == look; bad += not ok; print('ok  ' if ok else 'BAD ', what, '' if ok else f'   but it ended with {code}, look: {seen}: {last}')
+# a constant from local store: its first word, which addresses, counters and shifts use, stands in the text as a number. An extract from the hidden vector told the compiler nothing
+code, text, last = translated([enc('lqr', 5, i=4), enc('a', 6, 5, 3), enc('bi', 0, 0), 0x3FFE, 0x12345678, 1, 2, 3]); ok = not code and 's5 = 0x12345678;' in text and 's5 = spu::w0(r5);' not in text; bad += not ok; print('ok  ' if ok else 'BAD ', 'the first word of a constant is a number', '' if ok else last)
 print('all right' if not bad else f'{bad} bad'); sys.exit(bad != 0)

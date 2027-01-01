@@ -107,6 +107,10 @@ class Program:
             if image == p['image'] and hashlib.sha1(b).hexdigest() == sha:
                 if a in s.ins and a not in s.code: s.follow(a); s.discover()      # nobody was seen going there: that is why it was named
                 s.enter.add(a); s.heads.add(a)
+        s.tables = {}; n = 0
+        while not s.closely and os.environ.get('TMX_SPU_TABLES') != '0' and n != len(s.code):      # a case may hold a switch of its own. Programs translated closely have their own, stricter way (ways)
+            if n: s.discover()
+            n = len(s.code); s.switches()
 
     def sound(s, start):  # follows a guess without keeping it: real code never runs into something undecodable
         seen = set(); todo = [start]
@@ -167,6 +171,59 @@ class Program:
         for a in s.code:   # where computed jumps between instructions of a run lead: after every ending the next word is known now
             if s.ins[a].op in IND and a + 4 in s.code: s.heads.add(a + 4)
 
+    def switches(s):
+        """A `switch` as the compiler makes it: more than n? else `bi` to the word at table + 4 * number; code that can be loaded anywhere adds the table's place to that word. s.tables[a]: the places in the table of the
+        `bi` at a. They are what stands in the image. Somebody may overwrite the table: the code made of it compares where the jump really goes, and what is not among them goes the old way, by the program's table (one)."""
+        came = collections.defaultdict(list); call = lambda a: s.ins[a].op == 'bisl' or s.ins[a].op in ('brsl', 'brasl') and target(a, s.ins[a]) != a + 4
+        for a in s.code:
+            if s.ins[a].op in BRANCH and not call(a): came[target(a, s.ins[a])].append(a)
+        def run(a):  # the instructions in front of a, backwards, also over a jump if it is the only way to a; not over a call
+            for _ in range(64):
+                y = a - 4
+                if y not in s.code or s.ins[y].op in ENDS:
+                    if len(came[a]) != 1: return
+                    y = came[a][0]
+                if call(y): return
+                yield y; a = y
+        def made(r, a): return next((y for y in run(a) if s.ins[y].op in SETS and s.ins[y].t == r), None)
+        def base(r, a, deep=0):
+            """(address, is something added to it: where the program was loaded) if every way to a brings the same one in r, often from before a loop. A label nobody is seen to jump to is a case of a switch, perhaps of this very one."""
+            found = set(); seen = set(); todo = [a]
+            while todo:
+                a = todo.pop()
+                if a in s.calls: return None                          # from whoever calls
+                for y in came[a] + ([a - 4] if a - 4 in s.code and s.ins[a - 4].op not in ENDS else []):
+                    if y in seen: continue
+                    seen.add(y); i = s.ins[y]
+                    if i.op not in SETS or i.t != r:
+                        if call(y) and r < 80: return None
+                        todo.append(y); continue
+                    if i.op == 'ila': x = i.i, False
+                    elif deep > 3: return None
+                    elif i.op in ('ori', 'ai', 'shlqbyi', 'rotqbyi') and not i.i or i.op == 'or' and i.a == i.b: x = base(i.a, y, deep + 1)
+                    elif i.op == 'a': x = [x for x in (base(i.a, y, deep + 1), base(i.b, y, deep + 1)) if x]; x = (x[0][0], True) if len(x) == 1 and not x[0][1] else None
+                    else: x = None
+                    if x is None or found - {x}: return None
+                    found.add(x)
+            return found.pop() if found else None
+        def word(at): w = {struct.unpack_from('>I', x, at - b)[0] for b, x in s.data if b <= at and at + 4 <= b + len(x)}; return w.pop() if len(w) == 1 else 1      # two overlays may hold different ones
+        for a in sorted(s.code - s.tables.keys()):
+            if s.ins[a].op != 'bi' or s.mem[a] >> 14 & 0x30 or (y := made(s.ins[a].a, a)) is None: continue
+            i = s.ins[y]; added = None
+            if i.op == 'a':
+                for x, b in ((i.a, i.b), (i.b, i.a)):
+                    if (z := made(x, y)) is not None and s.ins[z].op == 'rotqby': y = z; added = b; break
+            i = s.ins[y]; z = made(i.a, y) if i.op == 'rotqby' else None; turn = made(i.b, y) if z is not None else None
+            if z is None or s.ins[z].op != 'lqx': continue
+            for b, k in ((s.ins[z].a, s.ins[z].b), (s.ins[z].b, s.ins[z].a)):
+                m = made(k, z)
+                if m is None or s.ins[m].op != 'shli' or s.ins[m].i != 2: continue
+                n = next((s.ins[v].i for v in run(a) if s.ins[v].op == 'clgti' and s.ins[v].a == s.ins[m].a), -1)
+                if not 0 <= n < 256 or (x := base(b, z)) is None or added not in (None, b) or (x[1] or s.pic) and added is None or s.pic and not x[1]: continue
+                if not (turn is not None and s.ins[turn].op == 'a' and {s.ins[turn].a, s.ins[turn].b} == {b, k} or i.b == k and not x[0] & 15): continue
+                to = [word(x[0] + 4 * v) for v in range(n + 1)]; to = sorted({v if added is None else v + x[0] & 0xFFFFFFFF for v in to})
+                if all(not t & 3 and t in s.ins and (t in s.code or s.sound(t)) for t in to): s.tables[a] = tuple(to); [s.guess(t) for t in to]
+                break
     def functions(s):
         up = {a: a for a in s.code}
         def find(a):
@@ -235,7 +292,7 @@ class Program:
         s.site = {}; s.build_in(); s.two = {}; funcs = s.functions(); s.owner = {}; out = []; slow = []
         for f in funcs:
             for a in f: s.owner[a] = f[0]
-        if s.closely and os.environ.get('TMX_SPU_JOIN') != '0':   # a loop through a register that leads into another piece: one function
+        if s.tables or s.closely and os.environ.get('TMX_SPU_JOIN') != '0':   # a switch, or a loop through a register that leads into another piece: one function
             s.table = {a: s.owner[a] for a in s.enter if a in s.code and a < 0x40000}; s.links(funcs); s.ways(funcs); funcs = s.functions(); s.owner = {a: f[0] for f in funcs for a in f}
         s.enter = {a for a in s.enter if a in s.code and a < 0x40000} | {f[0] for f in funcs}; s.table = {a: s.owner[a] for a in s.enter}; s.count = len(s.code); s.nfuncs = len(funcs)
         if ALSO and (lost := sorted(a for image, sha, a in ALSO if image == s.p['image'] and a not in s.table and s.sha == sha)): sys.exit(f"{s.p['image']} has no code at {' '.join('%X' % a for a in lost)}, which the list names as an entry")
@@ -266,7 +323,7 @@ class Program:
         s.kept = {x.me: ALL for x in F}; s.M = {}
         if s.kind != 1 and not s.closely: return
         lib = s.closely; ARGS = s.args = globals()['ARGS']
-        kept = {}; led = {t for x in F for b in x.blocks for t in x.next[b[0]]}; inner = sorted(s.enter - s.back - s.calls - {x.me for x in F} - led)   # entries that no jump or block is seen to lead to
+        kept = {}; led = {t for x in F for b in x.blocks if lib or b[-1] not in s.two for t in x.next[b[0]]}; inner = sorted(s.enter - s.back - s.calls - {x.me for x in F} - led)   # entries that no jump or block is seen to lead to
         words = {s.ins[a].i & 0x3FFFF for a in s.code if s.ins[a].op in ('ila', 'il', 'iohl')} | {w for at, x in s.data for (w,) in struct.iter_unpack('>I', x[:len(x) & ~3])}; direct = {s.owner[target(a, s.ins[a])] for x in F for a in x.f if x.calls(a) and s.ins[a].op != 'bisl' and target(a, s.ins[a]) in s.table}
         taken = {x.me for x in F if x.me in words or x.me not in direct}   # functions a pointer may lead to: their address stands somewhere, or nobody calls them
         named = {x.me for x in F if x.me in words}         # a function whose address stands somewhere may be what a pointer calls; goes: where a jump through a register leads, if the constant is seen in its block
@@ -317,7 +374,7 @@ class Program:
                             if i.op in SETS: v &= ~(1 << i.t)
                             v |= uses(i)
                             if i.op in IND:
-                                if a in s.two:
+                                if a in s.two and lib:                # elsewhere a switch stays a jump to anywhere here: all registers go along with it
                                     m = kept[x.me] if s.two[a][1] else 0
                                     for t in s.two[a][0]:
                                         if t not in x.inside: m |= reach(t); passes(x, t)
@@ -419,9 +476,9 @@ class Program:
             if n == sum(map(len, s.link.values())): break
     def ways(s, funcs):
         """Loops written by hand end in `bi` through a register that holds either the loop's head or the way back, chosen by `selb`. s.two[a] = (heads and other places, may it be the way back) where every value the
-        register can have is seen: followed through the function from `ila`, moves and `selb`. Only in the sound engine's programs, and only for a `bi` that does not touch the interrupts."""
+        register can have is seen: followed through the function from `ila`, moves and `selb`. Only in the sound engine's programs, and only for a `bi` that does not touch the interrupts. In all others: the switches alone."""
         s.two = {}; s.goes = {}
-        if not s.closely: return
+        if not s.closely: s.two = {a: (t, False) for a, t in s.tables.items() if s.ins[a].a not in s.link[s.owner[a]] and all(x in s.table for x in t)}; return      # only switches, and nothing else follows from them than where they go
         W = {at + k: w for at, x in s.data for k, (w,) in enumerate(struct.iter_unpack('>I', x[:len(x) & ~3])) for k in (4 * k,)}
         called = {target(a, s.ins[a]) for a in s.code if s.ins[a].op in ('brsl', 'brasl') and target(a, s.ins[a]) != a + 4} | {s.entry} | set(s.whole)
         jumps = [a for a in s.code if s.ins[a].op == 'bi' and not s.mem[a] >> 14 & 0x30 and s.ins[a].a not in s.link[s.owner[a]]]; led = set()
@@ -473,6 +530,7 @@ class Program:
         for a in s.code:                                              # with a change to the interrupts, to a place that is known
             x = I.get(a, {}).get(s.ins[a].a) if s.ins[a].op == 'bi' and s.mem[a] >> 14 & 0x30 else None
             if x and len(x) == 1 and (t := min(x)) != 'back' and t in s.table: s.goes[a] = t
+    fresh = property(lambda s: '' if s.closely else 'SPU_SYNC(ls); ')       # at a switch: a loop that waits for somebody else's store may go round through it, too large for polls. As a jump to anywhere it left the function there, and read local store anew
     def polls(s, t, a):  # a short backward loop that only reads: local store may be changed by others meanwhile
         return a < 0x40000 and t <= a and a - t < 256 and not any(x in s.ins and s.ins[x] and s.ins[x].op in EFFECT for x in range(t, a, 4)) and not any(t <= x < a for x in s.site.values())
 
@@ -602,8 +660,8 @@ class Function:
         inter = f'spu::interrupts(c, {de}); ' if de else ''; on = de & 0x30 == 0x10   # interrupts are let in: one that waits comes before the next instruction
         if op == 'bisl': before, _, again = s.step[a]; return f'{{ u32 to = spu::go(r{i.a}); r{i.t} = spu::word0({N}); {save(before)}{inter}{"if ((n = spu_interrupt(c, to, true)) != to) return n; " if on else ""}if ((n = spu_call_at(c, ls, k_{p.name}, {"B" if B else 0}, to, {N})) != {N}) return n; {load(again)}}}'
         if a in p.two:
-            o = f'{{ const u32 to = spu::go(r{i.a}); '
-            for t in p.two[a][0]: o += f'if (to == 0x{t:X}) {{ {s.goto(t, s.at[a][0] if t in s.inside else d0, a)} }} '   # the compiler makes a switch of many
+            o = f'{{ {p.fresh}const u32 to = spu::go(r{i.a}); '
+            for t in p.two[a][0]: o += f'if (to{" - B" if p.pic else ""} == 0x{t:X}) {{ {s.goto(t, s.at[a][0] if t in s.inside else d0, a)} }} '   # the compiler makes a switch of many
             return o + f'{save(d0)}return to; }}'
         if op in IND: # where it goes is looked up by the quick version
             go = f'spu::go(r{i.a})'; out = save(d0); jump = f'{inter}{out}return ' + (f'spu_interrupt(c, {go}, true);' if on else f'{go};') if i.a in p.link[s.me] else f'{inter}pc = {go}; {out}' + ('if ((n = spu_interrupt(c, pc, true)) != pc) return n; ' if on else '') + f'[[clang::musttail]] return spu_jump_{p.name}(c, ls, pc);'
@@ -758,7 +816,7 @@ class Quick:
     def set(s, r, fact, text, word=None, soft=False):  # soft: the compiler might know the value
         if s.open and r in s.held and not s.held[r][0]: s.keep(r)
         s.lazy.discard(r); s.soft.discard(r)
-        if facts.known(fact): text = f'spu::hidden({quad(fact[1])})'
+        if facts.known(fact): text = f'spu::hidden({quad(fact[1])})'; word = f'0x{fact[1] >> 96:X}' if fact[4] != 1 else word      # the first word is only used by integer instructions: there the compiler may know it
         elif soft: s.soft.add(r)
         s.est = {b: x for b, x in s.est.items() if b != r and x[1] != r}
         s.o.append(f'r{r} = {text};'); s.o.append(f's{r} = {word or (f"spu::w0_raw(r{r})" if fact[4] == 1 else f"spu::w0(r{r})")};'); s.st[r] = fact
@@ -838,10 +896,10 @@ class Quick:
         if a in p.two:
             for t in p.two[a][0]:
                 if t in f.inside: s.edge(a, t)
-            s.commit(); o.append(f'{{ const u32 to = s{i.a} & 0x3FFFC;')
+            s.commit(); o.append(f'{{ {p.fresh}const u32 to = s{i.a} & 0x3FFFC;')
             for t in p.two[a][0]:
                 if t in f.inside: s.leave.append((t, dict(s.st), set(s.lazy), set(s.soft)))
-                o.append(f'if (to == 0x{t:X}) {{ {s.goto(t, f.at[a][0] if t in f.inside else d0, a)} }}')
+                o.append(f'if (to{" - B" if p.pic else ""} == 0x{t:X}) {{ {s.goto(t, f.at[a][0] if t in f.inside else d0, a)} }}')
             more = rubbish(f.writes & ~p.matter(a) & ~STAYS & ~1) if DOUBT else ''
             o.append(f'{s.back(d0)}{more}return to; }}'); return
         if op in IND:

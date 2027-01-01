@@ -1,6 +1,6 @@
 """Made-up SPU programs, translated against interpreted: python fuzz.py [--seed N] [--programs N] [--translator DIR] [--header DIR] [--keep]
 The programs have what the optimiser works on: loops with pointers and counters, floats of all sizes, constant shuffles, estimates, selects, constants in local store (some are
-overwritten), calls between functions, values that live across them, channels. Half of them get interrupts in the middle. tests/spu/real.cpp runs them, for AVX2 and for AVX-512. The limits of sizes.json are made up too."""
+overwritten), switches with their table in local store (some are overwritten too, also with places nobody foresaw), calls between functions, values that live across them, channels. Half of them get interrupts in the middle. tests/spu/real.cpp runs them, for AVX2 and for AVX-512. The limits of sizes.json are made up too."""
 import argparse, json, os, random, struct, subprocess, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]; sys.path[:0] = [str(ROOT / 'tools/spu'), str(ROOT / 'tools')]; import where      # ROOT: the kit
@@ -28,10 +28,13 @@ def quad(g, calm=False):
     return g.randbytes(16)
 class Made:
     def __init__(s, g, kind, calm):   # calm: floats stay small, so that the quick version does not give up soon
-        s.g = g; s.kind = kind; s.calm = calm; s.w = []; s.fix = []; s.at = {}; s.pool = [quad(g, calm) for _ in range(12)]; n = g.randrange(2, 5); s.depth = 0; s.link = [0] + [g.choice([0, 0, 0, 75]) for _ in range(n - 1)]   # the register a function is told in where to go back
+        s.g = g; s.kind = kind; s.calm = calm; s.w = []; s.fix = []; s.at = {}; s.pool = [quad(g, calm) for _ in range(12)]; n = g.randrange(2, 5); s.depth = 0; s.tables = []; s.link = [0] + [g.choice([0, 0, 0, 75]) for _ in range(n - 1)]   # the register a function is told in where to go back
         for f in range(n): s.function(f, n)
         while len(s.w) & 3: s.w.append(enc('nop', 0))
-        for k, (at, op, t, what) in enumerate(s.fix): to = s.at[what] if isinstance(what, str) else len(s.w) + 4 * what; s.w[at] = enc(op, t, i=0x1000 + 4 * to if op == 'ila' else to - at)
+        base = 0x1000 if kind == 0 else 0; first = len(s.pool); s.pool += [bytes(16)] * sum(len(t) // 4 for t, _ in s.tables); place = lambda what: s.at[what] if isinstance(what, str) else len(s.w) + 4 * (what if what >= 0 else first + s.tables[~what][1])
+        for k, (at, op, t, what) in enumerate(s.fix): to = place(what); s.w[at] = enc(op, t, i=(base if isinstance(what, int) and what < 0 else 0x1000) + 4 * to if op == 'ila' else to - at)
+        for n, (t, k) in enumerate(s.tables):                                  # in an ELF file the places themselves, in a job, which can be loaded anywhere, how far they are from the table
+            for x in range(0, len(t), 4): s.pool[first + k + x // 4] = struct.pack('>4I', *(base + 4 * s.at[c] - (0 if kind == 0 else 4 * place(~n)) & 0xFFFFFFFF for c in t[x:x + 4]))
         s.size = 4 * len(s.w); s.bytes = b''.join(struct.pack('>I', w) for w in s.w) + b''.join(s.pool)
     def put(s, op, *a, **k): s.w.append(enc(op, *a, **k))
     def to(s, op, t, what): s.fix.append((len(s.w), op, t, what)); s.w.append(0)
@@ -59,6 +62,25 @@ class Made:
             elif k < .65: x = g.choice(I); s.put(g.choice(['cgti', 'ceqi', 'andi']), 50, x, i=g.randrange(4)); s.to(g.choice(['brz', 'brnz']), 50, name + 'e'); s.some(g.randrange(2, 14)); s.at[name + 'e'] = len(s.w)
             elif k < .85 and f + 1 < n: to = g.randrange(f + 1, n); s.to('brsl', s.link[to], f'f{to}')
             s.some(g.randrange(2, 16))
+            if g.random() < .3: s.switch(f, n, name + 's')
+    def switch(s, f, n, name):  # as the compiler makes one, with its table behind the code. A second table stands for what may be put in its place while the program runs
+        g = s.g; put = s.put; count = g.randrange(2, 9); cases = [f'{name}{g.randrange(count) if g.random() < .2 else k}' for k in range(count)]; t, other = (x + [x[0]] * (-count % 4) for x in (cases, g.sample(cases, count))); first = len(s.tables); k = sum(len(x) // 4 for x, _ in s.tables); s.tables += [(t, k), (other, k + len(t) // 4)]
+        b = 86 + f if s.kind or g.random() < .5 else 66                                  # the table's place: often from before a loop. Not in a job: real.cpp also begins in the middle, with anything in the registers, and a job's function that goes on in another one from there finds the rubbish that the rules allow it to leave
+        if s.kind == 0 and g.random() < .4:                                    # another table, or places inside the cases, which nobody can enter
+            put('clgti', 50, g.choice(I), i=g.choice([0, 3, 255])); s.to('brz', 50, name + 'k'); s.to('lqr', 77, ~(first + 1)); g.random() < .4 and put('ai', 77, 77, i=g.choice([4, 8])); s.to('ila', 78, ~first); put('stqd', 77, 78) if g.random() < .5 else s.to('stqr', 77, ~first); s.at[name + 'k'] = len(s.w)
+        def base():
+            s.to('ila', b, ~first)
+            if s.kind: s.at[name + 'h'] = len(s.w) + 1; put('brsl', 90, i=1); put('ila', 64, i=4 * s.at[name + 'h']); put('sf', 90, 64, 90); put('a', b, *g.sample([b, 90], 2))      # and where the job was loaded
+        loop = g.random() < .4 and s.depth < 2; s.kind or base()
+        if loop: turns = 40 + s.depth + 4 * f; s.depth += 1; put('il', turns, i=g.randrange(2, 7)); s.at[name + 'l'] = len(s.w)
+        s.kind and base()
+        put('andi', 65, g.choice(I), i=7); put('clgti', 69, 65, i=count - 1); put('shli', 64, 65, i=2); put('a', 67, *g.sample([64, b], 2)); put('lqx', 68, *g.sample([64, b], 2)); put('rotqby', 68, 68, 67); s.kind == 1 and put('a', 68, *g.sample([68, b], 2)); s.to('brnz', 69, name + 'd'); put('bi', 0, 68)
+        for k in range(count):
+            s.at[f'{name}{k}'] = len(s.w); s.some(g.randrange(2, 9))
+            if f + 1 < n and g.random() < .2: to = g.randrange(f + 1, n); s.to('brsl', s.link[to], f'f{to}'); s.some(2)
+            if g.random() < .7: s.to('br', 0, name + 'd')
+        s.at[name + 'd'] = len(s.w); s.some(2)
+        if loop: put('ai', g.choice(I), g.choice(I), i=1); put('ai', turns, turns, i=-1); s.to('brnz', turns, name + 'l'); s.depth -= 1
     def some(s, n):
         for _ in range(n): s.one()
     def one(s):

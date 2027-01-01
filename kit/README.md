@@ -76,5 +76,6 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     bash ../kit/tests/ppu/programs/run.sh       (C programs compiled for PowerPC: translated plainly, with --scratch, and with nonsense in every register that counts as dead; needs build/tools/ppu.exe and an LLVM in WSL; PORT_WSL names the Linux)
     python ../kit/tests/ppu/programs/mutate.py  (mistakes planted in the look behind --scratch, after run.sh; some minutes)
     python tests/spu/module_test.py             (SPU programs with a header, and what the translator leaves out)
-    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN)
+    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN; constants as numbers)
+    python tests/spu/switch_test.py --mutate    (a `switch` in an SPU program, its table as it is and overwritten, at its place and loaded anywhere, a loop that waits for another thread; a compiler, a minute or two)
     python ../kit/tests/ppu/run.py --strings    (instructions whose words the test makes itself, against the model; needs build/tools/ppu.exe)

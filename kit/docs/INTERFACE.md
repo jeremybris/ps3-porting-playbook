@@ -276,6 +276,10 @@ Lines in the `.txt` lists: what stands behind `;` is explanation, empty lines co
 
 Each program has its own hooks and patches. Addresses hold for one version of one program.
 
+**Two switches for the SPU programs**, both set while building:
+- `TMX_SPU_TABLES=0` for `tools/translate_game.py` (or `tools/spu/translate.py`): the tables of a compiler's `switch` are not followed. The results are the same with and without; it is there to find out whether a fault comes from that.
+- `TMX_FLAGS=-DTMX_SPU_DIVIDE` for `tools/build_spu.py`: an estimate of 1 / x with its second step (`frest`, `fi`) is one true division. Off as made, because the last bits of results become others: the kit's own table is not used then, but the exact version of the code and the interpreter go on using it. Don't use it where two copies of the game have to calculate the same.
+
 **The line at the start of the log** (`runtime/src/brings.cpp`) says what is at work:
 
     the game brings: 5 hooks, 20 patches, 2 functions taken over, 1 of 1 native SPU loops, 100 pipelines, 21 of 23 functions of game.h, without: card_stop
