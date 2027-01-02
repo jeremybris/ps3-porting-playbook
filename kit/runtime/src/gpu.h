@@ -236,6 +236,7 @@ void cpu_will_change(Space, u32 offset, u32 bytes);                   // before 
 bool shelf_wanted();                                                  // TMX_SHELF=1 (shelf.h)
 void memory_doubt();                                                  // new commands came into sight: the game may have written their vertices since the last look. They are looked at again before the shelf (shelf.h) or the mirror (mirror.h) is used
 void memory_may_have_changed();                                       // the CPU or an SPU had its turn (the chip waited for a label, 0x68): textures and images in main memory are compared with memory again. show does this too
+void memory_after_wait(); inline int ask_parts = -1;                   // the same after a label or a gate. In a picture with many of them only what is used next is looked at (Windows). ask_parts: 1 always so, 0 never (TMX_ASK_PARTS, tests)
 u64 recording_number();                                               // the number that the commands now being recorded will have
 u64 state_number();                                                   // changes when a new command buffer has begun or this part has drawn itself: everything bound or set in the command buffer is gone
 extern void (*before_render_end)();                                   // called just before vkCmdEndRendering, also when a copy or a full ring ends it: to end a query. May be null

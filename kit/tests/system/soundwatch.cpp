@@ -35,11 +35,11 @@ static void quick(Ppu&) {
 }
 static void heavy(Ppu&) {                                               // the threads that a picture waits for wish for the quick cores while the game wants that, and only then
     const auto q = quick_cores(cpus()); auto pc = [](u32 quick, u32 threads, u32 slow) { std::vector<Cpu> v; for (u32 i = 0; i < quick * threads + slow; i++) v.push_back({ 0x100 + i, i < quick * threads ? i / threads : 100 + i, 0, i < quick * threads, i >= quick * threads || !(i % threads), true }); return v; }; CHECK(quick_enough(pc(4, 1, 12)) && quick_enough(pc(8, 2, 16)) && !quick_enough(pc(2, 2, 8)) && !quick_enough(pc(8, 2, 0)) && !quick_enough({}));      // two cores of two threads are two
-    const u32 before = quick_way(); std::atomic<int> step{ 0 }; ULONG n[2][4]; std::atomic<int> said{ 0 };
-    auto body = [&](int who) { heavy_thread(who == 1); said++; for (int k = 1; k <= 4; k++) { while (step < k) Sleep(1); n[who][k - 1] = 0; GetThreadSelectedCpuSets(GetCurrentThread(), nullptr, 0, &n[who][k - 1]); said++; } };
-    std::thread a(body, 0), b(body, 1); auto wait = [&](int x) { while (said < x) Sleep(1); }; wait(2); const u32 ways[]{ 0, QUICK_HEAVY | QUICK_SPU_REST, QUICK_HEAVY | QUICK_SPU_OFF, 0 }; const u32 looks[]{ 300, 60, 300, 300 };
-    for (int k = 0; k < 4; k++) { quick_way(ways[k]); CHECK(quick_way() == ways[k] && idle_looks == looks[k]); step = k + 1; wait(2 + 2 * (k + 1)); } a.join(); b.join(); quick_way(before);
-    const ULONG all = (ULONG)cpus().size(), quick = quick_enough(cpus()) && !getenv("TMX_PLACE") ? (ULONG)q.size() : 0, slow = quick ? all - quick : 0; printf("  %lu quick ones of %lu\n", quick, all); CHECK(!n[0][0] && !n[1][0] && n[0][1] == quick && !n[1][1] && n[0][2] == quick && n[1][2] == slow && !n[0][3] && !n[1][3]);
+    const u32 before = quick_way(); std::atomic<int> step{ 0 }; ULONG n[2][7]; std::atomic<int> said{ 0 };
+    auto body = [&](int who) { heavy_thread(who ? 1 + 3 : 0); said++; for (int k = 1; k <= 7; k++) { while (step < k) Sleep(1); n[who][k - 1] = 0; GetThreadSelectedCpuSets(GetCurrentThread(), nullptr, 0, &n[who][k - 1]); said++; } };
+    std::thread a(body, 0), b(body, 1); auto wait = [&](int x) { while (said < x) Sleep(1); }; wait(2); const u32 ways[]{ 0, QUICK_HEAVY | QUICK_SPU_REST, QUICK_HEAVY | QUICK_SPU_OFF, 0, QUICK_SPU(3), QUICK_SPU(2) | QUICK_SPU_REST, QUICK_SPU(3) | QUICK_SPU_OFF }; const u32 looks[]{ 300, 60, 300, 300, 300, 60, 300 };
+    for (int k = 0; k < 7; k++) { quick_way(ways[k]); CHECK(quick_way() == ways[k] && idle_looks == looks[k]); step = k + 1; wait(2 + 2 * (k + 1)); } a.join(); b.join(); quick_way(before);
+    const ULONG all = (ULONG)cpus().size(), quick = quick_enough(cpus()) && !getenv("TMX_PLACE") ? (ULONG)q.size() : 0, slow = quick ? all - quick : 0; printf("  %lu quick ones of %lu\n", quick, all); CHECK(!n[0][0] && !n[1][0] && n[0][1] == quick && !n[1][1] && n[0][2] == quick && n[1][2] == slow && !n[0][3] && !n[1][3]); CHECK(!n[0][4] && n[1][4] == quick && !n[0][5] && !n[1][5] && n[1][6] == quick);      // the one SPU that sets the pace (its number is 3): that one and no other
 }
 static Test t5("heavy", heavy);
 static Test t3("soundhonest", honest), t4("soundquick", quick);

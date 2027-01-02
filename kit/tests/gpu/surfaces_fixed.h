@@ -236,5 +236,24 @@ static void unwatched_test() {
         for (u32 k = 0; k < 16; k++) { const u32 at = place + k * 0x1000; cpu_will_change(LOCAL, at, 16); words(LOCAL, at, 4, [](u32 i) { return i + 1; }); changed_by_cpu(LOCAL, at, 16); }
         CHECK(copy(LOCAL, from, 1024, LOCAL, place, 1024, 1024, 64), "copy"); memory_may_have_changed(); u32 bad = 0; for (u32 k = 0; k < 8; k++) { u32 x = k * 31, y = k * 7; bad += texel(place, x, y) != noise(y * 256 + x); } CHECK(!bad, "unwatched: a picture made right after small writes of the chip, %u of 8 places show what lay there before", bad);
     }
+    // 6. after a wait only what is used is looked at (ask_parts): two textures that lie apart, both written without a word, one of them twice; a page of a picture that is newer than memory, seen as a texture, drawn on, copied, and brought to memory
+    ask_parts = 1; static u32 more; auto fill = [&](u32 at, u32 n, u32 first) { more = first; words(LOCAL, at, n, [](u32 i) { return noise(i + more); }); }; auto right = [&](u32 at, u32 first, const char* what) { u32 bad = 0; for (u32 k = 0; k < 8; k++) { u32 x = k * 31, y = k * 7; bad += texel(at, x, y) != noise(y * 256 + x + first); } CHECK(!bad, "parts: %s: %u of 8 places show what was there before", what, bad); };
+    const u32 one = place, two = place + 0x200000; place += 0x400000; fill(one, 0x4000, 1); fill(two, 0x4000, 2); memory_may_have_changed(); right(one, 1, "first"); right(two, 2, "second");
+    fill(one, 0x4000, 3); fill(two, 0x4000, 4); memory_after_wait(); right(one, 3, "first, written"); right(two, 4, "second, written"); fill(two, 0x4000, 5); memory_after_wait(); right(two, 5, "second, written again"); memory_after_wait(); fill(one, 0x4000, 6); memory_after_wait(); right(one, 6, "first, after a wait without use");
+    { TextureInfo t = plain_texture(0x85, LOCAL, place, 1024, 256, 256); fill(place, 0x10000, 7); memory_may_have_changed(); CHECK(sees(t, 3, 3) && sees(t, 9, 250), "parts: a texture of 256 KB"); fill(place + 0x30000, 0x4000, 8); memory_after_wait(); CHECK(sees(t, 3, 3) && sees(t, 9, 250), "parts: only the last quarter of a texture was written"); place += 0x100000; }
+    for (u32 way = 0; way < 4; way++, place += 0x100000) {            // twice in one picture: at its first use in a picture an image asks for itself anyway
+        CHECK(copy(LOCAL, from, 1024, LOCAL, place, 1024, 1024, 64), "copy"); submit();
+        for (u32 again = 0; again < 2; again++) {
+            const u32 page = again ? 8192 : 4096, mark = again ? 0x9ABCDEF0 : 0x12345678; u32* m = (u32*)(memory.base[0] + place); if (again) drawn(bind_one(kinds[0], LOCAL, place, 1024, 256, 64)); for (u32 i = 0; i < 1024; i++) m[page + i] = mark; memory_after_wait(); u32 bad = 0;
+            if (way == 0) { bad = texel(place, 5, page / 256 + 1) != _byteswap_ulong(mark) || texel(place, 5, 3) != noise(3 * 256 + 5); } else {
+                if (way == 1) drawn(bind_one(kinds[0], LOCAL, place, 1024, 256, 8)); u32 at = place; if (way == 2) { at = place + 0x80000; CHECK(copy(LOCAL, place, 1024, LOCAL, at, 1024, 1024, 64), "copy"); m = (u32*)(memory.base[0] + at); }
+                write_back(LOCAL, at, 0x10000); for (u32 i = 0; i < 1024; i++) bad += m[page + i] != mark; for (u32 i = 0; i < 4096; i++) bad += _byteswap_ulong(m[i]) != noise(i); }
+            CHECK(!bad, "parts: a page written over a picture, way %u, time %u: %u words wrong", way, again, bad);
+        }
+    }
+    // as in 3: the same thing was loaded again over a picture of 66 lines. Only its last two lines, in the next 64 KB, are looked at: that page alone has the old sum, and only the page before it tells that it was loaded anew
+    { u8* m = memory.base[0] + place; auto load = [&] { for (u32 i = 0; i < 0x14000 / 4; i++) ((u32*)m)[i] = i * 77 + 5; }; load(); memory_may_have_changed(); CHECK(copy(LOCAL, from, 1024, LOCAL, place, 1024, 1024, 66), "copy"); submit(); load(); memory_after_wait();
+      TextureInfo t = plain_texture(0x85, LOCAL, place + 0x10000, 1024, 256, 2); CHECK(sees(t, 9, 1) && sees(t, 200, 0), "parts: the last lines of a picture over which the same thing was loaded again are the old picture"); place += 0x100000; }
+    ask_parts = -1;
 }
 static void sync_test() { VkBufferCopy c{ 0, 1024, 512 }; vkCmdCopyBuffer(commands(), seen, seen, 1, &c); c = { 1024, 4096, 512 }; vkCmdCopyBuffer(commands(), seen, seen, 1, &c); wait_done(submit()); CHECK(validation_messages == 1, "the validation layer does not see a missing barrier"); }

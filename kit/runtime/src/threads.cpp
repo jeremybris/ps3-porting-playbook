@@ -133,15 +133,15 @@ static u32 way() { if (way_now == ~0u) { const char* e = getenv("TMX_QUICK"); wa
 u32 quick_way() { std::lock_guard l(heavy_lock); return way(); }
 bool quick_enough(const std::vector<Cpu>& all) { u32 top = 0, quick = 0; bool slow = false; for (auto& c : all) top = std::max(top, c.kind); for (auto& c : all) { quick += c.kind == top && c.first; slow |= c.kind != top; } return slow && quick >= 4; }
 #ifndef __linux__
-struct Heavy { HANDLE h; bool spu, placed; }; static std::vector<Heavy> heavy;
+struct Heavy { HANDLE h; u32 spu; bool placed; }; static std::vector<Heavy> heavy;
 static void place_heavy(Heavy& t) {                                   // takes back only what it gave itself; TMX_PLACE goes before
     static const auto all = cpus(); static const bool on = quick_enough(all) && !getenv("TMX_PLACE"); static const std::vector<ULONG> quick = quick_cores(all), slow = [] { std::vector<ULONG> r; for (auto& c : all) if (std::find(quick.begin(), quick.end(), c.set) == quick.end()) r.push_back(c.set); return r; }();
-    const bool wish = on && way() & (t.spu ? QUICK_SPU_OFF : QUICK_HEAVY); if (!wish && !t.placed) return; const auto& v = t.spu ? slow : quick; SetThreadSelectedCpuSets(t.h, wish ? v.data() : nullptr, wish ? (ULONG)v.size() : 0); t.placed = wish;
+    const bool pace = t.spu && way() & QUICK_SPU(t.spu - 1), wish = on && (pace || way() & (t.spu ? QUICK_SPU_OFF : QUICK_HEAVY)); if (!wish && !t.placed) return; const auto& v = t.spu && !pace ? slow : quick; SetThreadSelectedCpuSets(t.h, wish ? v.data() : nullptr, wish ? (ULONG)v.size() : 0); t.placed = wish;
 }
 void quick_way(u32 way) { std::lock_guard l(heavy_lock); way_now = way; idle_looks = way & QUICK_SPU_REST ? 60 : 300; for (auto& t : heavy) place_heavy(t); }
-void heavy_thread(bool spu) { HANDLE h = nullptr; if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) return; std::lock_guard l(heavy_lock); std::erase_if(heavy, [](auto& x) { if (WaitForSingleObject(x.h, 0)) return false; CloseHandle(x.h); return true; }); way(); heavy.push_back({ h, spu, false }); place_heavy(heavy.back()); }
+void heavy_thread(u32 spu) { HANDLE h = nullptr; if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) return; std::lock_guard l(heavy_lock); std::erase_if(heavy, [](auto& x) { if (WaitForSingleObject(x.h, 0)) return false; CloseHandle(x.h); return true; }); way(); heavy.push_back({ h, spu, false }); place_heavy(heavy.back()); }
 #else
-void quick_way(u32 way) { std::lock_guard l(heavy_lock); way_now = way; idle_looks = way & QUICK_SPU_REST ? 60 : 300; } void heavy_thread(bool) { quick_way(); }      // Linux puts heavy threads on quick cores by itself (guessed, not measured)
+void quick_way(u32 way) { std::lock_guard l(heavy_lock); way_now = way; idle_looks = way & QUICK_SPU_REST ? 60 : 300; } void heavy_thread(u32) { quick_way(); }      // Linux puts heavy threads on quick cores by itself (guessed, not measured)
 #endif
 void place_sound() { static const char* const e = getenv("TMX_SOUND_PRIORITY"); if (!(e && *e == '0')) { static const std::vector<ULONG> quick = quick_cores(cpus()); static bool told; if (!quick.empty() && SetThreadSelectedCpuSets(GetCurrentThread(), quick.data(), (ULONG)quick.size()) && !std::exchange(told, true)) log("the sound engine stays on the %zu quick processors of this PC", quick.size()); }
     if (!(e && *e == '0') && !SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) log("Windows does not let the sound go first (error %lu)", GetLastError()); }
@@ -166,7 +166,7 @@ static void invalid_watch() {}
 #endif
 static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
-    Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); const bool heavy_one = !strcmp(t.name, "main") || !strcmp(t.name, "graphics"); place_own(heavy_one ? t.name : nullptr); if (heavy_one) heavy_thread(false); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
+    Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); const bool heavy_one = !strcmp(t.name, "main") || !strcmp(t.name, "graphics"); place_own(heavy_one ? t.name : nullptr); if (heavy_one) heavy_thread(); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
 #ifndef __linux__
     if (!first_thread && !strcmp(t.name, "main")) { HANDLE h = nullptr; if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) first_thread = h; }
 #endif

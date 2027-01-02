@@ -383,8 +383,19 @@ bool mirror_watch(Space s, u32 offset, u32 bytes) {                   // pages o
     if (!exact) return false; if (s == LOCAL) { take_interest(LOCAL, offset, (u64)offset + bytes); return true; } return look(s, offset, (u64)offset + bytes);
 }
 u64 memory_clock() { return page_clock; }
+// After a wait everything that is watched is looked through at once (look_all). A game that releases its commands in many small pieces, each behind a gate, pays for that at every gate: 62 in a picture, 125 MB each time, 10 of the 15 ms that the drawing thread worked.
+// Where the picture before this one had MANY_WAITS or more, a wait only says that the question is open (ask_turn), and it is asked for what is about to be used, just before that: a texture, a target. Whole images at a time, with all that share a part of 64 KB with them:
+// news() draws its conclusions from the first two and the last two pages of an image together. Whoever wants anything else (a copy, a picture for the screen) has everything looked through first: ask_rest().
+// Linux: one question costs as much there as looking through many megabytes, so never
+static constexpr u32 MANY_WAITS = 12; static u32 waits_now, waits_before; static u32 ask_turn = 1, asked_in[std::size(watched)]; static bool rest_open;
+static void ask_rest() { if (rest_open) { rest_open = false; look_all(); } }
+static void ask_part(Space space, u64 from, u64 to) {
+    if (!rest_open || space != LOCAL || from >= to) return; u32 a = (u32)(from >> 16), b = (u32)std::min<u64>(((to - 1) >> 16) + 1, std::size(watched)); const auto open = [&] { for (u32 p = a; p < b; p++) if (watched[p] && asked_in[p] != ask_turn) return true; return false; }; if (!open()) return;
+    for (bool more = true; more;) { more = false; for (const Surface* s : surfaces) if (s->space == LOCAL) { const u32 x = s->offset >> 16, y = (u32)std::min<u64>(((last(*s) - 1) >> 16) + 1, std::size(watched)); if (x < b && a < y && (x < a || y > b)) { a = std::min(a, x); b = std::max(b, y); more = true; } } }
+    for (u32 p = a; p < b;) { if (!watched[p] || asked_in[p] == ask_turn) { p++; continue; } u32 e = p; while (e < b && watched[e] && asked_in[e] != ask_turn) asked_in[e++] = ask_turn; look(LOCAL, (u64)p << 16, (u64)e << 16); p = e; }
+}
 static bool doubt; void memory_doubt() { doubt = true; statistics.doubts++; }
-static u64 all_seen; void mirror_look() { if (doubt) { doubt = false; mirror_late = true; look_all(); all_seen = frame; statistics.looks++; } if (mirror_late) { mirror_late = false; look_mirror(); } }      // all_seen: in this picture everything was looked at after the last commands had come into sight
+static u64 all_seen; void mirror_look() { if (doubt) { doubt = false; mirror_late = true; rest_open = false; look_all(); all_seen = frame; statistics.looks++; } if (mirror_late) { mirror_late = false; look_mirror(); } }      // all_seen: in this picture everything was looked at after the last commands had come into sight
 void still_forget() { for (u8& w : watched) w &= ~SHELF; runs_old = true; }
 bool still(u32 offset, u32 bytes, u64 since) { if (!exact || !bytes) return false; if (doubt) { doubt = false; look_all(true); statistics.looks++; } take_interest(LOCAL, offset, (u64)offset + bytes, SHELF); for (u64 p = offset >> 16, e = ((u64)offset + bytes - 1) >> 16; p <= e; p++) if (p >= std::size(watched) || page_stamp[LOCAL][p] > since) return false; return true; }
 static void sample(Surface& s, u64* to) {
@@ -636,7 +647,7 @@ static void reshape(const Reshape& j, Surface& s) {
 }
 static void fetch(Surface& s, const Rect& want, bool to_draw = false) {      // to_draw: somebody is going to draw there. Else the bytes themselves are wanted (a copy, a texture)
     if (!to_draw && !s.hollow.empty() && touches(s.hollow, want)) { for (const Rect& h : s.hollow) cut(s.valid, h); s.hollow.clear(); stamp++; }
-    take_interest(s.space, s.offset, last(s));
+    take_interest(s.space, s.offset, last(s)); ask_part(s.space, s.offset, last(s));
     if (exact && s.space == LOCAL && s.looked != frame) { s.looked = frame; if (doubt || all_seen != frame) look(LOCAL, s.offset, last(s)); } s.used = frame; check(s); if (covers(s.valid, want)) return;  static Region need, rest; static std::vector<Surface*> stores; need.assign(1, want); for (const Rect& r : s.valid) cut(need, r); stores.clear();
     if (s.swizzled) need.assign(1, whole(s)); else { rest.clear(); for (Rect r : need) { r.x0 = r.x0 / s.bytes * s.bytes; r.x1 = align(r.x1, s.bytes); add(rest, r); } need.swap(rest); }     // whole pixels
     static std::vector<Reshape> shapes; shapes.clear(); auto later_store = [&](Surface* x) { if (std::find(stores.begin(), stores.end(), x) == stores.end()) stores.push_back(x); };
@@ -693,7 +704,15 @@ static void memory_changed(const Place& p) {                          // rows of
 }
 void changed_by_cpu(Space space, u32 offset, u32 bytes) { if (!memory || !bytes) return; if (!exact) for (Surface* s : surfaces) if (s->space == space && s->offset < (u64)offset + bytes && offset < last(*s)) check(*s, offset, (u64)offset + bytes); memory_changed(place(space, offset, bytes, bytes, 1, 1)); }
 void cpu_will_change(Space space, u32 offset, u32 bytes) { if (space == MAIN) reads_done(), fences_written(offset, (u64)offset + bytes); if (memory && bytes) { ask(); if (exact && space == LOCAL && !nobody_looks(offset, (u64)offset + bytes) && images_near(place(space, offset, bytes, bytes, 1, 1))) look(LOCAL, offset, (u64)offset + bytes); } }
-void memory_may_have_changed() { direct_check(); epoch++; texture_epoch++; if (exact) { doubt = false; look_all(); mirror_late = true; } for (Surface* s : surfaces) check(*s); }      // all at once: later a word may have been changed by the queue as well, and nobody could tell
+void memory_may_have_changed() { direct_check(); epoch++; texture_epoch++; if (exact) { doubt = rest_open = false; look_all(); mirror_late = true; } for (Surface* s : surfaces) check(*s); }      // all at once: later a word may have been changed by the queue as well, and nobody could tell
+void memory_after_wait() {                                             // the same after a label or a gate, and only what is used is looked at if there are many of them
+#ifdef __linux__
+    memory_may_have_changed();
+#else
+    static const bool told = [] { if (const char* e = getenv("TMX_ASK_PARTS"); e && *e) ask_parts = atoi(e); return true; }(); (void)told; waits_now++; if (!exact || ask_parts == 0 || (ask_parts < 0 && waits_before < MANY_WAITS)) return memory_may_have_changed();
+    direct_check(); epoch++; texture_epoch++; ask_turn++; rest_open = doubt = mirror_late = true; for (Surface* s : surfaces) check(*s);      // doubt: the shelf and the mirror ask for themselves
+#endif
+}
 
 static bool holds(const Surface& s, const Place& p, Rect& r) { Rect m[2]; if (s.temporary || !near_to(s, p) || !like(s, p) || onto(p, whole(p), s, m) != 1 || m[0].x1 - m[0].x0 != p.row || m[0].y1 - m[0].y0 != p.rows || !on_pixels(s, m[0])) return false; r = m[0]; return true; }
 static Surface* target(const Place& p, const Form& f, Scale z) {               // the render target with this beginning. A larger one serves smaller pictures too; a smaller one is replaced
@@ -742,7 +761,7 @@ bool bind_targets(const State& st, Bound& out, u32 want, u32 anew) {   // anew: 
     for (u32 i = 0; i < 5; i++) if (mask >> i & 1) {
         Form form; bool depth = i == 4; u32 w = b.width * ax, h = b.height * ay; if (!form_of_target(depth ? f >> 5 & 7 : f & 31, depth, form, depth && depth_floats(st))) { static u32 told; if (told++ < 5 && !depth) log("render target format %X is not known", f & 31); continue; } u32 p = st(pitch[i]); if (swizzled) { w = lw; h = lh; } else if (p < w * form.bytes) { static u32 told; if (told++ < 5 && !depth) log("render target %u: pitch %u is too small for %u pixels", i, p, w); continue; }
         u32 d = st(dma[i]); Place q = place(d == 0xFEED0001 ? MAIN : LOCAL, st(offset[i]), p, w, h, form.bytes, swizzled); if (depth && !swizzled) { bool twice = false; for (u32 k = 0; k < 4; k++) twice |= s[k] && near_to(*s[k], q) && like(*s[k], q) && s[k]->offset == q.offset; if (twice) continue; }       // depth is off in the pipeline when a colour target lies in the same place
-        if (!(s[i] = target(q, form, z))) continue; r[i] = whole(q); s[i]->aa_x = ax; s[i]->aa_y = ay; s[i]->bound = bind_count; (depth ? b.depth : b.colour[i]) = s[i]; if (!depth) b.colours |= 1u << i;
+        ask_part(q.space, q.offset, last(q)); if (!(s[i] = target(q, form, z))) continue; r[i] = whole(q); s[i]->aa_x = ax; s[i]->aa_y = ay; s[i]->bound = bind_count; (depth ? b.depth : b.colour[i]) = s[i]; if (!depth) b.colours |= 1u << i;
     }
     for (u32 i = 0; i < 5; i++) if (s[i]) { if (anew >> i & 1 && (!s[i]->swizzled || (b.width == lw && b.height == lh))) begin_anew(*s[i], r[i]); else { if (shadows_leave_nothing && !s[i]->swizzled && !s[i]->form.depth) over_a_shadow(*s[i], r[i]); before_part(*s[i], r[i]); fetch(*s[i], r[i], true); } } if (const u32 only = b.colours == 2 ? 1 : 0; light_here() && b.colour[only] && (scene_marked ? scene_step == 1 : ax == 2 && ay == 1) && b.width == 1280 && b.height == 720 && b.colours == 1u << only && eight_bits(*s[only])) { if (light_begin(*s[only], anew & 1u << only)) b.colour[only] = light_side(s[only]); } else if (light_here() && scene_curve[0] && b.colours == 1 && s[0] && s[4] && ax == 1 && b.width == scene_curve[0] && b.height == scene_curve[1] && eight_bits(*s[0]) && light_curve_scene(st, *s[0], anew)) b.colour[0] = light_side(s[0]); else if (scene_follow[0] && light_here() && b.colours == 1 && s[0] && follow_scene(*s[0], b, anew & 1)) b.colour[0] = light_side(s[0]); else if (b.colours) light_flush();
     if (wide_on && b.colours) { const bool one = b.colours == 1 && s[0] && !s[0]->swizzled && eight_bits(*s[0]) && wide_size(b, ax, ay); Image* w = one ? wide_begin(*s[0], anew & 1 && r[0] == whole(*s[0])) : nullptr; if (w) b.colour[0] = w; else for (u32 i = 0; i < 4; i++) if (s[i]) wide_over(*s[i]); }
@@ -870,7 +889,7 @@ static VkSampler sampler_for(Answer& a, const u32 (&reg)[4], const State& st, u3
 }
 bool bind_texture(const State& st, u32 unit, bool vertex, const TextureInfo& info, VkDescriptorImageInfo& out, u32 components) {
     memory = st.memory; ask(); if (static u32 heard; stand_in && heard != stand_in_news) { heard = stand_in_news; textures_gone++; } u32 reg[4]; Answer& known = answer_for(st, unit, vertex, info, reg); if (!memcmp(known.reg, reg, sizeof reg) && known.vertex == vertex && info.bytes && known.info == info && still_right(known, info)) { known.t->used = frame; out = known.out; return true; } if (!info.width || !info.height || !info.bytes) return false; Form f{}; bool flat = form_of_texture(info, f) && (!info.linear || info.pitch >= info.width * f.bytes), near_target = false; if (flat && !info.linear && ((info.width & (info.width - 1)) || (info.height & (info.height - 1)))) flat = false;
-    Place p = flat ? place(info.space, info.offset, info.pitch, info.width, info.height, f.bytes, !info.linear) : place(info.space, info.offset, info.bytes, info.bytes, 1, 1); static std::vector<Surface*> stores; stores.clear(); bool alone = true; Surface *exact = nullptr, *from = nullptr;      // from: whose scale a copy gets, the one that has the newest or, equally new, the larger one
+    Place p = flat ? place(info.space, info.offset, info.pitch, info.width, info.height, f.bytes, !info.linear) : place(info.space, info.offset, info.bytes, info.bytes, 1, 1); ask_part(info.space, info.offset, std::max((u64)info.offset + info.bytes, last(p))); static std::vector<Surface*> stores; stores.clear(); bool alone = true; Surface *exact = nullptr, *from = nullptr;      // from: whose scale a copy gets, the one that has the newest or, equally new, the larger one
     for (Surface* x : surfaces) if (!x->temporary && near_to(*x, p) && !(alone = false, x->valid.empty())) {
         check(*x); Rect m[3]; if (!flat || !like(*x, p)) { if (x->dirty.empty()) continue; bool hit = false; for (u32 k = lines(*x, p.offset, last(p), m); k-- > 0;) hit |= touches(x->dirty, m[k]); if (hit) stores.push_back(x); continue; }
         for (u32 k = onto(p, whole(p), *x, m); k-- > 0;) if (touches(x->valid, m[k])) { near_target = true; if (const bool newer = touches(x->dirty, m[k]); !from || newer || (x->scale.x > from->scale.x && from->dirty.empty())) from = x; if (x->offset == p.offset && x->w == p.w && x->h == p.h && (x->form.format == f.format || (x->form.depth && x->form.bytes == f.bytes && (info.chip_format == 0x90 || info.chip_format == 0x92))) && x->form.floats == f.floats && x->bound != bind_count && (!exact || !x->dirty.empty() || (x->scale.x > exact->scale.x && exact->dirty.empty()))) exact = x; }
@@ -897,7 +916,7 @@ bool bind_texture(const State& st, u32 unit, bool vertex, const TextureInfo& inf
 }
 
 // ---- memory
-void write_back(Space space, u32 offset, u32 bytes) {
+void write_back(Space space, u32 offset, u32 bytes) { if (space == LOCAL) ask_rest();
     if (!memory) return; static std::vector<Surface*> list; list.clear(); u64 end = (u64)offset + bytes; Rect m[3];
     for (Surface* s : surfaces) if (s->space == space && !s->dirty.empty()) { bool hit = false; for (u32 k = lines(*s, offset, end, m); k-- > 0;) hit |= touches(s->dirty, m[k]); if (hit) list.push_back(s); } store(list); epoch++;
 }
@@ -910,7 +929,7 @@ static Surface* one_pixel(Space space, u32 offset) { for (Surface* s : surfaces)
 static bool rows_of(const Glance& g, u8* to) { for (u32 y = 0; y < g.rows; y++) if (!memory->read(g.space, g.offset + y * g.pitch, to + y * g.bytes, g.bytes)) return false; return true; }      // without gaps between them
 static Surface* small_one(Space space, u32 offset, u32 w, u32 h) { Surface* s = one_pixel(space, offset); return s && covers(s->dirty, { 0, 0, w * s->form.bytes, h }) ? s : nullptr; }
 // w, h: up to 4x4 pixels, from the very beginning of the picture
-bool glance(Space space, u32 offset, u32 w, u32 h) {
+bool glance(Space space, u32 offset, u32 w, u32 h) { if (space == LOCAL) ask_rest();
     if (!memory) return true; Surface* s = small_one(space, offset, w, h); if (!s) { if (w * h > 1) for (size_t i = 0; i < surfaces.size(); i++) { Surface* part = surfaces[i]; if (!part->temporary && part->space == space && part->offset == offset && !part->dirty.empty()) store(part); } return true; }      // somebody wrote into a part of it: over memory, with a wait
     Glance* g = nullptr; for (Glance& x : glances) if (!x.number) g = &x; if (!g) return false;
     if (!g->b.buffer) g->b = make_buffer(256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost, VK_MEMORY_PROPERTY_HOST_CACHED_BIT); g->painted = s->painted; g->space = space; g->offset = offset; g->bytes = w * s->form.bytes; g->rows = h; g->pitch = s->pitch; if (space == MAIN && !rows_of(*g, g->was)) return true;
@@ -945,7 +964,7 @@ static Surface* keeper(const Place& p, const Form* f, Rect& r, const Scale* z = 
     Surface* k = nullptr; Rect t; for (Surface* s : surfaces) if ((!z || s->scale == *z) && holds(*s, p, t) && (!f || (s->form.format == f->format && s->form.floats == f->floats && s->form.unit == f->unit)) && (!k || (!(s->scale == k->scale) && better(*s, t, *k, r)))) { k = s; r = t; } return k;
 }
 static bool newer_there(const Place& p) { Rect m[3]; for (Surface* s : surfaces) if (near_to(*s, p)) { check(*s); if (s->dirty.empty()) continue; if (!like(*s, p)) return true; for (u32 k = onto(p, whole(p), *s, m); k-- > 0;) if (touches(s->dirty, m[k])) return true; } return false; }
-bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, u32 to_pitch, u32 row, u32 rows) { light_flush();
+bool copy(Space from, u32 from_offset, u32 from_pitch, Space to, u32 to_offset, u32 to_pitch, u32 row, u32 rows) { ask_rest(); light_flush();
     if (!memory) return false; if (!row || !rows) return true; if (rows == 1) from_pitch = to_pitch = row; if (from_pitch < row || to_pitch < row) { settle(place(from, from_offset, std::max(row, from_pitch) * rows, std::max(row, from_pitch) * rows, 1, 1)); settle(place(to, to_offset, std::max(row, to_pitch) * rows, std::max(row, to_pitch) * rows, 1, 1)); return false; }
     Place a = place(from, from_offset, from_pitch, row, rows, 1), b = place(to, to_offset, to_pitch, row, rows, 1);
     if (newer_there(a) && row % 4 == 0 && row / 4 <= limit && rows <= limit && !(from_offset & 3) && !(to_offset & 3) && !(near_to(a, b) && from == to)) {
@@ -981,7 +1000,7 @@ static void scene_drawn() {                                            // one dr
     if (!apart()) if (Image* i = now_bound.colour[0]) { Surface& x = *static_cast<Surface*>(i); u32 W, H; whole_part(1280, 720, W, H); up_scene(x, x, { {}, { std::min(x.width, W), std::min(x.height, H) } }); }      // as large already: only smoothed
 }
 // The same for a game that says when its scene is complete (scene_marked, gpu.h)
-bool scene_finished(Space space, u32 offset, u32 pitch, u32 w, u32 h) {
+bool scene_finished(Space space, u32 offset, u32 pitch, u32 w, u32 h) { ask_rest();
     if (!scene_marked) return false; const bool open = scene_step == 1; scene_comes = !scene_halves; scene_step = 3; now_stamp = 0; if (!open) return false; light_flush(); Surface* const lit = lit_scene.on && lit_scene.of && lit_scene.begun == frame && near_to(*lit_scene.of, place(space, offset, pitch, w, h, 4)) ? lit_scene.of : nullptr; if (lit) { lit_scene.from = lit; lit_scene.now = &lit_scene.side; }
     if (upscale::now().maker == upscale::OFF) {                        // below 100 % without an upscaler: stretched before its edges are smoothed, the light above white too
         if (apart()) { Form f; form_of_target(8, false, f); const Place p = place(space, offset, pitch, w, h, 4); if (Surface* d = target(p, f, whole_scale())) { before_part(*d, whole(p)); fetch(*d, whole(p), true); if (lit && d != lit) { if (light_image(lit_scene.large, *d, d->width, d->height)) { Surface& l = lit_scene.side; const float W = (float)l.width, H = (float)l.height; const Stretch e{ {}, { W / (float)d->width, H / (float)d->height }, {}, { W, H }, { W, H } }; stretch(l, e, true, lit_scene.large, { {}, { d->width, d->height } }, false); lit_scene.now = &lit_scene.large; lit_scene.from = d; } else lit_scene.from = lit_scene.now = nullptr; } } }
@@ -1011,7 +1030,7 @@ void prepare_drawings() {                                             // so that
     for (VkFormat f : { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM }) { VkPipeline& l = shrink_pipelines[(u32)f]; if (!l) l = make_drawing(f, k_shrink_frag, sizeof k_shrink_frag); }
     if (!enlarge_pipeline) enlarge_pipeline = make_drawing(VK_FORMAT_B8G8R8A8_UNORM, k_enlarge_frag, sizeof k_enlarge_frag);
 }
-bool blit(const Blit& b) { light_flush();
+bool blit(const Blit& b) { ask_rest(); light_flush();
     if (!memory) return false; auto from_bytes = b.from_format == 3 || b.from_format == 4 ? 4u : b.from_format == 7 ? 2u : 0u, to_bytes = b.to_format == 0xA || b.to_format == 6 || b.to_format == 7 || b.to_format == 0xB ? 4u : b.to_format == 4 ? 2u : 0u; s32 x0 = std::max({ b.out_x, b.clip_x, 0 }), y0 = std::max({ b.out_y, b.clip_y, 0 }), x1 = std::min(b.out_x + b.out_w, b.clip_x + b.clip_w), y1 = std::min(b.out_y + b.out_h, b.clip_y + b.clip_h); if (x0 >= x1 || y0 >= y1) return true;
     auto by_hand = [&] { u32 fp = std::max(b.from_pitch, 1u) * std::max(b.from_height, 1u), tp = b.swizzled ? std::max(1u, b.to_width * b.to_height * std::max(to_bytes, 4u)) : std::max(b.to_pitch, 1u) * (u32)y1; settle(place(b.from_space, b.from_offset, fp, fp, 1, 1)); settle(place(b.to_space, b.to_offset, tp, tp, 1, 1)); return false; };     // memory is right on both sides, whatever the caller then does there
     if (b.swizzled || b.operation != 3 || !from_bytes || from_bytes != to_bytes || (b.from_format == 4) != (b.to_format == 6 || b.to_format == 7) || !b.from_width || !b.from_height || b.from_pitch < b.from_width * from_bytes || b.to_pitch < (u32)x1 * to_bytes) return by_hand();
@@ -1026,7 +1045,7 @@ bool blit(const Blit& b) { light_flush();
 }
 
 // For effects of a game on the graphics card
-bool image_at(Space space, u32 offset, u32 pitch, u32 w, u32 h, u32 bytes, bool depth, bool write, ImagePart& out) { light_flush();
+bool image_at(Space space, u32 offset, u32 pitch, u32 w, u32 h, u32 bytes, bool depth, bool write, ImagePart& out) { ask_rest(); light_flush();
     if (!memory) return false; Place p = place(space, offset, pitch, w, h, bytes); Rect r{}, t; Surface* s = nullptr; for (Surface* x : surfaces) if (x->form.depth == depth && x->bytes == bytes && holds(*x, p, t) && (!s || (!(x->scale == s->scale) && better(*x, t, *s, r)))) { s = x; r = t; } if (!s) return false;
     if (write && !(s->scale == whole_scale())) { const Place all = *s; if (!(s = target(all, s->form, whole_scale())) || !holds(*s, p, r)) return false; }      // the finished picture goes to where the signs are drawn
     if (!write && apart() && !(s->scale == scene_scale) && s->w == 1280 && s->h == 704) { const Place all = *s; if (!(s = target(all, s->form, scene_scale)) || !holds(*s, p, r)) return false; }      // the effects want all their pictures at the scene's size, also when a picture had no scene and one of them was only cleared, with the signs' size
@@ -1168,7 +1187,7 @@ static void present(Surface* s, const Rect& r) {                       // null: 
         t.number = send(t.semaphore, i.ready); taken_at = (taken_at + 1) % (u32)std::size(taken); if (moment > 0 && hold_picture) { if (!holder) holder = new std::thread(hold_pictures); { std::lock_guard l(held_lock); held.push_back({ i.ready, chain, n, t.number, moment }); } held_news.notify_all(); } else if (!relay_present(device.queue, chain, i.ready, n)) shown_as(present_now(i.ready, chain, n), 1); return;
     }
 }
-static Surface* screen(const Shown& s, Rect& r) {
+static Surface* screen(const Shown& s, Rect& r) { ask_rest();
     if (!memory || !s.width || !s.height || s.pitch < s.width * 4) return nullptr; Form f; form_of_target(8, false, f); Place p = place(s.space, s.offset, s.pitch, s.width, s.height, 4); Surface* x = keeper(p, &f, r); if (!x) { x = target(p, f, whole_scale()); r = whole(p); } if (!x) return nullptr; fetch(*x, r); r = { x->across(r.x0 / 4), x->edge(r.y0), x->across(r.x1 / 4), x->edge(r.y1) }; return x;
 }
 // The size that the pictures should have: as many lines as asked for (0: as many as the game's picture has in the window) times the scale, across by the shape of the picture. A new one is used from the end of a
@@ -1217,7 +1236,7 @@ void show(const Shown& s) {
     if (hdr_scene.shown) hdr_drop(false); hdr_scene.shown = true;      // a scene that is not put back again for this picture is no longer in it
     Rect r; if (surface) { last_shown = s; if (Surface* x = screen(s, r)) { present(x, r); if (window_hooks.shown) window_hooks.shown(); } } if (hdr::active) { Surface* x = screen(s, r); if (hdr_scene.shown) hdr_rest(x); } else if (hdr_scene.before.image) hdr_drop(true); just_shown = true; ends.push_back(submit()); while (ends.size() > 2) { wait_for(ends.front()); ends.pop_front(); }     // two frames may wait at the GPU
     light_picture(); wide_picture(); if (scene_step == 1 && scene_marked) scene_comes = false; scene_step = 0; scene_done = scene_halves = false; scene_depth = nullptr; up_pictures(); if (scene_two_samples || scene_marked) { const bool on = upscale::now().maker != upscale::OFF; upscale::shake_next(on && up.last == frame, up.w, up.W); if (!on && up.out.image) up_drop(); if (auto* p = photo::hooks.load()) p->next(); }
-    in_scene = false; last_done(); bury(); frame++; if (!(frame & 63)) drop_spares(frame > 300 ? frame - 300 : 0); memory_may_have_changed(); full_budget = 32 << 20; for (size_t i = surfaces.size(); i-- > 0;) { Surface* x = surfaces[i]; if (frame - x->used > (x->temporary ? 120u : 600u) && x->dirty.empty()) remove(x); } if (surfaces.size() > 96) { Surface* old = nullptr; for (Surface* x : surfaces) if (!x->temporary && frame - x->used > 120 && (!old || x->used < old->used)) old = x; if (old) { store(old); remove(old); } }
+    in_scene = false; last_done(); bury(); frame++; waits_before = waits_now; waits_now = 0; if (!(frame & 63)) drop_spares(frame > 300 ? frame - 300 : 0); memory_may_have_changed(); full_budget = 32 << 20; for (size_t i = surfaces.size(); i-- > 0;) { Surface* x = surfaces[i]; if (frame - x->used > (x->temporary ? 120u : 600u) && x->dirty.empty()) remove(x); } if (surfaces.size() > 96) { Surface* old = nullptr; for (Surface* x : surfaces) if (!x->temporary && frame - x->used > 120 && (!old || x->used < old->used)) old = x; if (old) { store(old); remove(old); } }
     follow_size(); if (!(frame & 63)) { forget_textures(frame > 1800 ? frame - 1800 : 0, 0); drop_rested(frame > 300 ? frame - 300 : 0); } textures_fit();
 }
 
@@ -1329,6 +1348,6 @@ void device_stop(bool for_good) {                                      // for_go
         vkDestroyPipelineCache(device.device, device.cache, nullptr); for (Slot& s : slots) { vkDestroyCommandPool(device.device, s.pool, nullptr); s = {}; } vkDestroySemaphore(device.device, timeline, nullptr); for (auto& t : taken) { vkDestroySemaphore(device.device, t.semaphore, nullptr); t = {}; }
         for (auto& pool : pools) { for (Block* b : pool) { if (b->users) log("%u pieces of graphics memory were not given back", b->users); vkFreeMemory(device.device, b->memory, nullptr); statistics.blocks--; statistics.bytes -= b->size; delete b; } pool.clear(); } relay_stop(); if (for_good) return; vkDestroyDevice(device.device, nullptr);
     }
-    if (surface) { vkDestroySurfaceKHR(device.instance, surface, nullptr); surface = VK_NULL_HANDLE; } window_stop(); if (messenger) { vkDestroyDebugUtilsMessengerEXT(device.instance, messenger, nullptr); messenger = VK_NULL_HANDLE; } if (device.instance) vkDestroyInstance(device.instance, nullptr); device = {}; memory = nullptr; now_stamp = 0; now_bound = {}; chain_old = true; texture_bytes = 0; ends.clear(); epoch++; texture_epoch++; stamp++;
+    if (surface) { vkDestroySurfaceKHR(device.instance, surface, nullptr); surface = VK_NULL_HANDLE; } window_stop(); if (messenger) { vkDestroyDebugUtilsMessengerEXT(device.instance, messenger, nullptr); messenger = VK_NULL_HANDLE; } if (device.instance) vkDestroyInstance(device.instance, nullptr); device = {}; rest_open = false; memory = nullptr; now_stamp = 0; now_bound = {}; chain_old = true; texture_bytes = 0; ends.clear(); epoch++; texture_epoch++; stamp++;
 }
 }

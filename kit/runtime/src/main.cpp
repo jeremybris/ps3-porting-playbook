@@ -38,6 +38,22 @@ static TM_FUNC(missing) { (void)m; stop("jump to an address without a function, 
 #ifdef TMX_PROFILE
 extern "C" int __llvm_profile_write_file(void); static const bool profile_kept = [] { CreateThread(nullptr, 0, [](void*) -> DWORD { for (;;) { Sleep(15000); __llvm_profile_write_file(); } }, nullptr, 0, nullptr); return true; }();      // a build that learns (tools: TMX_FLAGS_MORE): what ran so far is written every 15 s
 #endif
+#ifdef TMX_SPU_COUNT
+// A build that looks how large the SPU programs' numbers are (TMX_FLAGS=-DTMX_SPU_COUNT for build_spu.py, TMX_FLAGS_MORE=-DTMX_SPU_COUNT for build_runtime.py): every 15 s all of it is written to the file TMX_SPU_COUNT_FILE. tools/spu/sizes.py makes [spu] sizes from such files.
+// "slow" lines: where a quick version gave up, how often, the register and why (spu_run.cpp, holds_all; 5 a number too large, 6 the register changed)
+#include <map>
+#include <mutex>
+#include <tuple>
+namespace tmx {
+static std::mutex count_lock; static std::map<std::tuple<const char*, u32, u32>, u64> gave_up;
+void spu_count(const SpuProgram& p, u32 pc) { const u32 why = spu_count_why; std::lock_guard l(count_lock); gave_up[{ p.name, pc, why }]++; }
+static const bool counts_kept = [] { CreateThread(nullptr, 0, [](void*) -> DWORD { const char* name = getenv("TMX_SPU_COUNT_FILE"); if (!name) name = "spu_count.txt"; for (;;) {
+    Sleep(15000); const std::string next = std::string(name) + ".new"; FILE* f = fopen(next.c_str(), "w"); if (!f) continue;
+    for (SpuSize* q = __atomic_load_n(&spu_sizes, __ATOMIC_ACQUIRE); q; q = q->next) { fprintf(f, "size;%s;%X;%u;", q->program, q->pc, q->r); for (u32 i = 0; i < 64; i++) if (q->n[i]) fprintf(f, "%d:%u ", (int)i * 4 - 123, q->n[i]); fputc('\n', f); }
+    { std::lock_guard l(count_lock); for (const auto& [k, n] : gave_up) fprintf(f, "slow;%s;%X;%u;%u;%llu\n", std::get<0>(k), std::get<1>(k), std::get<2>(k) >> 4, std::get<2>(k) & 15, n); }
+    fclose(f); MoveFileExA(next.c_str(), name, MOVEFILE_REPLACE_EXISTING); } }, nullptr, 0, nullptr); return true; }();
+}
+#endif
 namespace tmx::rt { void place_process(); }                            // threads.cpp
 namespace tmx::rt { void failures_start(); }                         // failure.cpp: what is said when the port itself fails, with program_stopped() for the player
 namespace tmx::rt { int prepare_shaders(int argc, char** argv); }          // prepare.cpp

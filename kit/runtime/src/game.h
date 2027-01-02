@@ -20,7 +20,8 @@ extern std::atomic<u32> shots_wanted;                                  // tests:
 inline constinit u32 own_rate = 30;                                    // pictures a second on the console: with this one nothing is different. To be filled before main, as the functions
 // For a game that the processor holds back. Off unless the game sets it before main; TMX_QUICK=NUMBER wins. Measure it in one run with TMX_SWAP_QUICK=0,5
 // QUICK_HEAVY: on a processor with quick and slow cores (four quick ones at least) the game's first thread, the one that draws and the one that talks to the driver wish for the quick ones (Windows; not with TMX_PLACE). QUICK_SPU_OFF: the SPUs wish for the others. QUICK_SPU_REST: an SPU without work sleeps after 60 looks in vain that followed each other at once, and not after 300
-enum : u32 { QUICK_HEAVY = 1, QUICK_SPU_OFF = 2, QUICK_SPU_REST = 4 };
+// QUICK_SPU(n): this SPU wishes for a quick one too: where a picture waits for one SPU, which works all the time while the others look for work. Then look at QUICK_HEAVY again: with it alone the threads that mostly wait took the quick cores from that SPU
+enum : u32 { QUICK_HEAVY = 1, QUICK_SPU_OFF = 2, QUICK_SPU_REST = 4 }; constexpr u32 QUICK_SPU(u32 n) { return 0x100u << (n & 7); }
 inline constinit u32 quick_ways = 0;
 enum : u32 { WAITS_OF_READER = 1, WAITS_OF_THREADS = 2 };
 inline constinit u32 long_waits_sleep = 0;                             // what really sleeps once a wait has lasted a millisecond, and may notice its end up to half a millisecond late. WAITS_OF_READER: the reader of the graphics commands, for a label. WAITS_OF_THREADS: a thread of the game that does one short usleep after the other. Spares a processor or two in a game with time to spare; look at "a flip takes" of TMX_STATS with and without: a thread that times the pictures like this lets some come late
