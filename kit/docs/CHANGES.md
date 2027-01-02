@@ -1,5 +1,8 @@
 # What changed in the kit
 
+## 2 January 2027: two lessons about high frame rates
+Written by an AI (Claude). No code. `LESSONS.md` 6.20: a wait that counts pictures, and why the time since the last input was the wrong cure. 6.21: a rate that falls to half where a picture misses one signal of the display, and measurements that only show the signal. Two rows in `FAULTS_TO_LOOK_FOR.md`. Found in one game, in short hidden runs; the wait itself was shortened by a switch, nobody waited 15 minutes.
+
 ## 1 January 2027: old test runs no longer fill the drive
 Written by an AI (Claude). On one PC with about 20 ports the folder had grown to 1.2 TB in two weeks; about half of it was `build/runs`. Each run started with an empty folder, so the game installed its data again (up to 3 GB), filled its temporary drive again and made a new driver store (0.4 to 0.6 GB), pictures were stored without compression, and nothing was ever removed.
 - **`tools/disk.py`**, started by `tools/run_queue.py` after a run, at most once an hour and for half a minute. Runs in which nothing has changed for 6 hours lose what the next start makes again (`dev_hdd1`, `pipelines`, installed files of 8 MB and more). If the runs of a port that are not kept are still above 15 GB together, the oldest lose their pictures and recordings too. Logs, notes, settings and saves always stay. A run stays whole if it has `keep.txt` (`disk.py keep NAME "why"`), if it left a hang, a crash or a line `STOPPED:` in its log (other than the end of its time), or if a script, test or note names it as `runs/NAME`. Links are never followed. `TMX_DISK=off` turns it off, `TMX_DISK_LIMIT=GB` sets another limit.
