@@ -2,6 +2,9 @@
 #include "sound_watch.h"
 #include "waits.h"
 #include "test.h"
+#include "game.h"
+#include <atomic>
+#include <thread>
 using namespace tmx::rt::sound;
 // A machine that shows `can` pictures a second and whose sound has `rate(shown)` holes in each second
 template <class F> static void drive(Brake& b, double can, int seconds, F rate, double& shown, int& holes, double& least, int& slowed) {
@@ -30,5 +33,14 @@ static void quick(Ppu&) {
     std::vector<Cpu> a; auto add = [&](u32 kind, int n) { for (int i = 0; i < n; i++) { Cpu c{}; c.set = 0x100 + (u32)a.size(); c.kind = kind; a.push_back(c); } }; CHECK(quick_cores(a).empty()); add(1, 8); CHECK(quick_cores(a).empty());      // one kind: every core will do
     add(0, 8); auto q = quick_cores(a); CHECK(q.size() == 8 && q.front() == 0x100 && q.back() == 0x107); add(2, 2); q = quick_cores(a); CHECK(q.size() == 2 && q[0] == 0x110);
 }
+static void heavy(Ppu&) {                                               // the threads that a picture waits for wish for the quick cores while the game wants that, and only then
+    const auto q = quick_cores(cpus()); auto pc = [](u32 quick, u32 threads, u32 slow) { std::vector<Cpu> v; for (u32 i = 0; i < quick * threads + slow; i++) v.push_back({ 0x100 + i, i < quick * threads ? i / threads : 100 + i, 0, i < quick * threads, i >= quick * threads || !(i % threads), true }); return v; }; CHECK(quick_enough(pc(4, 1, 12)) && quick_enough(pc(8, 2, 16)) && !quick_enough(pc(2, 2, 8)) && !quick_enough(pc(8, 2, 0)) && !quick_enough({}));      // two cores of two threads are two
+    const u32 before = quick_way(); std::atomic<int> step{ 0 }; ULONG n[2][4]; std::atomic<int> said{ 0 };
+    auto body = [&](int who) { heavy_thread(who == 1); said++; for (int k = 1; k <= 4; k++) { while (step < k) Sleep(1); n[who][k - 1] = 0; GetThreadSelectedCpuSets(GetCurrentThread(), nullptr, 0, &n[who][k - 1]); said++; } };
+    std::thread a(body, 0), b(body, 1); auto wait = [&](int x) { while (said < x) Sleep(1); }; wait(2); const u32 ways[]{ 0, QUICK_HEAVY | QUICK_SPU_REST, QUICK_HEAVY | QUICK_SPU_OFF, 0 }; const u32 looks[]{ 300, 60, 300, 300 };
+    for (int k = 0; k < 4; k++) { quick_way(ways[k]); CHECK(quick_way() == ways[k] && idle_looks == looks[k]); step = k + 1; wait(2 + 2 * (k + 1)); } a.join(); b.join(); quick_way(before);
+    const ULONG all = (ULONG)cpus().size(), quick = quick_enough(cpus()) && !getenv("TMX_PLACE") ? (ULONG)q.size() : 0, slow = quick ? all - quick : 0; printf("  %lu quick ones of %lu\n", quick, all); CHECK(!n[0][0] && !n[1][0] && n[0][1] == quick && !n[1][1] && n[0][2] == quick && n[1][2] == slow && !n[0][3] && !n[1][3]);
+}
+static Test t5("heavy", heavy);
 static Test t3("soundhonest", honest), t4("soundquick", quick);
 static Test t1("soundbrake", brake), t2("soundline", line);

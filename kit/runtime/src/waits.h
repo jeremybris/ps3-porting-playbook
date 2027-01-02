@@ -24,8 +24,12 @@ inline u32 processors() {                                             // how man
 }
 struct Cpu { unsigned long set; u32 core, cache, kind; bool first, awake; };   // a logical processor: kind = how fast the core is, first = the first of its core, awake = not parked by Windows
 struct Places { std::vector<unsigned long> spu, other; };             // CPU sets for the SPUs and for the threads a picture waits for besides them; empty: Windows decides
-Places places_for(const std::vector<Cpu>& all); std::vector<ULONG> quick_cores(const std::vector<Cpu>& all);      // quick_cores: the processors of the quickest kind where there are several kinds, else none
+std::vector<Cpu> cpus(); Places places_for(const std::vector<Cpu>& all); std::vector<ULONG> quick_cores(const std::vector<Cpu>& all);      // quick_cores: the processors of the quickest kind where there are several kinds, else none
 
 void place_sound();                                                     // the calling thread is one of the sound engine's
+void heavy_thread(bool spu);                                            // the calling thread is one that a picture waits for (the game's first, the one that draws, the one that talks to the driver), or an SPU
+bool quick_enough(const std::vector<Cpu>& all);                         // several kinds of cores, and four of the quickest kind at least
+void quick_way(u32 way); u32 quick_way();                               // game.h, quick_ways: changes it while the game runs
+inline std::atomic<u32> idle_looks{ 300 };      // idle_looks: after how many looks in vain an SPU sleeps
 void place_own(const char* name); void place_thread(bool spu);                                          // the calling thread
 }

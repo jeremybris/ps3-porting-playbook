@@ -229,7 +229,7 @@ inline u32 fence_pixels[4] = {}; int fence_copy(u32 offset); void fence_tell(u32
 inline u32 scratch_memory[2] = {};
 // A picture in MAIN memory that nobody but the chip reads: the game draws a new one out of the last one, picture after picture (tracks in the ground, the mean brightness). Any other target there is brought back at the next label, which waits for the card, and is sent again when it is
 // looked at. The game says which ones, by format (0x208, 5 bits), pitch, width and height of target A. They stay on the card while they are drawn anew. CHIP_ALONE_REST after the last draw they are brought back once; when the processor has written there meanwhile (64 places are compared
-// at every label), what it wrote counts. Look first that no processor and no SPU holds their address. Filled before main. TMX_CHIP_ALONE=0: as if there were none
+// at every label), what it wrote counts. A draw that has it bound and writes the depth alone leaves it on the card too. Look first that no processor and no SPU holds their address. Filled before main. TMX_CHIP_ALONE=0: as if there were none
 inline bool (*chip_alone)(u32 format, u32 pitch, u32 width, u32 height) = nullptr; constexpr u64 CHIP_ALONE_REST = 150'000;      // microseconds
 void reads_done();                                                    // waits until the card has read what it reads out of the game's memory itself (direct.h): before a label tells the game that it may write there
 void cpu_will_change(Space, u32 offset, u32 bytes);                   // before writing memory by hand (changed_by_cpu follows): what others wrote there before must not be taken for ours
