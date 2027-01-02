@@ -280,15 +280,16 @@ static bool pixel_may_be_late(u32 offset) { static const bool off = [] { const c
 static bool pixel_is_fence(u32 offset) { static const bool off = [] { const char* e = getenv("TMX_FENCE_PIXELS"); return e && !atoi(e); }(); return named(fence_pixels, off, offset); }
 // chip_alone (gpu.h)
 static u64 clock_now() { return (u64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static const u64 began = clock_now();
 static void spots(Chip& c, u32 offset, u32 bytes, u64 (&to)[64]) { for (u32 k = 0; k < 64; k++) { to[k] = 0; const u32 n = std::min(bytes, 8u); c.s->memory->read(MAIN, offset + (u32)((u64)(bytes - n) * k / 63), &to[k], n); } }
-static bool stays(Chip& c, u32 offset, u32 bytes) {                    // target A was drawn on: true if it does not go to memory at the next label
-    static const bool off = [] { const char* e = getenv("TMX_CHIP_ALONE"); return e && !atoi(e); }(); const State& s = *c.s; if (off || !chip_alone || !chip_alone(s(0x208) & 31, s(0x20C) & 0xFFFF, s(0x200) >> 16, s(0x204) >> 16)) return false;
+static bool stays(Chip& c, u32 offset, u32 bytes, bool written) {      // target A was drawn on, or (not written) only bound for a draw that writes the depth alone: true if it does not go to memory at the next label
+    static const bool off = [] { const char* e = getenv("TMX_CHIP_ALONE"); return e && !atoi(e); }(); const State& s = *c.s; if (off || !chip_alone || !chip_alone(s(0x208) & 31, s(0x20C) & 0xFFFF, s(0x200) >> 16, s(0x204) >> 16)) return false; if (!written) return true;
     for (auto& x : c.alone) if (x.offset == offset && x.bytes == bytes) { x.drawn = clock_now(); return true; } Chip::Alone x{ offset, bytes, clock_now(), {} }; spots(c, offset, bytes, x.spots); c.alone.push_back(x); return true;
 }
 static void changed_outside(Chip& c);
 static void alone_look(Chip& c) {                                     // before a label: has the processor written there, or has nobody drawn there for a while?
     for (size_t i = c.alone.size(); i-- > 0;) { const Chip::Alone x = c.alone[i]; u64 now[64]; spots(c, x.offset, x.bytes, now); const bool news = memcmp(now, x.spots, sizeof now) != 0; if (!news && clock_now() - x.drawn < CHIP_ALONE_REST) continue;
-        c.alone.erase(c.alone.begin() + i); if (news) { end_query(c); render_end(); changed_by_cpu(MAIN, x.offset, x.bytes); changed_outside(c); } else to_cpu(c, x.offset, x.bytes); }
+        c.alone.erase(c.alone.begin() + i); if (news) { ONCE("rsx: somebody wrote into the picture at main memory %X, which was to stay on the card (chip_alone)", x.offset); end_query(c); render_end(); changed_by_cpu(MAIN, x.offset, x.bytes); changed_outside(c); } else to_cpu(c, x.offset, x.bytes); }
 }
 static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bits 0..3 colour targets, 4 depth and stencil, 5 and of these only the stencil. area: the scissor
     if (!what) return; drawn(c.bound, what, area); const auto& first = c.range[0]; auto keep = [&](Space space, u32 at, u32 w = 1, u32 h = 1) { for (auto& x : c.pixels) if (x.space == space && x.offset == at) { x.w = std::max(x.w, w); x.h = std::max(x.h, h); return; } c.pixels.push_back({ space, at, w, h }); };
@@ -298,7 +299,7 @@ static void after_drawing(Chip& c, u32 what, const s32 (&area)[4]) { // what: bi
     if (fence && std::none_of(c.fences.begin(), c.fences.end(), [&](auto& f) { return f.offset == first.begin; })) c.fences.push_back({ first.begin, (u32)(first.end - first.begin) });
     if (what & 1 && (*c.s)(0x200) >> 16 == 1 && (*c.s)(0x204) >> 16 == 1) {      // a target of one pixel: see glance. With target B alone the first output goes there
         const auto& r = c.range[(*c.s)(0x220) == 2 ? 1 : 0]; if (r.space == LOCAL) keep(LOCAL, r.begin); }
-    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin && !((late || fence) && &r == &first) && !(&r == &first && what & 1 && stays(c, r.begin, r.end - r.begin))) to_cpu(c, r.begin, r.end - r.begin);
+    for (auto& r : c.range) if (r.space == MAIN && r.end > r.begin && !((late || fence) && &r == &first) && !(&r == &first && stays(c, r.begin, r.end - r.begin, what & 1))) to_cpu(c, r.begin, r.end - r.begin);
     for (u32 m = c.unit_bound & ~c.unit_apart; m; m &= m - 1) { const u32 i = (u32)std::countr_zero(m); const Unit& u = c.unit[i]; bool apart = true; if (u.on) for (auto& r : c.range) if (u.info.space == r.space && u.info.offset < r.end && r.begin < u.info.offset + u.info.bytes) { apart = false; c.unit_bound &= ~(1u << i); } if (apart) c.unit_apart |= 1u << i; }      // it reads what it draws on: the next draw must see what this one did
 }
 static void changed_outside(Chip& c) { c.dirty |= TARGETS; c.unit_bound = 0; }          // memory or images may have changed: ask surfaces.cpp again about everything
@@ -707,7 +708,8 @@ void chip_before_label(State& s, bool counts) {
     if (!counts && !c.fences.empty()) { end_query(c); render_end(); for (auto& f : c.fences) if (!fence_goes(c, f.offset)) to_cpu(c, f.offset, f.bytes); c.fences.clear(); changed_outside(c); }
     if (!counts && !c.alone.empty()) alone_look(c);
     if (c.to_cpu.empty() || counts) { reads_done(); return; } end_query(c); render_end();
-    for (auto r : c.to_cpu) { write_back(MAIN, r.offset, r.bytes); chip_stats.written_back += r.bytes; changed_by_cpu(MAIN, r.offset, r.bytes); } reads_done(); c.to_cpu.clear(); chip_stats.syncs++; changed_outside(c);   // from here on that memory belongs to the CPU
+    static const double told_from = [] { const char* e = getenv("TMX_GIVEN_BACK"); return e ? atof(e) : 0.0; }(); static u32 told; const bool tell = told_from > 0 && (clock_now() - began) / 1e6 > told_from && told < 200; const u64 given = tell ? clock_now() : 0; if (tell) { std::string t; char b[64]; for (auto& r : c.to_cpu) { snprintf(b, sizeof b, " %X (%u KB)", r.offset, r.bytes >> 10); t += b; } told++; log("GIVEN BACK at a label:%s; last target %ux%u format %u, draw %llu", t.c_str(), s(0x200) >> 16, s(0x204) >> 16, s(0x208) & 31, chip_stats.draws); }      // TMX_GIVEN_BACK=SECONDS: from then on, 200 times, what the game's processors get back from the card, and how long that took
+    for (auto r : c.to_cpu) { write_back(MAIN, r.offset, r.bytes); chip_stats.written_back += r.bytes; changed_by_cpu(MAIN, r.offset, r.bytes); } reads_done(); c.to_cpu.clear(); chip_stats.syncs++; changed_outside(c); if (tell) log("  took %llu us", (unsigned long long)(clock_now() - given));   // from here on that memory belongs to the CPU
 }
 void chip_idle(State& s) {
     if (!chip) return; if (card_trouble.exchange(false)) wait_done(recording_number() - 1); if (!chip->fences.empty() || std::any_of(chip->alone.begin(), chip->alone.end(), [](auto& x) { return clock_now() - x.drawn >= CHIP_ALONE_REST; })) chip_before_label(s);      // wait_done: comes back if all is well, and otherwise says what happened, as for every wait
