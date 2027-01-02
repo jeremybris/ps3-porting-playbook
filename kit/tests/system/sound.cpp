@@ -231,7 +231,7 @@ static void adec_items(Ppu& c) {
 }
 // two channels without mix-down: only a port's first two are heard, also after another choice in between; with mix-down, or with more channels, all of them
 static void outputs(Ppu& c) {
-    u32 p = mem(16); auto choose = [&](u32 channels, u32 down) { memset(g + p, 0, 16); g[p] = (u8)channels; st32(g + p + 4, down); CHECK(!L(cellAudioOutConfigure, 0, p, 0, 0)); };
+    u32 p = mem(16); auto choose = [&](u32 channels, u32 down) { memset(g + p, 0, 16); g[p] = (u8)channels; st32(g + p + 4, down ? 0 : 1); st32(g + p + 12, down); CHECK(!L(cellAudioOutConfigure, 0, p, 0, 0)); memset(g + p, 0xEE, 16); CHECK(!L(cellAudioOutGetConfiguration, 0, p, 0)); CHECK(g[p] == channels && g[p + 1] == 0 && rd(p + 12) == down); };      // byte 4 is reserved
     CHECK(!L(cellAudioInit)); u32 port = open_port(c, 8, 8); Config f = config(c, port); CHECK(!L(cellAudioPortStart, port)); struct { u32 channels, down, heard; } k[] = { { 2, 0, 2 }, { 2, 1, 8 }, { 2, 0, 2 }, { 8, 0, 8 }, { 6, 0, 8 } };
     for (auto& t : k) {
         choose(t.channels, t.down); sleep_micros(12000); sound_tap = hear; for (int n = 0; n < 3; n++) { for (u32 b = 0; b < 8; b++) fill(f.at + b * 8192, 8, 1); sleep_micros(16000); } auto x = stop_hearing(); u32 loud = 0;

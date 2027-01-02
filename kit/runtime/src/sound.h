@@ -21,6 +21,7 @@ private:
 };
 void sound_matrix(u32 channels, u32 mask, float gain[][SOUND_CHANNELS]);   // one row for each channel of the device
 u32 sound_channels();                                                 // speakers of the PC as the game should mix for them: 2, 6 or 8
+extern std::atomic<u32> sound_down;                                   // the mix-down that the game asked for: 0 none, 1 to stereo, 2 to 5.1
 extern std::atomic<u32> sound_out;                                    // how many of a port's channels reach the console's output (cellAudioOutConfigure): the first ones
 extern std::atomic<void (*)(const float* block)> sound_tap;             // sees every mixed block, for recordings and tests
 void sound_set(bool on);                                              // while the game runs
