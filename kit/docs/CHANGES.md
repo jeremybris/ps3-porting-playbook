@@ -1,5 +1,11 @@
 # What changed in the kit
 
+## 2 January 2027: one SPU program that fills its local store no longer stops the comparison of all the others
+Written by an AI (Claude). `tests/spu/real.sh` puts random data where a program has nothing, and needs 32 KB free above 0x20000. At a program that leaves no such place every part ended with 2, without a word why, and nothing was compared, the programs before it neither.
+- Now only that program is left out, and the test names it: `NOT COMPARED NAME: it fills its local store ...`. It is not tested then. Its instructions still are, in `tests/spu/run.py`.
+- Tried with 22 programs of one game, one of them like that: before 0 entry points compared, now 3,914 of 4,467 (6.2 million instructions, AVX-512 or the best there is, and AVX2), no difference. There is no made-up program for this case.
+- **`tests/small/small_test.py` is right again** (2 of 23 checks failed since games without a disc are known): its made-up game with an update said `from = disc` beside a start on the hard disk, which now means a game that has no disc. It says `from = update` now, as INTERFACE.md asks.
+
 ## 1 January 2027: old test runs no longer fill the drive
 Written by an AI (Claude). On one PC with about 20 ports the folder had grown to 1.2 TB in two weeks; about half of it was `build/runs`. Each run started with an empty folder, so the game installed its data again (up to 3 GB), filled its temporary drive again and made a new driver store (0.4 to 0.6 GB), pictures were stored without compression, and nothing was ever removed.
 - **`tools/disk.py`**, started by `tools/run_queue.py` after a run, at most once an hour and for half a minute. Runs in which nothing has changed for 6 hours lose what the next start makes again (`dev_hdd1`, `pipelines`, installed files of 8 MB and more). If the runs of a port that are not kept are still above 15 GB together, the oldest lose their pictures and recordings too. Logs, notes, settings and saves always stay. A run stays whole if it has `keep.txt` (`disk.py keep NAME "why"`), if it left a hang, a crash or a line `STOPPED:` in its log (other than the end of its time), or if a script, test or note names it as `runs/NAME`. Links are never followed. `TMX_DISK=off` turns it off, `TMX_DISK_LIMIT=GB` sets another limit.
