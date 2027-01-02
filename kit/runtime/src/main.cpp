@@ -46,7 +46,7 @@ extern "C" int __llvm_profile_write_file(void); static const bool profile_kept =
 #include <tuple>
 namespace tmx {
 static std::mutex count_lock; static std::map<std::tuple<const char*, u32, u32>, u64> gave_up;
-void spu_count(const SpuProgram& p, u32 pc) { const u32 why = spu_count_why; std::lock_guard l(count_lock); gave_up[{ p.name, pc, why }]++; }
+void spu_count(const SpuProgram& p, u32 pc) { const u32 why = spu_count_why; spu_count_why = 0; std::lock_guard l(count_lock); gave_up[{ p.name, pc, why }]++; }
 static const bool counts_kept = [] { CreateThread(nullptr, 0, [](void*) -> DWORD { const char* name = getenv("TMX_SPU_COUNT_FILE"); if (!name) name = "spu_count.txt"; for (;;) {
     Sleep(15000); const std::string next = std::string(name) + ".new"; FILE* f = fopen(next.c_str(), "w"); if (!f) continue;
     for (SpuSize* q = __atomic_load_n(&spu_sizes, __ATOMIC_ACQUIRE); q; q = q->next) { fprintf(f, "size;%s;%X;%u;", q->program, q->pc, q->r); for (u32 i = 0; i < 64; i++) if (q->n[i]) fprintf(f, "%d:%u ", (int)i * 4 - 123, q->n[i]); fputc('\n', f); }

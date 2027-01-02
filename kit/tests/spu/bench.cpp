@@ -24,8 +24,8 @@ bool spu_event_due(Spu&, bool) { return false; }
 u32 spu_stop(Spu&, u8* ls, u32, u32 next) { word(); word(); moves(ls); return next; }
 static Spu c;
 #ifdef TMX_SPU_COUNT
-struct Odd { const char* p; u32 pc, bias; u64 n; }; static std::vector<Odd> odds; extern u32 spu_count_why;
-void spu_count(const SpuProgram& p, u32 pc) { u32 x = pc - (p.relocatable ? c.bias : 0); for (Odd& o : odds) if (o.p == p.name && o.pc == x && o.bias == spu_count_why) { spu_count_why = 0; o.n++; return; } odds.push_back({ p.name, x, spu_count_why, 1 }); spu_count_why = 0; }
+struct Odd { const char* p; u32 pc, bias; u64 n; }; static std::vector<Odd> odds; extern thread_local u32 spu_count_why;
+void spu_count(const SpuProgram& p, u32 pc) { const u32 x = pc; for (Odd& o : odds) if (o.p == p.name && o.pc == x && o.bias == spu_count_why) { spu_count_why = 0; o.n++; return; } odds.push_back({ p.name, x, spu_count_why, 1 }); spu_count_why = 0; }
 #endif
 void spu_bad(Spu&, u32 pc, const char* what) { (void)what; off("bad", pc); }
 }

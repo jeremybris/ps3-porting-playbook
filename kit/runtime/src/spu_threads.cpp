@@ -480,7 +480,7 @@ static void end_thread(SpuThread& t) {                                // by the 
 static void tell_to_die(Group& o, SpuThread* but) { for (u32 i = 0; i < 8; i++) if (o.t[i] && o.t[i] != but) { o.t[i]->dying = true; poke(*o.t[i]); } }
 static DWORD WINAPI spu_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
-    SpuThread& t = *(SpuThread*)p; mine = &t; wchar_t w[48]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); place_thread(true); place_own(strncmp(t.name, "raw", 3) ? t.name : nullptr); heavy_thread(!strncmp(t.name, "SPU", 3) ? 1 + atoi(t.name + 3) : 1);
+    SpuThread& t = *(SpuThread*)p; mine = &t; wchar_t w[48]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); place_thread(true); place_own(strncmp(t.name, "raw", 3) ? t.name : nullptr); { const char* n = strstr(t.name, "SPU"); heavy_thread(1 + (n ? atoi(n + 3) : 0)); }      // "SPU3 ..." and "raw SPU 3"
     // TMX_SPU_FIRST=1: these threads before all others. They wake sooner then (16 to 25 us instead of 50, 4 threads), but push aside the main and the drawing thread: a picture took 10.5 instead of 9.6 ms
     { const char* e = getenv("TMX_SPU_FIRST"); if (e && *e == '1') SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); }
     spu::enter_spu_float_mode(); spu_run(t.c, t.ls, t.entry, kSpuExit); end_thread(t); return 0;

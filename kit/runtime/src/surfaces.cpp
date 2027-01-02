@@ -703,7 +703,7 @@ static void memory_changed(const Place& p) {                          // rows of
     after_memory(p);
 }
 void changed_by_cpu(Space space, u32 offset, u32 bytes) { if (!memory || !bytes) return; if (!exact) for (Surface* s : surfaces) if (s->space == space && s->offset < (u64)offset + bytes && offset < last(*s)) check(*s, offset, (u64)offset + bytes); memory_changed(place(space, offset, bytes, bytes, 1, 1)); }
-void cpu_will_change(Space space, u32 offset, u32 bytes) { if (space == MAIN) reads_done(), fences_written(offset, (u64)offset + bytes); if (memory && bytes) { ask(); if (exact && space == LOCAL && !nobody_looks(offset, (u64)offset + bytes) && images_near(place(space, offset, bytes, bytes, 1, 1))) look(LOCAL, offset, (u64)offset + bytes); } }
+void cpu_will_change(Space space, u32 offset, u32 bytes) { if (space == MAIN) reads_done(), fences_written(offset, (u64)offset + bytes); if (memory && bytes) { ask(); if (exact && space == LOCAL && !nobody_looks(offset, (u64)offset + bytes) && images_near(place(space, offset, bytes, bytes, 1, 1))) { ask_part(LOCAL, offset, (u64)offset + bytes); look(LOCAL, offset, (u64)offset + bytes); } } }      // the whole images too: changed_by_cpu makes new sums for all of them
 void memory_may_have_changed() { direct_check(); epoch++; texture_epoch++; if (exact) { doubt = rest_open = false; look_all(); mirror_late = true; } for (Surface* s : surfaces) check(*s); }      // all at once: later a word may have been changed by the queue as well, and nobody could tell
 void memory_after_wait() {                                             // the same after a label or a gate, and only what is used is looked at if there are many of them
 #ifdef __linux__

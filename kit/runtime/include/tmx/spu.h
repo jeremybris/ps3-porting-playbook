@@ -554,8 +554,8 @@ TM_INLINE u32 spu_call(Spu& c, u8* __restrict ls, SpuFn* f, u32 pc) { // too dee
 TM_INLINE u32 spu_call_at(Spu& c, u8* __restrict ls, const SpuProgram& p, u32 bias, u32 pc, u32 back) { SpuFn* f = spu_find(p, bias, pc); return f ? spu_call(c, ls, f, pc) : spu_call_outside(c, ls, pc, back); }
 #ifdef TMX_SPU_COUNT                                                        // for tests: how often the quick version of a function gives up, and where
 void spu_count(const SpuProgram& p, u32 pc);
-extern u32 spu_count_why;
-#define SPU_COUNT(p, pc) spu_count(p, pc);
+extern thread_local u32 spu_count_why;
+#define SPU_COUNT(p, pc) spu_count(p, pc - (p.relocatable ? c.bias : 0));      // the address in the program, wherever it was loaded
 struct SpuSite { const char *program, *who; u32 r; u64 n, huge; SpuSite* next; }; extern SpuSite* spu_sites;
 struct SpuSize { const char* program; u32 pc, r; u32 n[64]; SpuSize* next; bool in; }; extern SpuSize* spu_sizes;
 template <class T> void spu_listed(T*& list, T& q) { q.next = __atomic_load_n(&list, __ATOMIC_ACQUIRE); while (!__atomic_compare_exchange_n(&list, &q.next, &q, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {} }      // several SPUs come here at once: each place gets into the list one time

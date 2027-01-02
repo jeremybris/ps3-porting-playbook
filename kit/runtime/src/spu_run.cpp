@@ -63,7 +63,7 @@ u32 spu_run(Spu& c, u8* ls, u32 pc, u32 until) {
 }
 u32 spu_interrupt(Spu& c, u32 next, bool window) { if (!c.int_enabled || !spu_event_due(c, window)) return next; c.srr0 = next; c.int_enabled = false; return 0; }
 #ifdef TMX_SPU_COUNT
-u32 spu_count_why; SpuSite* spu_sites; SpuHit* spu_hits; SpuSize* spu_sizes;                                                          // the register that was not as expected, and what about it
+thread_local u32 spu_count_why; SpuSite* spu_sites; SpuHit* spu_hits; SpuSize* spu_sizes;                                                          // the register that was not as expected, and what about it
 #define NO(k) { spu_count_why = n.r << 4 | k; return false; }
 #else
 #define NO(k) return false;

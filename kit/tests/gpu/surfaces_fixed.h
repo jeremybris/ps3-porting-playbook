@@ -251,9 +251,13 @@ static void unwatched_test() {
             CHECK(!bad, "parts: a page written over a picture, way %u, time %u: %u words wrong", way, again, bad);
         }
     }
+    // the CPU writes a line of a picture whose lines have gaps, then a wait, then the chip writes a few words by itself into a gap elsewhere: new sums are made for the whole picture then, and the CPU's line has to be found before that
+    for (u32 old = 0; old < 2; old++) { for (u32 i = 0; i < 0x20000 / 4; i++) ((u32*)(memory.base[0] + place))[i] = i; memory_may_have_changed(); CHECK(copy(LOCAL, from, 1024, LOCAL, place, 2048, 1024, 64), "copy"); drawn(bind_one(kinds[0], LOCAL, place, 2048, 256, 64)); submit(); memory_may_have_changed();
+      u32* m = (u32*)(memory.base[0] + place); const u32 line = 41 * 512, gap = place + 3 * 2048 + 1024 + 64; for (u32 i = 0; i < 256; i++) m[line + i] = 0x12345678; if (old) memory_may_have_changed(); else memory_after_wait(); cpu_will_change(LOCAL, gap, 16); words(LOCAL, gap, 4, [](u32 i) { return i + 1; }); changed_by_cpu(LOCAL, gap, 16);
+      write_back(LOCAL, place, 0x20000); u32 lost = 0, bad = 0; for (u32 i = 0; i < 256; i++) lost += m[line + i] != 0x12345678; for (u32 y = 0; y < 64; y++) if (y != 41 && y != 40 /* the same page: memory tells pages, not lines; the old way too */) for (u32 x = 0; x < 256; x++) bad += _byteswap_ulong(m[y * 512 + x]) != noise(y * 256 + x); CHECK(!lost && !bad, "parts: the chip wrote beside a line of the CPU: %u words of the line are lost, %u of the picture are wrong", lost, bad); place += 0x100000; }
     // as in 3: the same thing was loaded again over a picture of 66 lines. Only its last two lines, in the next 64 KB, are looked at: that page alone has the old sum, and only the page before it tells that it was loaded anew
     { u8* m = memory.base[0] + place; auto load = [&] { for (u32 i = 0; i < 0x14000 / 4; i++) ((u32*)m)[i] = i * 77 + 5; }; load(); memory_may_have_changed(); CHECK(copy(LOCAL, from, 1024, LOCAL, place, 1024, 1024, 66), "copy"); submit(); load(); memory_after_wait();
       TextureInfo t = plain_texture(0x85, LOCAL, place + 0x10000, 1024, 256, 2); CHECK(sees(t, 9, 1) && sees(t, 200, 0), "parts: the last lines of a picture over which the same thing was loaded again are the old picture"); place += 0x100000; }
-    ask_parts = -1;
+    ask_parts = 0;
 }
 static void sync_test() { VkBufferCopy c{ 0, 1024, 512 }; vkCmdCopyBuffer(commands(), seen, seen, 1, &c); c = { 1024, 4096, 512 }; vkCmdCopyBuffer(commands(), seen, seen, 1, &c); wait_done(submit()); CHECK(validation_messages == 1, "the validation layer does not see a missing barrier"); }
