@@ -18,7 +18,7 @@ def sfo(title_id):                                                     # a PARAM
 def shader(first):                                                    # the smallest fragment program that counts as one, in the middle of other bytes
     return b'\x7fELF' + b'x' * 77 + b'CGB\0' + bytes(4) + struct.pack('>H', 16) + b'\x01\x03' + bytes(20) + bytes([first]) + bytes(15) + b'y' * 40
 def games(t):
-    update = good.replace('start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN', 'start = /dev_hdd0/game/ABCD12345/USRDIR/EBOOT.BIN') + '[update]\nversion = 01.23\n'; two = good.replace('USRDIR/sea.self\n', 'USRDIR/deep/sea.self\n', 1); assert two != good; second = list(re.finditer(r'(?m)^\[program \w+\]', good))[1].start(); one = good[:second] + good[good.index('\n[', second) + 1:]
+    update = good.replace('start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN', 'start = /dev_hdd0/game/ABCD12345/USRDIR/EBOOT.BIN').replace('from = disc PS3_GAME/USRDIR/EBOOT.BIN', 'from = update USRDIR/EBOOT.BIN') + '[update]\nversion = 01.23\n'; assert 'from = update USRDIR/EBOOT.BIN' in update; two = good.replace('USRDIR/sea.self\n', 'USRDIR/deep/sea.self\n', 1); assert two != good; second = list(re.finditer(r'(?m)^\[program \w+\]', good))[1].start(); one = good[:second] + good[good.index('\n[', second) + 1:]
     for name, text, natives in (('update', update, 1), ('without', good, 0), ('two', two, 0), ('one', one, 0)):
         d = t / name; d.mkdir(); text = text.replace('[spu]\n', '[spu]\nnatives = natives.txt\n') if natives else text
         for f, x in (('game.txt', text), ('hooks_sea.txt', '1\n2 ; b\n'), ('patches_sea.txt', '3 x\n'), ('states_sea.inc', ''), ('natives.txt', f'a.bin {"0" * 40} 10 spu_one changes 5 reads 6\n')): (d / f).write_text(x, 'utf8')
