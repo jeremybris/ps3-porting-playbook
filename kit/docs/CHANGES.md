@@ -1,12 +1,14 @@
 # What changed in the kit
 
-## 31 December 2026: PAMF films, buttons that the player moves, and overlays of SPU programs
-Written by an AI (Claude), for a game of 2008. Not in `main` yet: this is the state that the port was released with.
+## 2 January 2027: PAMF films, buttons that the player moves, and overlays of SPU programs
+Written by an AI (Claude), for a game of 2008. Version 0.1.0 of that port was released with this beside `main`.
 - **cellSail plays PAMF** (`sail_pamf.h`, `sail.cpp`): MPEG-2 pictures by `mpeg2.cpp`, one or two tracks of ATRAC3plus by FFmpeg if the player has put it beside the program (`TMX_FFMPEG` or the folder `ffmpeg`), otherwise silence of the same length. The older `cellSailPlayerInitialize`, pictures as Y, U, V, `GetFrame2`. Test `pamf` with a film of one's own disc (`TMX_TEST_PAMF`).
 - **`game.keys_go`**: the player has moved the buttons in the game's own menu; the keys of `own_keys` keep their job.
-- **`overlays.cpp`** (cellOvis): the image of the overlay pieces. No game has used it yet.
+- **`overlays.cpp`** (cellOvis): the image of the overlay pieces. No game has used it yet: a game whose `game.txt` names `libsre` gets Sony's own, which is in that library. Both names stand in `tools/nid/names.txt`.
 - **When keyboard and controller share again** (`keyboard_shares` from off to on), the controllers move up to the keyboard's place without gaps (`shares_again`); before, they stayed where they were until plugged in anew. Whoever is in a game for two keeps their place until that player has left for two seconds, or nobody has played for ten. Test `twin`.
 - `TMX_PRESS`: `p2.out` pulls the second made-up controller out, once in a run.
+- **An update that no setup can use** (`other_program` in `brought.cpp`): a port without `[update]` and without `game_update.txt` told the player that it has to be made again with the update, which nobody but its makers can do. Since RPCS3's hard disk is looked at, everybody with an updated game there would read that. Now it says that nothing has to be done, and names the folder for a DLC that lies beside it.
+- **Measured in a second game: the mix-down of 1 January.** In 50 seconds of a mission 40 to 80 % of what is on the middle channel was on neither left nor right, so it was lost before, in play as well as in films; for eight seconds that was a passage in the range of speech, louder than left and right. With all channels the stereo sound is 5 dB louder, its loudest point 0.64 of 1, and channels 4 and 5 hold no later copies. Measured, not listened to. How: `TMX_SOUND_FILE`, and channel 2 against 0 and 1, half a second at a time.
 
 ## 1 January 2027: old test runs no longer fill the drive
 Written by an AI (Claude). On one PC with about 20 ports the folder had grown to 1.2 TB in two weeks; about half of it was `build/runs`. Each run started with an empty folder, so the game installed its data again (up to 3 GB), filled its temporary drive again and made a new driver store (0.4 to 0.6 GB), pictures were stored without compression, and nothing was ever removed.
