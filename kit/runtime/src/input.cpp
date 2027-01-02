@@ -236,7 +236,10 @@ void read(uint32_t port, Pad& o) {
     if (pad) { static const int kFrom[4] = { 2, 3, 0, 1 }; for (int i = 0; i < 4; i++) o.stick[i] = pad_stick(pad->axis[kFrom[config.swap_sticks ? i ^ 2 : i]]); }
     static const uint8_t kWay[4] = { RX_MINUS, RY_MINUS, LX_MINUS, LY_MINUS };                // both ways at once is the middle
     for (int i = 0; i < 4; i++) { int a = way[kWay[i]], b = way[kWay[i] + 1]; if (a || b) o.stick[i] = (uint8_t)std::clamp((255 + b - a + 1) / 2, 0, 255); }
-    if (pad && pad->motion_seen && config.motion) { auto g = [](float v) { return (uint16_t)std::clamp((int)std::lround(512 + v * (113 / 9.80665f)), 0, 1023); }; o.motion[0] = g(pad->accel[0]); o.motion[1] = g(-pad->accel[1]); }
+    // All four as a DualShock 3 gives them on the console: 113 steps for the weight of the earth, 123 for a quarter turn in a second, each the other way round than SDL has it (CONTROLLERS.md says where that is known from). A DualShock 3 itself does not tell SDL how fast it turns
+    const bool dashes = used_here(T_DASH);                            // the game with the dash has its made-up fall on z and only that: a real one beside it would be a second dash
+    if (pad && pad->motion_seen && config.motion) { auto steps = [](float v) { return (uint16_t)std::clamp((int)std::lround(512 - v), 0, 1023); }; for (int i = 0; i < 3; i++) if (i < 2 || !dashes) o.motion[i] = steps(pad->accel[i] * (113 / 9.80665f)); o.motion[3] = steps(pad->gyro[1] * (123 / 1.5707963f)); }
+    if (me.dash && !dashes) me.dash = 0;
     if (me.dash) { static const uint16_t kFall[7] = { 0, 512, 480, 420, 340, 260, 260 }; o.motion[2] = kFall[me.dash--]; }
     if (pad) memset(pad->peak, 0, sizeof pad->peak);
     if (keyboard) { for (int c = 0; c < CODES_KEYS; c++) if (c != WHEEL_UP && c != WHEEL_DOWN) keys.taps[c] = 0; if (w != IN_AIM) keys.dx = keys.dy = 0; }      // take_mouse has them there, as late as possible

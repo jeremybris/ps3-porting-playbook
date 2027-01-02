@@ -32,7 +32,7 @@ Words used here: **PPU** is the PS3's main processor, **SPUs** are its helper pr
 | Step | In `kit/` | Still your work |
 |---|---|---|
 | 0 | `tools/scan`: survey of the program, SPU programs, raw SPU use | the judgement |
-| 1 | `template`, `tools/run_queue.py` | your folders and rules |
+| 1 | `template`, `tools/run_queue.py`, `tools/disk.py` (old test runs do not fill the drive) | your folders and rules |
 | 2 | `tools/game_file.py` checks `game.txt`; the setup finds and checks copies | the list of your game's files |
 | 3 | `tools/ppu`, `tools/spu`, `tools/translate_game.py`, tests of every instruction | new instruction forms |
 | 4 | `runtime`: memory, threads, files, SPUs, sound, saves, films, offline answers | the calls your game needs that nobody has written |
@@ -106,11 +106,11 @@ Do this before promising anything. It only reads files. Survey several candidate
 
 ## 2. Bring in the game
 
-1. Copy disc and update, compare names and sizes.
+1. Copy disc and update, compare names and sizes. A disc image packed as `.chd` is unpacked with `python kit/tools/chd_to_iso.py IN.chd OUT.iso`, which also checks every byte against the sum in it.
 2. **Unpack every archive once and check every block.** Our copy had 16 damaged bytes in one level file, and that level could not load.
 3. The player's own RPCS3 decrypts the player's own files. No keys in the project, ever.
 4. Note edition, update and SHA-1 of every program. The setup checks exactly these later.
-5. Decide which version you build: addresses hold for one edition and one update only. **Look into the folder `updates or DLC` and ask the user first:** an update that changes the program has to be in from the beginning (`[update]` in `game.txt`), DLC can come later.
+5. Decide which version you build: addresses hold for one edition and one update only. **Look into the folder `updates or DLC` and into `dev_hdd0/game/TITLE_ID` of the user's RPCS3, and ask the user first:** an update that changes the program has to be in from the beginning (`[update]` in `game.txt`), DLC can come later. A game of the PlayStation Store has no disc: it lies in `dev_hdd0/game/TITLE_ID` as a whole, with its updates and DLC in the same folder (`from = disc USRDIR/EBOOT.BIN` and `start = /dev_hdd0/game/TITLE_ID/...`, see INTERFACE.md).
 
 **Done when:** a list of all files with sizes and hashes, and "all archives whole" or a list of damaged blocks.
 **Test:** change a byte on purpose. The check must find it.
@@ -152,6 +152,7 @@ Order in the first game: memory, threads, locks, files, module loading, graphics
 **From the first day:** waiting as a part of its own with a Windows and a Linux side; a watcher that dumps a game that stands still; a log line for every SPU rest over 20 ms.
 
 **What went wrong:** nearly all of our hardest faults were here. See [LESSONS.md, section 4](LESSONS.md#4-the-games-threads-against-ours).
+- **Interrupt the first copy.** Many games copy files to the hard disk at their first start. Close the game in the middle of it and start it again: the game may call its data broken and stop, at every start from then on (cellGameDataExitBroken). The runtime now answers that like the console's own advice: it deletes the copies and asks the game once more (`game_data_check` in `services.cpp`, test `gamedatacheck`). It leaves saves, the game's own files and folders with an installed update alone, and it does this for cellGameDataCheckCreate(2) only. `TMX_SLOW_READ=MS` makes the copy slow enough to hit a chosen moment; end the program when the folder has reached a size, not after a time. Try at least three moments: only the small files there, in the middle of the largest, in the middle of a later one.
 
 ## 5. Steering and recording, before the renderer
 
@@ -188,7 +189,7 @@ Every level and mode, winning, losing, dying, saving, loading, films, options, s
 A one-minute tour of each level is a good start but proves little. In the second game every level had been toured and called fine. A program that really played them then got stuck in one: some opponents had ended up outside the level, and the game waited for them. See [LESSONS.md, section 8](LESSONS.md#8-a-program-that-plays-the-game).
 
 - **Sound:** record the output and compare it with the source.
-- **Saves:** write through a second file, so that a crash can't destroy one. Test closing the window while saving.
+- **Saves:** write through a second file, so that a crash can't destroy one. Test closing the window while saving. A game may hear of the closing and end itself in half a second while its other thread still writes: `sys_process_exit` waits for that (`saves_finish`).
 
 **Done when:** a list of all levels and modes, each with "played, pictures looked at" or "not reached".
 
@@ -222,7 +223,27 @@ In the first game a frame of 52.5 ms was one row of SPU stages, 40 ms of it on t
 1. Slow one of them down on purpose: `TMX_SLOW_DRAW=NS` makes each draw so many nanoseconds longer. Then make the game's main thread longer by the same time. If **both** make the frame longer, they work one after the other, and no work on either alone helps much. Our second game was like that: its main thread waited for the answers of the last frame's visibility tests. Using the last answer and asking again at once brought 7.79 ms to 6.19 ms per frame (`marked`, `asked` and `reported` in `kit/runtime/src/game.h`).
 2. Measure one game alone, at the rate it will be played, and write down the card's state (`nvidia-smi`: pstate, memory clock). A strong card with little to do saves power, and then everything the drawing thread writes into the card's own memory takes about twice as long. `TMX_RING=ram` keeps the vertices in the PC's memory instead: 7.5 ms to 4.6 ms of drawing in one place. Several test games at once keep the card awake and hide this.
 3. `TMX_SKIP_DRAW=SECONDS` stops drawing after that time and shows the most that can be won on that side.
+4. **Look for waits for the card before you look at the card.** They are the cheapest thing to win: one game went from about 42 to about 94 pictures a second (single runs, on different tracks) and draws the same pictures.
+   - `TMX_STATS=1` writes a line every 300 pictures: "a flip takes 23 ms: ... works 21; ... waits for the chip 3600" means 12 waits in every picture. If the card itself needs only 4 to 5 ms, the drawing thread stands still most of the time.
+   - `TMX_STORES=PICTURE` (a number of a picture in the middle of play) names every picture that is fetched back from then on, the one it was fetched for, and how long that took. The same few places come back in every picture.
+   - Small pictures of other shapes in the same graphics memory: `gpu::scratch_memory`. A tiny picture in main memory that the processor reads: `gpu::late_pixels`. What each asks of the game stands in `kit/docs/INTERFACE.md`, under "Places that the game names". Read in the game's code who else uses that memory before you name it.
+   - Look in more than one kind of level. Ours had a further picture at a lower address that came up in stadiums only, and there 3 ms a picture were left until the range began lower.
+   - Record frames (`TMX_CAPTURE`) in each kind of level and compare the pictures with the switch on and off. They have to be the same.
+   - The same lines name the images made for textures, those used again, and "waits for a free list of commands". Sixteen lists go round. If one has to be waited for, the card is usually sixteen submissions behind and is the limit itself.
+5. **Try the switches that need no code.** They are off unless somebody asks for them, on every PC: nothing looks at the number of cores. Together they brought one game from 61 to 99 pictures a second.
+   - `TMX_RELAY=1`: a second thread talks to the graphics driver. `TMX_RELAY_SHOW=1`: it shows the pictures too, only together with the first.
+   - `TMX_RING=ram`: see point 2.
+   - `TMX_ANSWERS=1`: only for a game that waits for the card's visibility counts itself.
+   - `TMX_DIRECT=1`: the card reads the game's memory itself. A card was once lost in a run with it and nobody knows why, so keep it only if it clearly helps and long play stays clean.
+   - `TMX_ABOVE=1` is hardly needed any more: with more than 8 processors the game goes before ordinary programs by itself. With fewer, try whether it helps.
 
+   Measure each one alone first, by setting it in the environment. What helps goes into `game.txt`, one line each, and then holds at every start of the packed program:
+
+       [start]
+       set = TMX_RELAY 1
+       set = TMX_RELAY_SHOW 1
+
+   What stands in the environment still wins (`TMX_RELAY=0`). `build/runtime/tmx.exe` started directly doesn't read these lines, so set the variables yourself when you test with it. The log says "a second thread records and sends the commands" when the relay is at work.
 
 In the order that helped us:
 1. Quicker translated SPU code: registers in variables, ordinary floats assumed and checked. 2.4 times faster with AVX2, 3.1 times with AVX-512.
@@ -275,6 +296,7 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 | Things that a short frame falls through | an age of 0 stopped the game above 60 FPS |
 | The step of the physics | give it the real time, not a smoothed one |
 | Loading that waits N frames instead of for the chip | pink textures |
+| "Is all loaded?" asked after N frames | asked too early nothing has been asked for yet, so the answer is yes: behind a loading screen the player fell through a world that was not there |
 | Loading that does one piece per frame | a limit of 30 in a game that runs at up to 60: the start took 42 s instead of 15. Lift the limit while the game loads, and time the start at every rate you offer |
 | Memory used again after N frames while a job may still read it | a rare freeze |
 | Recorded input or movement, one entry per frame | a scripted scene that is over after a quarter of the time |
@@ -299,6 +321,8 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 In our first game it read 1.49 million changing values: 774 went steadily by time, 287 only count frames, and none was left to look at. It doesn't see what moves only while something happens, so take samples during the same automatic play as well.
 
 **Look here first:** opponents that look for targets once per frame, damage by touch, fire rates, and SPU jobs that receive a time step. Still open in our first game: at 144 FPS the player probably takes about 30 % more damage a minute than at 30 (measured +30 ± 16 %, cause not known).
+
+**Patience counted in pictures.** Look for loading code that gives something up after a number of turns, one turn in each picture. Mercenaries 2 gives up a piece of ground after 32 pictures, which is 1.07 s on the console and 0.27 s at 120, and never asks for it again: the player falls through the world, and only on other people's PCs. Count such turns in real time. To see it on a fast PC: `TMX_SLOW_READ=MS@SECONDS` makes each read of the disc longer from that second on. Start it after the menus. Then move the player quickly over the map and log whether there is ground below. Look also whether the game has a net for a player below the world; often it has one only for things.
 
 ## 12. Controllers, keyboard, button pictures
 

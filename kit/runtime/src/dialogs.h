@@ -39,6 +39,7 @@ struct Notice { std::string text; u32 colour; u64 until; std::shared_ptr<const t
 void player_start(bool window);                                       // player.cpp; before the window opens
 void pointer_allowed(bool x);                                         // the setting [picture] pointer, while the game runs
 bool saves_running();                                                 // saves.cpp: a saved game is being read or written
+void saves_finish();                                                  // saves.cpp: waits for that before the program ends
 
 void at_check_callback(std::function<void(Ppu&)> f);                  // runs f on the thread of the next cellSysutilCheckCallback
 void run_system_calls(Ppu& c);                                        // called by cellSysutilCheckCallback (services.cpp)

@@ -28,7 +28,7 @@ struct SoundPort { bool begun = false; u64 missing = 0; u32 state = CLOSED, chan
 static SRWLOCK lock = SRWLOCK_INIT; struct Guard { Guard() { AcquireSRWLockExclusive(&lock); } ~Guard() { ReleaseSRWLockExclusive(&lock); } };
 static bool ready, output_on; static SoundPort ports[PORTS]; static u32 indices; static std::vector<std::pair<u64, u32>> queues; static SoundBridge bridge; static SoundReport report_{};   // queues: key and number
 
-std::atomic<void (*)(const float*)> sound_tap; std::atomic<u32> sound_out{ SOUND_CHANNELS };
+std::atomic<void (*)(const float*)> sound_tap; std::atomic<u32> sound_out{ SOUND_CHANNELS }, sound_down;
 
 // ---- the clock
 static void take(const SoundPort& p, float* mix) {                    // adds the block at the read index
@@ -163,7 +163,8 @@ static void shutter(float* out, u32 frames, u32 n) {
     int at = click; for (u32 i = 0; i < frames && at >= 0; i++, out += n) { static u32 dice = 1; static float low; dice = dice * 1664525u + 1013904223u; const float noise = (float)(s32)dice / 2147483648.f; low += (noise - low) * .35f; float x = 0; for (int k : { 0, 3600 }) if (const int t = at - k; t >= 0) x += low * std::exp(-(float)t / (k ? 520.f : 300.f)) * std::min((float)t / 24, 1.f); for (u32 c = 0; c < std::min(n, 2u); c++) out[c] = std::clamp(out[c] + x * .3f, -1.f, 1.f); if (++at > 9600) at = -1; } click = at;
 }
 static void speak(const float* in, float* out, u32 frames, u32 n, const float (*gain)[SOUND_CHANNELS]) {
-    static NightMode night; float* const first = out; for (u32 i = 0; i < frames; i++, in += SOUND_CHANNELS) for (u32 c = 0; c < n; c++) { float x = 0; for (u32 k = 0; k < SOUND_CHANNELS; k++) x += in[k] * gain[c][k]; *out++ = x; }
+    static NightMode night; float* const first = out; const bool low = sound_down != 1;      // a mix-down to stereo leaves the bass channel out; a speaker of its own (gain 1) still gets it
+    for (u32 i = 0; i < frames; i++, in += SOUND_CHANNELS) for (u32 c = 0; c < n; c++) { float x = 0; for (u32 k = 0; k < SOUND_CHANNELS; k++) if (k != 3 || low || gain[c][k] == 1) x += in[k] * gain[c][k]; *out++ = x; }
     night.process(first, frames, n, night_on); out = first; for (u32 i = 0; i < frames; i++, loud = std::clamp(loud + (sound_quiet || sound_paused || sound_off || late_test ? -1.0f : 1.0f) / 960, 0.0f, 1.0f)) for (u32 c = 0; c < n; c++, out++) *out = std::clamp(*out * loud, -1.0f, 1.0f); if (click >= 0 && !sound_quiet && !sound_off) shutter(first, frames, n);
 }
 #ifdef _WIN32

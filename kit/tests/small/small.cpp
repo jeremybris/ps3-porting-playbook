@@ -22,7 +22,7 @@ std::string string_at(u32 at, u32 max) { return std::string(text(g, at), strnlen
 static Service* services; Service::Service(const char* n, Native* fn, u32 k) : name(n), f(fn), number(k), next(services) { services = this; }
 Native* find_library(const char* n) { for (Service* s = services; s; s = s->next) if (s->number == ~0u && !strcmp(s->name, n)) return s->f; return nullptr; }
 Thread* thread_create(const char*, u32, u64, s32, u32, bool, std::function<void(Thread&)>) { return nullptr; } void thread_start(Thread*) {} u64 guest_call(Ppu&, u32, std::initializer_list<u64>) { return 0; }
-void net_callbacks(Ppu&) {} void run_system_calls(Ppu&) {} void load_program(const char*, Layout*) {} const char* library_name(u32) { return ""; }
+void net_callbacks(Ppu&) {} void run_system_calls(Ppu&) {} void load_program(const char*, Layout*) {} const char* library_name(u32) { return ""; } void join_variables(const std::vector<std::pair<std::string, std::string>>&) {} std::string net_player() { return {}; }
 Region library_memory{ 0x1000, 0x8000, 0x10, SRWLOCK_INIT, {} }; u32 Region::take(u32, u32, bool) { return 0; } u32 Region::give(u32) { return 0; }
 u32 listed; namespace gpu { u32 pipes_listed() { return listed; } HWND window() { return nullptr; } bool window_asked() { return false; } std::string window_where() { return {}; } } bool net_is_online() { return false; }
 }

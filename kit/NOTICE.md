@@ -11,6 +11,7 @@ The toolkit's own code (`kit/` and `features/`) is under the GPL-3.0 (`LICENSE`)
 | Anton (font) | `launcher/fonts` | SIL Open Font License 1.1, `launcher/fonts/Anton-OFL.txt` |
 | Inter (font) | `launcher/shared/ui/fonts_inter.cpp`, also in `../features/setup-and-configuration` | SIL Open Font License 1.1, in the head of the file |
 | Table of SPU opcodes for a test, from the Linux kernel (`arch/powerpc/xmon/spu-insns.h`, Copyright 2006 Free Software Foundation) | `tests/spu/opcodes.py` | GPL-2.0-or-later |
+| libchdr (reads disc images packed as `.chd`), with LZMA SDK, miniz, zstd and dr_flac | `third_party/libchdr` | BSD 3-Clause, MIT, MIT No Attribution, public domain: `README.md` there, all texts in `launcher/packaging/licenses/libchdr.txt` |
 | AMD FSR 3 (sources and shaders made from them) | `third_party/fsr3` | MIT, `LICENSE.txt` there |
 
 `runtime/src/connect` (the small connector for DLSS) is ours and free for everybody (0BSD).

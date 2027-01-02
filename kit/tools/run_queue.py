@@ -3,7 +3,8 @@
     python run_queue.py --build COMMAND ...           a build: no turn needed, runs at low priority
 After N minutes (8 unless given) the command and everything it started is ended: exit code 124, which is NOT a result. While the file `stop` lies in the queue's folder nothing new starts: put it there when you
 want the PC for yourself. The turn is an open file handle, so it is free again when this program ends, however it ends; the command it started is ended with it (Windows: everything the command started too; Linux: only the command itself).
-Whoever asks first when the turn is free gets it: waiting longer gives no right to be next. Folder: PORT_QUEUE, else .port-queue in your home folder: the same for all projects on a PC."""
+Whoever asks first when the turn is free gets it: waiting longer gives no right to be next. Folder: PORT_QUEUE, else .port-queue in your home folder: the same for all projects on a PC.
+After a run, started in the folder of a port, tools/disk.py clears what old test runs have left there (at most once an hour and for half a minute; TMX_DISK=off: not)."""
 import os, signal, subprocess, sys, time
 from pathlib import Path
 WINDOWS = os.name == 'nt'; HOME = Path(os.environ.get('PORT_QUEUE') or Path.home() / '.port-queue')
@@ -27,6 +28,22 @@ def tie(p):                                                             # Window
     return j
 def leave():                                                            # Linux: the same for the command itself
     import ctypes; ctypes.CDLL(None).prctl(1, signal.SIGKILL)
+def tidy():
+    try: sys.path.insert(0, str(Path(__file__).resolve().parent)); import disk; disk.after_a_run(waiting=oldest_waiting())
+    except BaseException as e:                                          # the run's own result must come through, also with Ctrl-C and when nobody reads what we say
+        try: print(f'(queue: old runs were not cleared: {e})', file=sys.stderr, flush=True)
+        except Exception: pass
+def oldest_waiting():                                                   # when the oldest of those that still wait has asked; None: nobody. Who waits holds its file open, so one that was ended does not count
+    at = []
+    for p in HOME.glob('waiting.*'):
+        try: t = p.stat().st_mtime; f = take(p)
+        except OSError: continue
+        if f:
+            f.close()
+            try: p.unlink()
+            except OSError: pass
+        else: at.append(t)
+    return min(at, default=None)
 def main():
     a = sys.argv[1:]; minutes = 8.0; build = False
     while a and a[0].startswith('--'):
@@ -36,11 +53,15 @@ def main():
     if not a: sys.exit(__doc__)
     if build: return subprocess.call(a, **({'creationflags': subprocess.IDLE_PRIORITY_CLASS} if WINDOWS else {'preexec_fn': lambda: os.nice(19)}))
     HOME.mkdir(parents=True, exist_ok=True); stop = HOME / 'stop'; said = False
+    ticket = HOME / f'waiting.{os.getpid()}'; mine = take(ticket)
     while True:
         turn = None if stop.exists() else take(HOME / 'turn.lock')
         if turn: break
         if not said: print('(queue: waiting' + (', the file "stop" is there)' if stop.exists() else ' for the run before)'), flush=True); said = True
         time.sleep(0.5)
+    if mine: mine.close()
+    try: ticket.unlink(missing_ok=True)
+    except OSError: pass
     p = subprocess.Popen(a, **({} if WINDOWS else {'start_new_session': True, 'preexec_fn': leave})); job = tie(p) if WINDOWS else None; limit = time.monotonic() + minutes * 60
     try:
         while p.poll() is None:
@@ -48,5 +69,8 @@ def main():
             time.sleep(0.1)
         return p.returncode
     except KeyboardInterrupt: end(p); return 130
-    finally: turn.close()
+    finally:
+        try:
+            if p.poll() is not None: tidy()                             # still our turn, so it disturbs no run that measures time
+        finally: turn.close()
 if __name__ == '__main__': sys.exit(main())

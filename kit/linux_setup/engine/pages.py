@@ -150,13 +150,13 @@ class Pages:
             if p != at: add('> ' + desk.label(p)[:1].upper() + desk.label(p)[1:], p, desk.shown(p))
         try: E = sorted((e for e in os.scandir(at) if not e.name.startswith('.')), key=lambda e: (not e.is_dir(), e.name.lower()))
         except OSError: E = []
-        fits = dict(game=('.iso',), rpcs3=('.appimage',), system=('.pup',), update=('.pkg',)).get(why, ())
+        fits = dict(game=('.iso', '.chd'), rpcs3=('.appimage',), system=('.pup',), update=('.pkg',)).get(why, ())
         for e in E[:600]:
             try:
                 if e.is_dir(): add(e.name + '/', Path(e.path))
                 elif e.name.lower().endswith(fits) and fits: add(e.name, Path(e.path), size(e.stat().st_size))
             except OSError: pass
-        T = dict(folder=_('In which folder are your files?'), to=_('Where shall the game go?'), game=_('Choose your copy of the game: an .iso, or the folder that holds PS3_GAME'), rpcs3=_('Choose RPCS3 for Linux (.AppImage)'), system=_('Choose the PS3 system software (PS3UPDAT.PUP)'), update=_('Choose the folder with the update'))[why]
+        T = dict(folder=_('In which folder are your files?'), to=_('Where shall the game go?'), game=_('Choose your copy of the game: an .iso or .chd, or the folder that holds PS3_GAME'), rpcs3=_('Choose RPCS3 for Linux (.AppImage)'), system=_('Choose the PS3 system software (PS3UPDAT.PUP)'), update=_('Choose the folder with the update'))[why]
         self.show('browse:' + str(at), I, [('main', _('Back'), False, True), ('take', _('Install here') if why == 'to' else _('This folder'), True, why not in ('rpcs3', 'system'))], 'main', f'{T}\n{desk.shown(at)}', 'go0' if self.list else 'take')
     def take(self, p):
         s = self.s; p = Path(p); why = self.why

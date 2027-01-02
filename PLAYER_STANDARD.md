@@ -23,7 +23,7 @@ It is your list now. Change this file to fit your project, and the checklist fol
 8. **The game's own trophies** with their names, pictures and conditions, read from the player's own copy, shown in the game and handed to RecompLauncher. If the game had none, decide early what counts instead.
 9. **Settings and saves always survive** an update, a repair and a new setup. The game keeps older copies of its saves to go back to.
 10. **Saved games lie where Windows keeps them:** in "Saved Games" of the player's own user folder, in a folder with the game's name. Windows is asked where that is, and it is made if it is missing. What an older version has saved elsewhere is copied there once. Only an installation that RecompLauncher has set up or started keeps them in the folder it gives, because it backs up nothing else.
-11. **A folder `updates or DLC` beside the program:** packages (.pkg) and unpacked folders that the player puts there are added to the game at the next start, each one once. What cannot be added is said in plain words, and the game starts as it was.
+11. **A folder `updates or DLC` beside the program:** packages (.pkg) and unpacked folders that the player puts there are added to the game at the next start, each one once. What cannot be added is said in plain words, and the game starts as it was. **The same from RPCS3:** what is installed for this game in the player's own RPCS3 (`dev_hdd0`) is found by the setup without a question, can be changed or left out there, and is never written to.
 
 ## 2. A guide with pictures
 1. **One real, large screenshot for every step**, in the order the player does it, with marks on what to click and one or two short sentences. Somebody who has never done this can do each step from the picture alone.

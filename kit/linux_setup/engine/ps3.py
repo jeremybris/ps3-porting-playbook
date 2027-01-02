@@ -1,5 +1,5 @@
-"""What the files of a PlayStation 3 game say about themselves: PARAM.SFO, disc images (.iso), update packages (.pkg), the system software (PS3UPDAT.PUP), trophies. Only reads; only what is open (nothing here has a key)."""
-import hashlib, os, struct
+"""What the files of a PlayStation 3 game say about themselves: PARAM.SFO, disc images (.iso, .chd), update packages (.pkg), the system software (PS3UPDAT.PUP), trophies. Only reads; only what is open (nothing here has a key)."""
+import ctypes, hashlib, os, struct, threading
 from pathlib import Path
 class Stopped(Exception): pass
 BLOCK = 1 << 20
@@ -24,20 +24,44 @@ def digest(p, kind='sha1', step=lambda n: None, without=0):            # of a fi
         while left > 0 and (b := f.read(min(BLOCK, left))): h.update(b); left -= len(b); step(len(b))
     return h.hexdigest()
 def short(v): return v[1:] if len(v) == 5 and v[0] == '0' else v        # "01.06" -> "1.06"
-class NotRight(Exception): pass                                        # the file is not what it should be; the words are a key for the page: encrypted, cut, damaged, no_image, no_ps3
+class NotRight(Exception): pass                                        # the file is not what it should be; the words are a key for the page: encrypted, cut, damaged, no_image, no_ps3, chd_kind, chd_none
+class Chd:
+    """A disc image packed as a CHD. The unpacking is C (launcher/src/chd.c, also in the Windows setup), made into libdiscchd.so by pack/disc_chd.sh; it lies beside this file"""
+    C = None
+    def __init__(self, f):
+        if not Chd.C:
+            try: c = ctypes.CDLL(os.environ.get('PORT_DISC_CHD') or str(Path(__file__).resolve().with_name('libdiscchd.so')))
+            except OSError: raise NotRight('chd_none') from None
+            p = ctypes.c_void_p; c.disc_chd_open_file.restype = p; c.disc_chd_open_file.argtypes = ctypes.c_int, ctypes.c_uint64, ctypes.POINTER(ctypes.c_int); c.disc_chd_bytes.restype = ctypes.c_uint64; c.disc_chd_bytes.argtypes = p,; c.disc_chd_read.argtypes = p, ctypes.c_uint64, p, ctypes.c_size_t; c.disc_chd_close.argtypes = p,; c.disc_chd_close.restype = None; Chd.C = c
+        why = ctypes.c_int(); self.at = Chd.C.disc_chd_open_file(f.fileno(), os.fstat(f.fileno()).st_size, ctypes.byref(why)); self.one = threading.Lock()
+        if not self.at:
+            if why.value == 3: raise MemoryError
+            raise NotRight('chd_kind' if why.value == 2 else 'damaged')
+        self.size = Chd.C.disc_chd_bytes(self.at)
+    def read(self, at, n):
+        n = max(0, min(n, self.size - at)); b = ctypes.create_string_buffer(n) if n else None
+        with self.one:
+            if n and not Chd.C.disc_chd_read(self.at, at, b, n): raise NotRight('damaged')
+        return b.raw if n else b''
+    def close(self):
+        if self.at: Chd.C.disc_chd_close(self.at); self.at = None
 class Iso:
-    """A disc image, ISO 9660, files in several pieces as PS3 discs have them. files: {path: [(place, bytes), ..]}. only_head: just what lies directly on the disc and in PS3_GAME"""
+    """A disc image, ISO 9660, as it is or packed as a CHD (what is in the file counts, not its name), files in several pieces as PS3 discs have them. files: {path: [(place, bytes), ..]}. only_head: just what lies directly on the disc and in PS3_GAME"""
     def __init__(self, path, only_head=False):
-        self.path, self.head, self.files, self.end = Path(path), only_head, {}, 0; self.f = open(path, 'rb')
+        self.path, self.head, self.files, self.end = Path(path), only_head, {}, 0; self.f = open(path, 'rb'); self.chd = None
         try:
-            self.size = os.fstat(self.f.fileno()).st_size; v = self.raw(16 * 2048, 2048)
+            self.size = os.fstat(self.f.fileno()).st_size
+            if os.pread(self.f.fileno(), 8, 0) == b'MComprHD': self.chd = Chd(self.f); self.size = self.chd.size
+            v = self.raw(16 * 2048, 2048)
             if len(v) < 2048 or v[:6] != b'\1CD001': raise NotRight('no_image')
             self.folder(*struct.unpack_from('<I4xI', v, 158), '', 0)
-        except BaseException: self.f.close(); raise
-    def close(self): self.f.close()
+        except BaseException: self.close(); raise
+    def close(self):
+        if self.chd: self.chd.close()
+        self.f.close()
     def __enter__(self): return self
     def __exit__(self, *a): self.close()
-    def raw(self, at, n): return os.pread(self.f.fileno(), n, at)
+    def raw(self, at, n): return self.chd.read(at, n) if self.chd else os.pread(self.f.fileno(), n, at)
     def folder(self, sector, size, path, deep):
         if deep > 12 or size > 64 << 20: raise NotRight('damaged')
         d = self.raw(sector * 2048, size); at = 0

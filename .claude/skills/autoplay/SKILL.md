@@ -37,4 +37,4 @@ For each level: kind, end reached, runs, time, deaths, longest standstill and it
 Always left for a person, and say so: how it sounds, how it feels, whether it is too hard, whether a picture is beautiful.
 
 ## Rules
-Hidden and silent runs through `kit/tools/run_queue.py`; a test copy with its own saves, never the user's; offline only, never against other people; logs and pictures stay on the PC.
+Hidden and silent runs through `kit/tools/run_queue.py`; a test copy with its own saves, never the user's; offline only, never against other people; logs and pictures stay on the PC. The queue clears old runs in `build/runs`; `python kit/tools/disk.py keep NAME "why"` for one that is still needed.

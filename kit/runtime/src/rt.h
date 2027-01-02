@@ -109,6 +109,9 @@ u32 event_queue_by_key(u64 key);
 struct Paths { std::string disc = "game/disc", update = "game/update", user = "user", saves; };  // nothing is ever written to the first two, but for an update that was missing (brought.cpp). saves: the player's saved games and trophies, if not in user (TMX_SAVES)
 extern Paths paths;
 u64 host_path(const std::string& guest, bool to_write, std::wstring& out);
+bool delete_copies(const std::string& dir, const std::string& why);      // the copies from the disc in a folder of the hard disk, so that the game makes them again (files.cpp)
+bool only_copies(const std::string& dir);                             // is this folder made by the game alone? (files.cpp)
+void forget_old_copies(const std::string& dir);                       // before a game looks at what it has copied from the disc to this folder (files.cpp)
 bool unlocked(const std::string& guest, std::wstring& there);          // bought DLC whose plain copy is there: the player had its licence
 u32 open_decrypted(u32 fd);                                           // an open file that is encrypted -> its decrypted copy (game.txt, [data]) as a new open file; stops with the names if there is none
 

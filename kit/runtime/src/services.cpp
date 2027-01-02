@@ -24,7 +24,7 @@ static void load_sfo(const std::filesystem::path& at, std::map<std::string, std:
     for (u32 i = 0; i < count; i++) { size_t e = 20 + 16 * i, k = keys + (u(e) & 0xFFFF), v = data + u(e + 12); if (e + 16 > d.size() || k >= d.size() || v >= d.size()) stop("PARAM.SFO is damaged"); if (u(e) >> 16 == 0x404) number[(char*)&d[k]] = u(v); else text[(char*)&d[k]] = (char*)&d[v]; }
 }
 static void read_sfo() {                                              // of the update, which is what the console shows; of the disc if there is none
-    if (sfo_read) return; sfo_read = true; load_sfo((update() ? paths.update : paths.disc + "/PS3_GAME") + "/PARAM.SFO", sfo_text, sfo_number); title = sfo_text["TITLE_ID"];
+    if (sfo_read) return; sfo_read = true; load_sfo((update() ? paths.update : game_file().on_hard_disk() ? paths.disc : paths.disc + "/PS3_GAME") + "/PARAM.SFO", sfo_text, sfo_number); title = sfo_text["TITLE_ID"];
 }
 static void put_text(u8* m, u32 at, const std::string& s, u32 size) { if (!at || !size) return; memset(m + at, 0, size); memcpy(m + at, s.data(), std::min<size_t>(s.size(), size - 1)); }
 static void put_size(u8* m, u32 at) { if (!at) return; ULARGE_INTEGER n{}; GetDiskFreeSpaceExA(".", &n, nullptr, nullptr); st32(m + at, (u32)std::min<u64>(n.QuadPart >> 10, 100u << 20)); st32(m + at + 4, 0); st32(m + at + 8, 4); }  // { free, used by the game, used by the system }, KB
@@ -37,10 +37,12 @@ LIB(cellDiscGameUnregisterDiscChangeCallback) { return OK; }
 LIB(cellGameUnregisterDiscChangeCallback) { return OK; }
 LIB(cellDiscGameGetBootDiscInfo) {
     if (!A(0)) return 0xFFFFFFFF8002BD03ull;                          // CELL_DISCGAME_ERROR_PARAM, as the game's own text names it
+    if (game_file().on_hard_disk()) return 0xFFFFFFFF8002BD02ull;      // CELL_DISCGAME_ERROR_NOT_DISCBOOT: the name and the number are from RPCS3
     std::map<std::string, std::string> t; std::map<std::string, u32> n; load_sfo(paths.disc + "/PS3_GAME/PARAM.SFO", t, n); memset(m + A(0), 0, 32); put_text(m, A(0), t["TITLE_ID"], 10); st32(m + A(0) + 12, n["PARENTAL_LEVEL"]); return OK;
 }
-LIB(cellGameBootCheck) { read_sfo(); if (A(0)) st32(m + A(0), 1); if (A(1)) st32(m + A(1), update()); put_size(m, A(2)); if (A(3)) put_text(m, A(3), "", 32); content = "/dev_bdvd/PS3_GAME"; return OK; }  // from the disc; attribute 1: with an update installed
-LIB(cellGameGetBootGameInfo) { if (!A(0)) return 0xFFFFFFFF8002CB07ull; st32(m + A(0), 1); if (A(1)) put_text(m, A(1), "", 32); if (A(2)) st32(m + A(2), 0); return OK; }      // (kind*, folder*, data*): 1 = from the disc, then there is no folder; a game also knows 4, from HOME. The number of the error is from memory: CELL_GAME_ERROR_PARAM
+LIB(nid_E1EC7B6A) { if (A(0)) st32(m + A(0), 0); return OK; }      // libfont asks it before it opens the system's fonts; the name is not known. 0 as RPCS3 answers, not checked on a console
+LIB(cellGameBootCheck) { read_sfo(); if (game_file().on_hard_disk()) { if (A(0)) st32(m + A(0), 2); if (A(1)) st32(m + A(1), 0); put_size(m, A(2)); if (A(3)) put_text(m, A(3), game_file().title_id, 32); content = folder_of_game(); return OK; } /* from the hard disk, and then it has a folder: read in RPCS3 */ if (A(0)) st32(m + A(0), 1); if (A(1)) st32(m + A(1), update()); put_size(m, A(2)); if (A(3)) put_text(m, A(3), "", 32); content = "/dev_bdvd/PS3_GAME"; return OK; }  // from the disc; attribute 1: with an update installed
+LIB(cellGameGetBootGameInfo) { if (!A(0)) return 0xFFFFFFFF8002CB07ull; const bool disk = game_file().on_hard_disk(); st32(m + A(0), disk ? 2 : 1); if (A(1)) put_text(m, A(1), disk ? game_file().title_id : "", 32); if (A(2)) st32(m + A(2), 0); return OK; }      // (kind*, folder*, data*): 1 = from the disc, then there is no folder; a game also knows 4, from HOME. The number of the error is from memory: CELL_GAME_ERROR_PARAM
 LIB(cellGamePatchCheck) { if (!update()) { log("cellGamePatchCheck: the game has no update"); return 0xFFFFFFFF8002CB27ull; } read_sfo(); put_size(m, A(0)); content = "/dev_hdd0/game/" + title; return OK; }      // CELL_GAME_ERROR_NOTPATCH: the number is from memory, no game has asked yet
 // Data the game keeps for itself: a folder counts from the moment it has a PARAM.SFO, which is written when the game says that the folder is complete
 static std::string wanted; static bool creating, nothing_there; static std::map<std::string, std::string> created; static std::map<std::string, u32> created_numbers;
@@ -80,11 +82,13 @@ LIB(cellGameContentPermit) {
 // the error numbers; that a new folder without parameters to set is an error
 static const u64 GAMEDATA_CBRESULT = 0xFFFFFFFF8002B601ull, GAMEDATA_ACCESS = 0xFFFFFFFF8002B602ull, GAMEDATA_PARAM = 0xFFFFFFFF8002B604ull;
 static std::string data_folder;                                       // the one that was asked for last: cellGameDataGetSizeKB names none
-static u64 game_data_check(Ppu& c, u8* m, const char* who) {          // (version, folder, whether errors are shown, function, memory container)
+static u64 game_data_check(Ppu& c, u8* m, const char* who, bool data = true) {          // (version, folder, whether errors are shown, function, memory container)
     std::string name = string_at(A(1), 64); u32 f = A(3), box = library_memory.take(0x10 + 0x10 + 0x1500, 16); if (!box) return ENOMEM_; struct Give { u32 at; ~Give() { library_memory.give(at); } } give{ box };
     if (A(0) || A(2) > 1) log("%s: version %X, show errors %u: only 0 and 0 or 1 are known", who, A(0), A(2));
     if (name.empty() || name.size() > 32 || name.find_first_of("/\\.: ") != std::string::npos || !f) { log("%s: the folder \"%s\" or the function %X cannot be used", who, name.c_str(), f); return GAMEDATA_PARAM; }
-    const std::string dir = "/dev_hdd0/game/" + name; data_folder = dir; std::wstring w; WIN32_FILE_ATTRIBUTE_DATA a{}; bool have = !host_path(dir + "/PARAM.SFO", false, w) && GetFileAttributesExW(w.c_str(), GetFileExInfoStandard, &a); u32 result = box, get = box + 0x20, set = box + 0x10, par = get + 0x860;
+    const std::string dir = "/dev_hdd0/game/" + name; data_folder = dir; forget_old_copies(dir); bool again = false;
+once_more:
+    memset(m + box, 0, 0x1520); std::wstring w; WIN32_FILE_ATTRIBUTE_DATA a{}; bool have = !host_path(dir + "/PARAM.SFO", false, w) && GetFileAttributesExW(w.c_str(), GetFileExInfoStandard, &a); u32 result = box, get = box + 0x20, set = box + 0x10, par = get + 0x860;
     std::map<std::string, std::string> t; std::map<std::string, u32> n; if (have) load_sfo(w, t, n);
     ULARGE_INTEGER free{}; GetDiskFreeSpaceExA(".", &free, nullptr, nullptr); st32(m + get, (u32)std::min<u64>(free.QuadPart >> 10, 100u << 20)); st32(m + get + 4, !have); put_text(m, get + 8, dir, 1055); put_text(m, get + 0x427, dir + "/USRDIR", 1055);
     if (have) { auto time = [](FILETIME x) { return (((u64)x.dwHighDateTime << 32 | x.dwLowDateTime) - 116444736000000000ull) / 10000000; }; st64(m + get + 0x848, time(a.ftLastAccessTime)); st64(m + get + 0x850, time(a.ftLastWriteTime)); st64(m + get + 0x858, time(a.ftLastWriteTime)); }
@@ -92,6 +96,9 @@ static u64 game_data_check(Ppu& c, u8* m, const char* who) {          // (versio
     st32(m + par + 0xA9C + 256, ~0u); st32(m + par + 0xAA0 + 256, 0);        // { size of the folder, of what the system adds }, KB; -1: not counted
     log("%s \"%s\": %s", who, name.c_str(), have ? "there" : "new"); guest_call(c, f, { result, get, set }); s32 r = (s32)ld32(m + result); u32 p = (u32)ld32(m + set);
     if (r == 1) return OK;                                            // "leave it as it is" is no failure: one game answers 1 whenever its folder is there, and takes everything but 0 from here for a broken one
+    // "Broken": a copy that the player has interrupted, mostly. The console tells them to delete the data and start again. That is done here, once in a start.
+    // Not if an update was installed into the folder (APP_VER): it would not come back. Not for cellHddGameCheck: whether that game copies by itself is not known
+    if (r == -3 && have && !again && data && !t.count("APP_VER") && only_copies(dir) && delete_copies(dir, std::string(who) + ": the game calls its data broken")) { again = true; goto once_more; }
     if (r < 0 && r >= -4) { log("%s: the game's function answers with error %d (%u KB are missing)", who, r, (u32)ld32(m + result + 4)); return GAMEDATA_CBRESULT; }
     if (r) stop("%s: the game's function answers %d, which is not known", who, r);
     if (!p) { if (!have) log("%s: a new folder, but no parameters for it", who); return have ? OK : GAMEDATA_PARAM; }
@@ -107,7 +114,7 @@ LIB(cellGameDataGetSizeKB) {  // (KB*): what lies in the game's folder; the game
 }
 LIB(cellGameDataExitBroken) { stop("the game says that its data on the hard disk are broken (cellGameDataExitBroken)"); }      // the console shows a message and ends the game
 LIB(cellGameDataCheckCreate2) { return game_data_check(c, m, "cellGameDataCheckCreate2"); }      // the same but for how it takes its memory (from memory)
-LIB(cellHddGameCheck) { return game_data_check(c, m, "cellHddGameCheck"); }      // a whole game on the hard disk instead of its data: the same five values, and the function gets the same fields as far as a game was seen to read them (+4, +427); the error numbers are those of the game data (not checked)
+LIB(cellHddGameCheck) { return game_data_check(c, m, "cellHddGameCheck", false); }      // a whole game on the hard disk instead of its data: the same five values, and the function gets the same fields as far as a game was seen to read them (+4, +427); the error numbers are those of the game data (not checked)
 static const u64 GAME_NO_SUCH_ID = 0xFFFFFFFF8002CB25ull;
 static const std::map<u32, const char*> kNumbers{ { 102, "PARENTAL_LEVEL" }, { 103, "RESOLUTION" }, { 104, "SOUND_FORMAT" } }, kTexts{ { 0, "TITLE" }, { 100, "TITLE_ID" }, { 101, "VERSION" }, { 105, "PS3_SYSTEM_VER" }, { 106, "APP_VER" } };   // 1 to 21: the title in one language
 LIB(cellGameGetHomeLaunchOptionPath) { return 0xFFFFFFFF8002CB04ull; }      // the game was not started from a place of the network with words of its own: not found (the number is from memory)

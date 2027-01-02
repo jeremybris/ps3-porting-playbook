@@ -28,6 +28,7 @@ Every script is started in the folder of the game (or `PORT_GAME` names it). The
 | `launcher/packaging` | `README.txt` for the players, `LICENCES.txt` | only a release needs the first one |
 | `kit.txt` | the way to the kit, for the game's own tests | yes, if there are none |
 | `updates or DLC` | the player's packages and folders, added to the game at the next start (`runtime/src/brought.cpp`) | made |
+| `dev_hdd0` of the player's RPCS3 | the same from what RPCS3 has installed for this game; only read (`runtime/src/rpcs3_drive.h`) | the player's |
 | `exe/game`, `exe/system` | the player's decrypted programs and system libraries, at the places that `game.txt` names | no |
 | `generated`, `build` | made from them. `build/made` is made out of `game.txt` by every script | made |
 
@@ -52,8 +53,12 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
 ## Tests that need no game and little time
     python tests/scan/spu_programs_test.py
     python tests/scan/images_test.py            (raw SPU images that the game's list describes)
-    python tests/scan/names_test.py             (the names of library functions)
+    python tests/scan/names_test.py             (the names of library functions, and that each one the runtime has is listed)
+    python tests/scan/library_test.py           (SPU programs inside system libraries keep the zeros that belong to them)
+    python tests/gpu/run.py gone                (a lost graphics card, lists of commands, images that rest until the card is done with them, all without a card; --mutate gone. In the folder of a game)
+    python tests/disc_names/disc_names_test.py --mutate      (disc images as the setup reads them: names, incomplete copies, .chd; Windows, two minutes)
     python tests/where_test.py                  (where the build program ninja is looked for)
+    python tests/disk_test.py --mutate          (old test runs are cleared from the drive: what goes, and what never does)
     python tests/built_with_test.py             (libraries of an older kit are noticed before they are linked)
     python tests/film_script_test.py           (scripts of a port's own for Flash menus, run in a small reader of their bytecode)
     python tests/film_read_test.py             (the reader for the scripts of a game's Flash menus)
@@ -62,13 +67,22 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/small/small_test.py --mutate   (what depends on game.txt while a game runs: folders, update, the line of the log, imports, shaders of two programs)
     python tests/syntax.py --template           (every source of the kit read by the compiler with an empty game; without --template: with the game of this folder)
     python ../kit/tests/clean.py                (in the folder of a finished game: does the kit name it anywhere?)
+    python tests/build_game_test.py             (the large header of a translated program is read once by tools/build_game.py; Windows)
+    python launcher/tests/header_test.py        (the same in the step that compiles on the player's PC: the same objects, nothing stays behind, and without it the old way; Windows)
     python launcher/tests/module_test.py        (the player's half with stand-ins for the translated code, for two made-up programs and for the game of this folder)
+    python tests/ppu/variables_test.py         (variables that one of Sony's libraries gives to another, with a made-up library)
     python ../kit/tests/ppu/hooks_test.py       (needs a game: exe/game/EBOOT.elf)
     python ../kit/tests/ppu/device_test.py      (loads and stores that patches.txt marks with `device`; needs build/tools/ppu.exe)
     python ../kit/tests/ppu/row_test.py         (jumps into a row of stores; needs build/tools/ppu.exe)
     python tests/brought/brought_test.py        (saved games in their own folder, and the folder "updates or DLC"; --mutate, --rpcs3 RPCS3.EXE; Windows)
+    python tests/rpcs3_drive/rpcs3_drive_test.py   (the hard disk of the player's RPCS3, and games that lie on it as a whole; --mutate; Windows)
     python tests/starter/starter_test.py        (the program of tools/make_exe.py: made and started for a made-up game; Windows)
     python ../kit/tests/ppu/barrier_test.py    (a store, a barrier and a load on two threads; needs build/tools/ppu.exe)
+    python ../kit/tests/ppu/scratch_test.py    (registers that nobody reads any more stay out of memory, `scratch` in game.txt: traps, hooks, patches, system calls; needs build/tools/ppu.exe)
+    bash ../kit/tests/ppu/programs/run.sh       (C programs compiled for PowerPC: translated plainly, with --scratch, and with nonsense in every register that counts as dead; needs build/tools/ppu.exe and an LLVM in WSL; PORT_WSL names the Linux)
+    python ../kit/tests/ppu/programs/mutate.py  (mistakes planted in the look behind --scratch, after run.sh; some minutes)
     python tests/spu/module_test.py             (SPU programs with a header, and what the translator leaves out)
-    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN)
+    python tests/spu/edge_test.py               (what a block of an SPU program hands over to the next one: constants with infinity or NaN; constants as numbers)
+    python tests/spu/switch_test.py --mutate    (a `switch` in an SPU program, its table as it is and overwritten, at its place and loaded anywhere, a loop that waits for another thread; a compiler, a minute or two)
     python ../kit/tests/ppu/run.py --strings    (instructions whose words the test makes itself, against the model; needs build/tools/ppu.exe)
+    python ../kit/tests/system/run.py picturesexact holdexact signalexact lineheld linebusy lineplaces pipeworkers spuputs    (in the folder of a game, `template` is enough: waits that end at their time, threads that do not work while they wait for one that stands still, and how fast five SPUs write; through tools/run_queue.py, it measures time)

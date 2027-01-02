@@ -47,7 +47,7 @@ class Finder:
     def file(self, p, deep=0):
         n = p.name.lower()
         try:
-            if n.endswith('.iso'): self.discs.append(self.disc(p, deep))
+            if n.endswith(('.iso', '.chd')): self.discs.append(self.disc(p, deep))
             elif n.endswith(('.iso.0', '.iso.001', '.66600')): self.sounds(p) and self.discs.append(Line(BAD, _('"{n}" is cut into pieces. They have to be joined into one .iso first.', n=p.name), p, rank=50))
             elif n.endswith('.pkg'):
                 try: k = ps3.Package(p)
@@ -71,7 +71,7 @@ class Finder:
                 s = ps3.sfo(d.read(n, 1 << 16)); of = s.get('TITLE_ID') or ps3.disc_id(d)
                 if not s:
                     if of and of != g.TITLE_ID: self.others.append(of); return Line(NONE, '', p, rank=10)
-                    return Line(BAD, _('"{n}" is encrypted. A decrypted copy of your disc is needed: an .iso, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too.', **words) if image else _('The copy in "{n}" is not complete: PARAM.SFO cannot be read.', **words), p, rank=80)
+                    return Line(BAD, _('"{n}" is encrypted. A decrypted copy of your disc is needed: an .iso or .chd, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too.', **words) if image else _('The copy in "{n}" is not complete: PARAM.SFO cannot be read.', **words), p, rank=80)
                 if of != g.TITLE_ID:
                     if any(w in s.get('TITLE', '').lower().replace(' ', '') for w in g.SOUNDS_LIKE): return Line(BAD, _('"{n}" is another edition of {GAME}: {id}. The port is made from the edition {mine} and works only with that one.', n=p.name, id=of, mine=g.TITLE_ID), p, rank=70)
                     self.others.append(s.get('TITLE') or of); return Line(NONE, '', p, rank=10)
@@ -88,7 +88,7 @@ class Finder:
         except ps3.NotRight as e:
             w = str(e)
             if w == 'no_image' and not self.sounds(p): return Line(NONE, '', p, rank=5)
-            return Line(BAD, {'encrypted': _('"{n}" is encrypted. A decrypted copy of your disc is needed: an .iso, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too.', **words), 'cut': _('"{n}" ends too early: the copy is not complete.', **words), 'no_image': _('"{n}" is not a disc image, or it is encrypted.', **words)}.get(w, _('"{n}" is damaged: its list of files cannot be read.', **words)), p, rank=85)
+            return Line(BAD, {'chd_kind': _('"{n}" is a CHD file that cannot be used. It has to be made from the decrypted .iso with "chdman createdvd", and whole in itself.', **words), 'chd_none': _('"{n}" is a CHD file, and this setup cannot read those. Turn it back into an .iso first.', **words), 'encrypted': _('"{n}" is encrypted. A decrypted copy of your disc is needed: an .iso or .chd, or a folder with PS3_GAME in it. The program that copied your disc can usually save it decrypted too.', **words), 'cut': _('"{n}" ends too early: the copy is not complete.', **words), 'no_image': _('"{n}" is not a disc image, or it is encrypted.', **words)}.get(w, _('"{n}" is damaged: its list of files cannot be read.', **words)), p, rank=85)
     def system(self, p):
         try: v = ps3.system_version(p)
         except ps3.NotRight as e: return Line(BAD, _('"{n}" is not complete. Get it again.', n=p.name) if str(e) == 'cut' else _('"{n}" is not the PS3 system software, or it is damaged. Get it again.', n=p.name), p)

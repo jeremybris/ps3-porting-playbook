@@ -117,5 +117,11 @@
  ('surfaces.cpp', ' && (st(0x208) & 31) == 11; }', '; }', 'surfaces'),
  ('surfaces.cpp', 'if (helper(st, w, h, colours)) return', 'if (false) return', 'surfaces'),
  ('surfaces.cpp', 'inside(x) && inside(s) && !like(x, s)', 'inside(s) && !like(x, s)', 'surfaces'),
+ ('surfaces.cpp', '&& !touches(x->hollow, there[0])) blocks = x;', ') blocks = x;', 'surfaces'),
  ('surfaces.cpp', 'return !off && scratch_memory[1] &&', 'return false &&', 'surfaces'),
+ ('surfaces.cpp', 'other_image(t, last_used); static', 'static', 'surfaces changing'),
+ ('surfaces.cpp', 'if (t->shape.levels) rest(*t, t->kept, t->shape); else {', '{', 'surfaces changing'),
+ ('surfaces.cpp', 'drop_rested(frame > 300 ? frame - 300 : 0);', '', 'surfaces changing'),
+ ('surfaces.cpp', 'if (i->second && i->second->used', 'if (i->second->used', 'surfaces changing'),
+ ('surfaces.cpp', '    if (t.layout == VK_IMAGE_LAYOUT_UNDEFINED) {   ', '    if (false) {   ', 'surfaces changing'),
 ]

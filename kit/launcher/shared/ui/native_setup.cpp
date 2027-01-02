@@ -1933,6 +1933,7 @@ void SetupWindow::Looked() {
   get_error_.clear();
   look_note_ = look_answer_.note;
   std::string kept;
+  std::string worse;  // found here too, but the one that is chosen is whole
   for (size_t i = 0; i < options_.discs.size() && i < look_answer_.slots.size(); ++i) {
     const Answer& a = look_answer_.slots[i];
     REXLOG_INFO("Setup: {}: {} {}", options_.discs[i].label, a.check.message,
@@ -1940,13 +1941,20 @@ void SetupWindow::Looked() {
     if (look_slot_ >= 0 && look_slot_ != int(i)) {
       continue;
     }
-    if (look_slot_ < 0 && (a.path.empty() || a.outside) && checked_[i] && checks_[i].ok && !choices_.discs[i].empty()) {
-      checks_[i] = options_.check_disc ? options_.check_disc(i, choices_.discs[i]) : checks_[i];  // still there?
-      if (checks_[i].ok) {
-        if (a.path.empty()) {
-          kept += (kept.empty() ? "" : ", ") + options_.discs[i].label;
+    if (look_slot_ < 0 && checked_[i] && checks_[i].ok && !choices_.discs[i].empty()) {
+      const bool game = i == 0;  // only a game can be whole or not; for the others a warning is about something else
+      const bool same = a.path == choices_.discs[i];
+      if (a.path.empty() || a.outside || (game && !same && a.check.warn)) {
+        checks_[i] = options_.check_disc ? options_.check_disc(i, choices_.discs[i]) : checks_[i];  // still there?
+        const bool lacks = game && checks_[i].warn;  // the chosen copy lacks files: a whole one is better, wherever it lies
+        if (checks_[i].ok && (a.path.empty() || (a.outside && !(lacks && a.check.ok && !a.check.warn)) || (!a.outside && !lacks))) {
+          if (a.path.empty()) {
+            kept += (kept.empty() ? "" : ", ") + options_.discs[i].label;
+          } else if (!a.outside) {
+            worse += (worse.empty() ? "" : ", ") + options_.discs[i].label;
+          }
+          continue;
         }
-        continue;
       }
     }
     choices_.discs[i] = a.path;
@@ -1960,6 +1968,9 @@ void SetupWindow::Looked() {
   }
   if (!kept.empty()) {
     look_note_ += (look_note_.empty() ? "" : " ") + ("Not found in this folder, so it stays as it was: " + kept + ".");
+  }
+  if (!worse.empty()) {
+    look_note_ += (look_note_.empty() ? "" : " ") + ("What lies in this folder is not as good, so it stays as it was: " + worse + ".");
   }
   if (!look_note_.empty()) {
     REXLOG_INFO("Setup: {}", look_note_);

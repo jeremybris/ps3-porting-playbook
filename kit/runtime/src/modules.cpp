@@ -20,12 +20,14 @@ Target find_target(const char* library, u32 nid, const char* name) {  // Sony's 
     Target t = module_export(library, nid); char number[16]; snprintf(number, sizeof number, "nid_%08X", nid); if (!name || !*name) name = number;   // LIB(nid_XXXXXXXX) writes a function whose name nobody knows
     if (!t.code) t.native = find_library(name); t.name = _strdup(name); return t;
 }
+void join_variables(const std::vector<std::pair<std::string, std::string>>& libraries);      // loader.cpp
 static std::vector<Target> targets;
 void modules_load() {
     for (auto& x : modules()) {
         x.table.resize((x.end - x.text) / 4); for (u32 i = 0; i < x.count; i++) x.table[(x.code[i].at - x.text) / 4] = x.code[i].f; const std::string& p = x.file; load_program((p + ".elf").c_str(), nullptr);
         FILE* f = fopen((p + ".exports").c_str(), "r"); if (!f) stop("%s.exports is missing", p.c_str()); char lib[64]; u32 nid, d; while (fscanf(f, "%63s %X %X", lib, &nid, &d) == 3) if (nid == 0xBC9A0086) x.start = d; else if (strcmp(lib, "module")) x.exports.push_back({ nid, d, x.table[((u32)ld32(g + d) - x.text) / 4] }); fclose(f);
     }
+    std::vector<std::pair<std::string, std::string>> all; for (auto& x : modules()) all.push_back({ x.name, x.file }); join_variables(all);
     for (auto& x : modules()) { u32 have = 0; x.first = (u32)targets.size(); for (u32 i = 0; i < x.import_count; i++) { Target t = find_target(x.imports[i].library, x.imports[i].nid, library_name(x.imports[i].nid)); have += t.code || t.native; st32(g + x.imports[i].slot, 0); targets.push_back(t); } log("%s: %u functions, %u of %u imports written", x.name, x.count, have, x.import_count); }
 }
 void modules_start(Ppu& c) { for (auto& x : modules()) if (u32 d = x.start) { x.start = 0; log("%s: module_start", x.name); u64 r = guest_call(c, d, { 0, 0 }); if (r) stop("%s does not start: %llX", x.name, r); } }   // when the game loads its first system module

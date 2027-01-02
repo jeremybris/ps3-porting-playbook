@@ -31,6 +31,12 @@ void sleep_micros(u64 us) {
     if (!us) { SwitchToThread(); return; } us *= time_slow(); if (us > 400) { sleep_roughly(us); return; }
     alignas(64) volatile u32 nobody = 0; rest_until(&nobody, us, [] { return false; });
 }
+void sleep_to(u64 due, u64 early) {                                   // looked at anew after each part: TMX_SLOW may have begun meanwhile. A sleep of less than 400 is not worth its waking up
+    for (u64 now; (now = micros()) < due;) { const u64 left = (due - now) * time_slow(); if (left > early + 400) { sleep_roughly(left - early); continue; } alignas(64) volatile u32 nobody = 0; rest_until(&nobody, left, [] { return false; }); }
+}
+// A line of the console that somebody has been changing for long (ppu.h): first others get this processor, the one who does it may be waiting for it; then this thread really sleeps. Not after 20 rounds: with nobody else in line those are 4 microseconds, and eight threads at one lock slept a thousand times a second, half a millisecond each, though nobody had lost a processor
+static void held_up(u32 round) { if (round < 300) SwitchToThread(); else sleep_roughly(100); }
+static const bool line_told = (line_held = held_up, true);
 #define USES(x) __attribute__((target(x)))
 static const u32 rest_kind = [] { int r[4]; __cpuid(r, 0x80000000); if ((u32)r[0] >= 0x80000001) { __cpuid(r, 0x80000001); if (r[2] >> 29 & 1) return 1u; } __cpuid(r, 0); if (r[0] >= 7) { __cpuidex(r, 7, 0); if (r[2] >> 5 & 1) return 2u; } return 0u; }();   // 1 monitorx, 2 umonitor
 double ticks_per_micro = [] { LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a); u64 t = __rdtsc(); do QueryPerformanceCounter(&b); while (b.QuadPart - a.QuadPart < f.QuadPart / 500); return (double)(__rdtsc() - t) * f.QuadPart / 1e6 / (b.QuadPart - a.QuadPart); }();   // 2 ms at the start
@@ -67,13 +73,9 @@ SYS(631, gpio_get) { if (A64(0) != 1 && A64(0) != 2) return ESRCH_; if (!A(1)) r
 LIB(sys_time_get_system_time) { return micros(); }
 
 // ---- where threads run
-static std::vector<Cpu> cpus() {
+std::vector<Cpu> cpus() {
     ULONG n = 0; GetSystemCpuSetInformation(nullptr, 0, &n, GetCurrentProcess(), 0); std::vector<char> b(n); std::vector<Cpu> r; if (!n || !GetSystemCpuSetInformation((PSYSTEM_CPU_SET_INFORMATION)b.data(), n, &n, GetCurrentProcess(), 0)) return r;
     for (ULONG i = 0; i < n;) { auto* p = (PSYSTEM_CPU_SET_INFORMATION)(b.data() + i); if (p->Type == CpuSetInformation) { auto& c = p->CpuSet; u32 core = c.Group << 8 | c.CoreIndex; bool seen = false; for (auto& x : r) seen |= x.core == core; r.push_back({ c.Id, core, (u32)c.Group << 8 | c.LastLevelCacheIndex, c.EfficiencyClass, !seen, !c.Parked }); } i += p->Size; } return r;
-}
-u32 processors() {                                                    // affinity (this process's group only) and default CPU sets, whichever leaves fewer
-    DWORD_PTR own = 0, all = 0; ULONG sets = 0; u32 n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); if (GetProcessAffinityMask(GetCurrentProcess(), &own, &all) && own && own != all) n = std::min(n, (u32)std::popcount((u64)own));
-    GetProcessDefaultCpuSets(GetCurrentProcess(), nullptr, 0, &sets); if (sets) n = std::min(n, (u32)sets); return std::max(n, 1u);
 }
 // The SPUs are what a picture waits for, and two of them on one core slow each other down. With TMX_PLACE=1 they get the first logical processors of the fast cores that share one
 // cache (the one with the most cores awake), the threads that game.txt names (second_cache) the second ones: a choice of several, not a fixed place for each. Without it Windows decides, as it does
@@ -125,6 +127,22 @@ void place_thread(bool spu) {
 // The sound engine works in bursts of a few milliseconds, and one that ends too late is a hole in the sound: Windows gives it a processor first. Its load is one thread's at most. TMX_SOUND_PRIORITY=0: like all others
 // On a processor with quick and slow cores it also stays on the quick ones: on a slow one it needs about twice as long, and one such core is not enough for a big fight (a log from an Iris Xe laptop, December 2026: 99 % busy, behind 320 times in 24 minutes)
 std::vector<ULONG> quick_cores(const std::vector<Cpu>& all) { u32 most = 0, least = ~0u; std::vector<ULONG> r; for (auto& c : all) most = std::max(most, c.kind), least = std::min(least, c.kind); if (!all.empty() && most != least) for (auto& c : all) if (c.kind == most) r.push_back(c.set); return r; }
+// Four quick cores and twelve slow ones (a laptop of 2026): Windows put the thread that draws on either, and the same 640 draws took 4.8 or 8.0 ms. A wish (CPU sets), no order: with all quick ones busy a thread still runs elsewhere
+static std::mutex heavy_lock; static u32 way_now = ~0u;      // ~0: nobody has asked yet
+static u32 way() { if (way_now == ~0u) { const char* e = getenv("TMX_QUICK"); way_now = e && *e ? (u32)atoi(e) : quick_ways; idle_looks = way_now & QUICK_SPU_REST ? 60 : 300; } return way_now; }      // under the lock
+u32 quick_way() { std::lock_guard l(heavy_lock); return way(); }
+bool quick_enough(const std::vector<Cpu>& all) { u32 top = 0, quick = 0; bool slow = false; for (auto& c : all) top = std::max(top, c.kind); for (auto& c : all) { quick += c.kind == top && c.first; slow |= c.kind != top; } return slow && quick >= 4; }
+#ifndef __linux__
+struct Heavy { HANDLE h; u32 spu; bool placed; }; static std::vector<Heavy> heavy;
+static void place_heavy(Heavy& t) {                                   // takes back only what it gave itself; TMX_PLACE goes before
+    static const auto all = cpus(); static const bool on = quick_enough(all) && !getenv("TMX_PLACE"); static const std::vector<ULONG> quick = quick_cores(all), slow = [] { std::vector<ULONG> r; for (auto& c : all) if (std::find(quick.begin(), quick.end(), c.set) == quick.end()) r.push_back(c.set); return r; }();
+    const bool pace = t.spu && way() & QUICK_SPU(t.spu - 1), wish = on && (pace || way() & (t.spu ? QUICK_SPU_OFF : QUICK_HEAVY)); if (!wish && !t.placed) return; const auto& v = t.spu && !pace ? slow : quick; SetThreadSelectedCpuSets(t.h, wish ? v.data() : nullptr, wish ? (ULONG)v.size() : 0); t.placed = wish;
+}
+void quick_way(u32 way) { std::lock_guard l(heavy_lock); way_now = way; idle_looks = way & QUICK_SPU_REST ? 60 : 300; for (auto& t : heavy) place_heavy(t); }
+void heavy_thread(u32 spu) { HANDLE h = nullptr; if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) return; std::lock_guard l(heavy_lock); std::erase_if(heavy, [](auto& x) { if (WaitForSingleObject(x.h, 0)) return false; CloseHandle(x.h); return true; }); way(); heavy.push_back({ h, spu, false }); place_heavy(heavy.back()); }
+#else
+void quick_way(u32 way) { std::lock_guard l(heavy_lock); way_now = way; idle_looks = way & QUICK_SPU_REST ? 60 : 300; } void heavy_thread(u32) { quick_way(); }      // Linux puts heavy threads on quick cores by itself (guessed, not measured)
+#endif
 void place_sound() { static const char* const e = getenv("TMX_SOUND_PRIORITY"); if (!(e && *e == '0')) { static const std::vector<ULONG> quick = quick_cores(cpus()); static bool told; if (!quick.empty() && SetThreadSelectedCpuSets(GetCurrentThread(), quick.data(), (ULONG)quick.size()) && !std::exchange(told, true)) log("the sound engine stays on the %zu quick processors of this PC", quick.size()); }
     if (!(e && *e == '0') && !SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) log("Windows does not let the sound go first (error %lu)", GetLastError()); }
 
@@ -141,16 +159,19 @@ Thread* thread_create(const char* name, u32 entry, u64 arg, s32 priority, u32 st
     t->cpu.thread = t; t->cpu.r[1] = t->stack + stack_size - 0x100; t->cpu.r[3] = arg; t->cpu.r[13] = t->tls + 0x30 + 0x7000; return t;
 }
 #ifndef __linux__
+void invalid_watch();                                                 // failure.cpp
 static std::atomic<HANDLE> first_thread; u64 first_thread_ticks() { u64 n = 0; if (const HANDLE h = first_thread) QueryThreadCycleTime(h, &n); return n; }      // how long the game's first thread has had a processor, in ticks of the clock (__rdtsc)
+#else
+static void invalid_watch() {}
 #endif
 static DWORD WINAPI thread_main(void* p) { ULONG keep = 1 << 16; SetThreadStackGuarantee(&keep);      // so that a stack that is used up can still be told (failure.cpp: crash)
    
-    Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); place_own(!strcmp(t.name, "main") || !strcmp(t.name, "graphics") ? t.name : nullptr); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
+    Thread& t = *(Thread*)p; mine = &t; enter_guest_float_mode(); wchar_t w[32]; swprintf_s(w, L"%hs", t.name); SetThreadDescription(GetCurrentThread(), w); const bool heavy_one = !strcmp(t.name, "main") || !strcmp(t.name, "graphics"); place_own(heavy_one ? t.name : nullptr); if (heavy_one) heavy_thread(); for (auto& n : game_file().second_cache) if (n == t.name) place_thread(false); if (!strncmp(t.name, "brb", 3)) place_sound(); else for (auto& n : game_file().sound_threads) if (n == t.name) { place_sound(); break; }      // game.txt, [threads] sound: who has to deliver sound in time. Behind other programs on a full PC they come too late
 #ifndef __linux__
     if (!first_thread && !strcmp(t.name, "main")) { HANDLE h = nullptr; if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) first_thread = h; }
 #endif
     if (t.native) { t.native(t); thread_exit(t, 0); }
-    t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
+    invalid_watch(); t.cpu.r[2] = ld32(g + t.entry + 4); call(t.cpu, g, 0, (u32)ld32(g + t.entry)); thread_exit(t, t.cpu.r[3]);
 }
 void thread_start(Thread* t) {                                        // a thread that nobody joins may be gone, and t with it, as soon as it runs
     HANDLE h = CreateThread(nullptr, 32 << 20, thread_main, t, STACK_SIZE_PARAM_IS_A_RESERVATION | CREATE_SUSPENDED, nullptr); if (!h) stop("Windows gives no more threads (error %lu)", GetLastError()); t->host = h; ResumeThread(h);
@@ -224,7 +245,8 @@ static u64 timebase_of_pc() {
     static const bool fast = [] { const char* e = getenv("TMX_CLOCK"); if (e && !strcmp(e, "windows")) return false; for (const char* n : { "TMX_SLOW", "TMX_SOUND_SLOW" }) if (getenv(n)) return false; int r[4]; __cpuid(r, 0x80000000); if ((u32)r[0] < 0x80000007u) return false; __cpuid(r, 0x80000007); return (r[3] >> 8 & 1) != 0; }(); if (fast && !time_is_slowed()) return fast_ticks();
 #endif
     static const u64 f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return (u64)x.QuadPart; }(); LARGE_INTEGER t; QueryPerformanceCounter(&t); t.QuadPart = slowed(t.QuadPart); return (u64)t.QuadPart / f * 79800000 + (u64)t.QuadPart % f * 79800000 / f; }
-u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; return time_from_start && t > minute ? t - minute : 0; }(); return timebase_of_pc() - before; }
+// TMX_PC_ON_FOR=SECONDS, for tests: as if this PC had been on for so long. A game that keeps its time as a float then goes on in coarse steps (300000: of 1/32 s) unless time_from_start is set
+u64 timebase() { static const u64 before = [] { const u64 t = timebase_of_pc(), minute = 60ull * 79800000; if (time_from_start && t > minute) return t - minute; const char* e = getenv("TMX_PC_ON_FOR"); return e ? t - strtoull(e, nullptr, 10) * 79800000 : 0; }(); return timebase_of_pc() - before; }
 namespace rt { extern const bool watching; void watched_store(u32 ea, u32 n, u64 x, bool ok, u32 lr); }      // spu_threads.cpp: TMX_WATCH
 bool store_conditional(Ppu& c, u8* m, u32 ea, u64 x, u32 size) {
     bool held = c.res_size == size && c.res_addr == ea; c.res_size = 0; volatile LONG* line = (volatile LONG*)&line_version(ea); u32 v = c.res_version; if (!held || InterlockedCompareExchange(line, (LONG)(v | 1), (LONG)v) != (LONG)v) return false;

@@ -1,5 +1,5 @@
 [
-    ('files', 'if (!to_write && game.file) game.file(guest, out);', 'if (game.file) game.file(guest, out);', 'gamefile'),
+    ('files', 'if (!to_write) { if (out == original) instead(guest, out); if (game.file) game.file(guest, out); }', '{ if (!to_write && out == original) instead(guest, out); if (game.file) game.file(guest, out); }', 'gamefile'),
     ('files', 'if (!write && game.pieces) f->pieces', 'if (game.pieces) f->pieces', 'gamepieces'),
     ('files', 'if (to - at > done) done = to - at, more = true;', '', 'gamepieces'),
     ('files', 'if (from >= to || from > at + done) continue;', 'if (from >= to) continue;', 'gamepieces'),

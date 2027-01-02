@@ -12,7 +12,7 @@ Most of the code of these ports was written by Claude through Claude Code: one l
 1. The human's originals are read only.
 2. No game data, keys or code made from a game in version control or in a release.
 3. Nothing is copied from projects without a fitting licence. Note where each idea or file came from.
-4. Every run goes through one queue (`kit/tools/run_queue.py` is a small one). The human's own use of the PC always comes first.
+4. Every run goes through one queue (`kit/tools/run_queue.py` is a small one). The human's own use of the PC always comes first. It also clears what old runs leave (`kit/tools/disk.py`): with several helpers, test runs of a few days came to 800 GB before it did.
 5. Hidden is the default: no window, no sound.
 6. End only programs you started, by process number and never by name.
 7. No unknown system call is answered silently.

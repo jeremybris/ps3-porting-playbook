@@ -13,14 +13,15 @@ edition = the edition that you have
 edition_short = your edition
 what_to_bring = Your own disc of Empty Game
 careful_waits = yes                              ; loops that wait through a function of their own stay in the program
+; scratch = yes                                ; registers that nobody reads any more stay out of memory: see INTERFACE.md
 ; profile = code.profdata                       ; how often each part of the translated program runs: see INTERFACE.md
 
 [program main]                                   ; the first program is the one that starts
-start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN      ; with an update that brings the program: /dev_hdd0/game/TITLE_ID/USRDIR/EBOOT.BIN
+start = /dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN      ; with an update that brings the program, or for a game of the PlayStation Store, which has no disc: /dev_hdd0/game/TITLE_ID/USRDIR/EBOOT.BIN
 file = exe/game/EBOOT.elf                        ; the decrypted program
 sha1 = 0123456789abcdef0123456789abcdef01234567
 bytes = 1
-from = disc PS3_GAME/USRDIR/EBOOT.BIN            ; where the encrypted one lies: disc, update or system
+from = disc PS3_GAME/USRDIR/EBOOT.BIN            ; where the encrypted one lies: disc, update or system. PlayStation Store: disc USRDIR/EBOOT.BIN
 code = generated/ppu
 spu = exe/game/spu
 ; hooks = hooks.txt
@@ -44,6 +45,9 @@ version = 01.00                                  ; the console's system software
 [disc]
 longest_name = 100                               ; letters of the longest path on the disc
 ; sample = 1 PS3_GAME/USRDIR/EBOOT.BIN           ; length and path of files that every good copy has
+; needed = PS3_GAME/USRDIR/EBOOT.BIN            ; path of a file without which the game comes to a stop, of any size
+; borrowed = PS3_GAME/A.BIN > PS3_GAME/B.BIN     ; if B is missing in the player's copy, the game reads A instead
+; blank = 1000 PS3_GAME/B.BIN                    ; if B is missing, the game gets a file of this length that is full of zeros
 
 ; [pictures]
 ; states = states.inc

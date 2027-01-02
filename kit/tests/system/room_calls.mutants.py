@@ -9,5 +9,5 @@
  ('net', 'if (A(1) < need) return HTTP_INSUFFICIENT; memcpy(m + A(0), s.c_str(), need);', 'memcpy(m + A(0), s.c_str(), need);', 'besiderooms'),
  ('net', 'strchr("-_.~", x)', 'strchr("-_.~/", x)', 'besiderooms'),
  ('net', 'return ssl ? 0xFFFFFFFF80740005ull : SSL_NOT_INIT;', 'return OK;', 'besiderooms'),
- ('files', 'if (!exists(w)) return ENOENT_; const bool disc', 'const bool disc', 'besiderooms'),
+ ('files', 'if (!exists(w) && !instead(n, w)) return ENOENT_; const bool disc', 'const bool disc', 'besiderooms'),
  ('saves', '"save", true, false, "", A(2), 1, A(3), A(4), A(5), A(6), on_stack(c, 0)', '"save", true, false, "", A(2), 1, A(3), A(4), A(5), A(6), 0', 'savepick')]

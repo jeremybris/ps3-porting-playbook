@@ -173,9 +173,11 @@ LIB(cellPadInfoPressMode) { return can(A(0)); }
 LIB(cellPadInfoSensorMode) { return can(A(0)); }
 LIB(cellPadSetPressMode) { return turn(A(0), PRESS_ON, A(1)); }
 LIB(cellPadSetSensorMode) { return turn(A(0), SENSOR_ON, A(1)); }
+static void shake(u32 port, u8 light, u8 heavy) { if (!intercepted()) input::rumble(port, light, heavy); }      // lock held
+void pads_rumble(u32 port, u8 light, u8 heavy) { Lock l; shake(port, light, heavy); }
 LIB(cellPadSetActDirect) {  // (port, { small motor on, large motor 0..255, 6 zeros }); stays until it is changed
     Lock l; if (!most) return PAD_NOT_STARTED; if (A(0) >= MOST_PADS || !A(1)) return PAD_BAD; const u8* p = m + A(1); for (int i = 2; i < 8; i++) if (p[i]) return PAD_BAD;
-    if (u64 r = check(A(0))) return r; if (!intercepted()) input::rumble(A(0), p[0], p[1]); return OK;
+    if (u64 r = check(A(0))) return r; shake(A(0), p[0], p[1]); return OK;
 }
 
 // ---- keyboard of the console: started, but nothing is plugged in. The game would only read it to press buttons of a pad with keys of its own choice, which the input layer does better

@@ -31,6 +31,7 @@ This repository holds a toolkit and a guide for making a native PC port of a PS3
 3. Don't look for or download games or keys, and don't say where to get them. System software and updates come only from Sony's own servers, and only when the user asks for it. The user decrypts their own copy with their own RPCS3.
 4. Ask before you install or download anything, before you publish anything, and never accept a licence for the user (DLSS, XeSS and FSR 4 each have one).
 5. Every run that uses the graphics card or measures time goes through `python kit/tools/run_queue.py`, hidden (`TMX_HIDDEN_WINDOW=1`) and with a time limit. Builds: `run_queue.py --build`.
+   The drive fills quickly: one run can leave 3 GB, and an evening of them 100. The queue clears old runs in `build/runs` by itself (`kit/tools/disk.py`, started from the port's folder). Your part: start runs from the port's folder and put them in `build/runs/NAME`; `python kit/tools/disk.py keep NAME "why"` for a run you still need; one folder name for each kind of trial installation, deleted when the trial has passed; copy a save (`dev_hdd0/home`), not the whole `user` folder; `TMX_CACHE=build/cache` when a run needs no cold start. Look with `python kit/tools/disk.py` when you finish a piece of work.
 6. End only programs you started, by their process number.
 7. Tests with planted mistakes can reset the graphics card. Never set `TMX_MAY_HANG=1` unless the user agrees after being told that.
 8. An unknown system call stops the program with its name. Never answer one silently to get further.

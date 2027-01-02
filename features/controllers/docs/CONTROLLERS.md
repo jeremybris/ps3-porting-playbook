@@ -39,12 +39,38 @@ Plug it in or pair it with Windows; nothing has to be chosen. Any controller can
 (2) Windows has no driver for it. Sony's own (it came with PlayStation Now) or DsHidMini. Which of them is installed is found by itself. DsHidMini can also show it as an Xbox controller; then the pictures are Xbox ones until PlayStation is chosen under BUTTON PICTURES.
 (3) Started from Steam, Steam Input shows an Xbox controller to the game. Without Steam a Steam Controller acts as a mouse and keyboard.
 
+## How a controller is found
+
+1. **SDL 3 is the standard.** Everything in the table above goes through it, with its own list of controllers and the longer one of SDL_GameControllerDB.
+2. **Windows' XInput is the backup.** It is used when SDL does not start, or when SDL sees no controller for two seconds although XInput has one. As soon as SDL has any controller XInput is left alone, so none is there twice. One player keeps the place, and the game does not pause; with two and more on XInput the places may change.
+
+XInput knows Xbox controllers and what pretends to be one (DS4Windows, Steam Input, the X switch of others), four at most. It has no motion, light or motors in the triggers, and all of them count as an Xbox 360 one. The Guide button does not arrive. A DualShock, a DualSense or a Switch controller needs SDL. SET UP A CONTROLLER needs it too.
+The log says which way was taken: `controls: SDL 3.5.0 ready`, or `"Xbox controller 1" by way of XInput (xinput1_4), because SDL does not start`. `SDL_XINPUT_ENABLED=0` in the environment shuts XInput out of both.
+The window of the setup reads controllers with SDL only. The backup was tested with a made-up XInput, not with a real controller.
+
 ## What is taken care of
 
 - **One controller seen twice.** Programs like DS4Windows or reWASD show the real controller and a made-up Xbox one. When both press and let go of the same buttons within a few thousandths of a second, seven presses or so in a row without any that only one of them has, the made-up one is left out. Until then it counts as a second player. With the first thing that only one of them does they are two again. In doubt they are two players: two people never lose a controller to this. Two Xbox controllers, and two whose players are both in the game, are never taken for one.
 - **The controller goes** (cable, battery): the game pauses and says so. The same one, any other one or a key goes on, also one that is plugged in already. In split screen the game does not stop; the empty place goes to the first controller without a player that is used, or to the lost one when it comes back.
 - **The one used last leads.** The pictures of the buttons follow it. The mouse pointer comes with the mouse and stays until a controller is used.
 - **Drift.** A stick has to be pushed more than half way to count as "used". STICK DEADZONE helps worn sticks in play.
+
+## Tilting and turning
+
+A game that asks for the motion sensors gets all four values of the console's controller. 512 is the middle, 113 steps are the weight of the earth, 123 steps a quarter turn in a second.
+
+| Value | Flat on the table | What changes it |
+|---|---|---|
+| x | 512 | left side down 399, right side down 625 |
+| y | 399 | upside down 625 |
+| z | 512 | front edge down 399, front edge up 625 |
+| turning | 512 | turned to the right, seen from above: more; to the left: less |
+
+- **DualShock 4, DualSense, Switch Pro, both Joy-Cons together**: all four. **DualShock 3**: no turning, because SDL does not read it from this controller; it stays at 512. **Xbox controllers** have no sensors: the values of one that lies still.
+- **A game with the turbo dash** (one without `own_keys`) keeps its made-up fall of z after a quick flick or a key, and gets no real z beside it.
+- `motion = off` under `[controls]` in the settings file gives the values of one that lies still. A game with `own_keys` has no row for it in its menu: the line has to be added by hand.
+- **Where the directions come from.** Read: SDL's description of its axes, and how RPCS3 treats the same controllers. For turning RPCS3 has both directions: its own code for the DualShock 4 and the DualSense is followed here, its SDL way does the opposite. Sony's own driver for the DualShock 3 already has x the other way round, which is taken back. For the Switch controllers there is only SDL's description. The owner tried it with a real controller on 31 December 2026 and the directions match this table; which model it was is not written down. Not compared with a console, and not tried in a game.
+- **To look for yourself:** build the tests once, then `input_test motion_of_mine` in `build/tests/input` shows the four values of the controller in your hands.
 
 ## Changing buttons, and controllers that nobody knows
 

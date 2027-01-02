@@ -1,0 +1,22 @@
+/* libchdr as one unit, with what it needs: LZMA SDK, miniz, zstd (only unpacking), dr_flac. See README.md. Ours; everything else here is unchanged */
+#define MINIZ_NO_STDIO
+#define MINIZ_NO_ARCHIVE_APIS
+#define MINIZ_NO_TIME
+#include "src/libchdr_bitstream.c"
+#include "src/libchdr_cdrom.c"
+#include "src/libchdr_chd.c"
+#include "src/libchdr_codec_avhuff.c"
+#include "src/libchdr_codec_cdfl.c"
+#include "src/libchdr_codec_cdlz.c"
+#include "src/libchdr_codec_cdzl.c"
+#include "src/libchdr_codec_cdzs.c"
+#include "src/libchdr_codec_flac.c"
+#include "src/libchdr_codec_huff.c"
+#include "src/libchdr_codec_lzma.c"
+#include "src/libchdr_codec_zlib.c"
+#include "src/libchdr_codec_zstd.c"
+#include "src/libchdr_flac.c"
+#include "src/libchdr_huffman.c"
+#include "deps/lzma-26.02/src/LzmaDec.c"
+#include "deps/miniz-3.1.2/miniz.c"
+#include "deps/zstd-1.5.7/zstddeclib.c"

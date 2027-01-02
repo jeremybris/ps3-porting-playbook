@@ -1,8 +1,9 @@
 """From the decrypted programs to C++: python ../kit/tools/translate_game.py [STEP ...]        in the folder of the game; first: bash ../kit/build_tools.sh
 What there is to translate stands in game.txt: its programs and libraries, and the lists of the game (each may be missing). Writes the images of the SPU programs below exe/ and generated/.
 Steps: libraries (.prx -> .elf), images (the programs of the SPUs), ppu, spu. None named: all. --jobs N: threads of the PPU translator.
+TMX_GEN: another place for the SPU programs' code, as in build_spu.py; for a game with two versions (game_update.txt), whose second one is made with PORT_UPDATE=1.
 The same recipe for a player's PC is launcher/code/prepare.txt."""
-import subprocess, sys
+import os, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent)); import game_file, where
 K = where.enter(); a = sys.argv[1:]; jobs = []; G = game_file.of()
@@ -13,8 +14,8 @@ def run(*c):
     r = subprocess.run([str(x) for x in c])
     if r.returncode: sys.exit(f'stopped with {r.returncode}: ' + ' '.join(map(str, c)))
 def py(*c): run(sys.executable, '-I', '-B', '-X', 'utf8', *c)
-careful = ['--careful-waits'] if G.game.careful_waits else []
-def ppu(*c): run(Path('build/tools/ppu.exe').resolve(), *c, *careful, *jobs)
+chosen = (['--careful-waits'] if G.game.careful_waits else []) + (['--scratch'] if G.game.scratch else [])
+def ppu(*c): run(Path('build/tools/ppu.exe').resolve(), *c, *chosen, *jobs)
 def given(what, option, name):                                         # a list of the game: which one is used, or that there is none, is always said. One that game.txt names has to be there
     if not name: print(f'{what}: no list {option[2:]}, game.txt names none', flush=True); return []
     if not Path(name).exists(): sys.exit(f'{what}: game.txt names {name}, but it is not there')
@@ -32,4 +33,4 @@ if 'images' in want:
 if 'ppu' in want:
     for k, x in enumerate(G.programs): ppu(x.file, x.code, *(['--program', game_file.space_of(x)] if k else []), *given(f'program {x.name}', '--hooks', x.hooks), *given(f'program {x.name}', '--patches', x.patches))
     for x in G.libraries: ppu('--module', x.name, x.imports_from, elf(x), f'generated/{x.name}')
-if 'spu' in want: py(K / 'tools/spu/translate.py', *given('SPU programs', '--sizes', G.spu.sizes), *given('SPU programs', '--natives', G.spu.natives), *given('SPU programs', '--repairs', G.spu.repairs), *(['--programs', len(G.programs)] if len(G.programs) > 1 else []), *(x.spu for x in G.programs), *(f'{s}/spu' for s in system), *([PIECES] if pieces else []), 'generated/spu')
+if 'spu' in want: py(K / 'tools/spu/translate.py', *given('SPU programs', '--sizes', G.spu.sizes), *given('SPU programs', '--natives', G.spu.natives), *given('SPU programs', '--repairs', G.spu.repairs), *(['--programs', len(G.programs)] if len(G.programs) > 1 else []), *(x.spu for x in G.programs), *(f'{s}/spu' for s in system), *([PIECES] if pieces else []), os.environ.get('TMX_GEN', 'generated/spu'))

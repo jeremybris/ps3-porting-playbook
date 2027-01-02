@@ -1,6 +1,6 @@
 """Stress test of the system layer: python ../kit/tests/system/run.py [TEST ...]; --mutate plants mistakes and expects the test to notice them (needs a built runtime).
 TMX_SRC, TMX_TESTS, TMX_TEST_OUT: other folders for the runtime's source, the tests and the output."""
-import os, re, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools')); import game_file, where; K = where.enter(); SRC = where.sources(K); TEST = where.Both(os.environ.get('TMX_TESTS', 'tests/system'), K / 'tests/system');      # the kit's tests and the game's
@@ -87,7 +87,16 @@ def mutant_header(k):                                                  # a mista
     if code: return k, 'does not link', False
     try: r = subprocess.run([str((d / EXE).resolve()), test], capture_output=True, text=True, timeout=12); return k, f'exit {r.returncode}', r.returncode != 0
     except subprocess.TimeoutExpired: return k, 'stands still', True
-def mutant(k):
+def mutant(k):                                                         # its folder holds a whole test program: it goes again, unless the mistake was not noticed
+    r = planted(k)
+    if r[2] and '--keep' not in sys.argv: throw_away(O / f'm{k}')
+    return r
+def throw_away(d):
+    for _ in range(20):                                                # Windows holds a program that was ended for a moment longer
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists(): return
+        time.sleep(0.1)
+def planted(k):
     if MUTANTS[k][0].endswith('.h'): return mutant_header(k)
     f, a, b, test = MUTANTS[k]; s = (SRC / f'{f}.cpp').read_text(encoding='utf8')
     if s.count(a) != 1: return k, f'text found {s.count(a)} times', False
@@ -108,7 +117,7 @@ def alone(test):                                                       # is it r
 if __name__ == '__main__':
     build()
     if '--mutate' in sys.argv:                                        # further names: only mistakes in these source files
-        only = [a for a in sys.argv[1:] if a != '--mutate']
+        only = [a for a in sys.argv[1:] if a not in ('--mutate', '--keep')]
         with ThreadPoolExecutor(int(os.environ.get('TMX_JOBS', '6'))) as ex:
             ks = [k for k in range(len(MUTANTS)) if not only or MUTANTS[k][0] in only]; names = sorted({MUTANTS[k][3] for k in ks}); wrong = {t for t, ok in zip(names, ex.map(alone, names)) if not ok}      # a test that is wrong anyway "notices" every mistake
             for t in sorted(wrong): print(f'PROVES NOTHING {t}: wrong by itself without a mistake too, {sum(MUTANTS[k][3] == t for k in ks)} mistakes not tried')

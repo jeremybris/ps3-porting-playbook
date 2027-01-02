@@ -1,3 +1,5 @@
+A fork of the original, https://github.com/Simon3Sarkis/ps3-porting-playbook , with 300+ changes to make porting easier, faster, and better. I tried to contribute to the original, but the changes were, understandably, too many and too fast to merge.
+
 # PS3 porting playbook and toolkit
 
 How to turn a PlayStation 3 game **that you own** into a native PC program by static recompilation: the tools we made for it, the order of the steps, how to tell that a step is finished, and the mistakes that cost us the most time.
@@ -36,7 +38,7 @@ If you use another toolkit, most of the guides still apply: the hard parts are w
 
 ## What you need
 
-- Your own copy of the game, decrypted by your own RPCS3.
+- Your own copy of the game, decrypted by your own RPCS3: an `.iso`, a `.chd` or a folder.
 - A Windows PC with a Vulkan graphics card and a lot of free space on a fast drive.
 - Visual Studio 2022 (the free Build Tools are enough) with "C++ Clang tools", Python 3 with `numpy`, `capstone` and `Pillow`, Git Bash, and for the shaders MSYS2 with shaderc, glslang, SPIRV-Tools and the Vulkan validation layers. `kit/tools/where.py` finds them, or tells you what is missing.
 - An AI coding assistant, unless you want to write a great deal of C++ yourself.
@@ -126,7 +128,7 @@ This repository holds tools and texts only: no game files (single instruction wo
 
 ## Thanks
 
-- [K2XPC](https://github.com/dodoflump/K2XPC), the Killzone 2 port, for showing that a PS3 game can run this way with a renderer of its own. We took ideas, not code.
+- [K2XPC](https://github.com/dodoflump/K2XPC) and its [BTD collaboration](https://github.com/BevelTipDrip/K2XPC-BTD-Collaboration), the Killzone 2 port, for showing that a PS3 game can run this way with a renderer of its own. We took ideas, not code.
 - [RPCS3](https://rpcs3.net), [envytools](https://github.com/envytools/envytools) and the [nouveau](https://nouveau.freedesktop.org) project, whose public descriptions of the hardware made this possible.
 - The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), with parts of [Xenia](https://github.com/xenia-project/xenia), where the setup window, pause menu and overlay of our ports come from.
 

@@ -16,6 +16,7 @@ At the top of the repository, `PLAYBOOK.md` says how a port is made from the dis
 | `exe/game`, `exe/system`, `exe/sdat` | the player's decrypted programs, libraries and data files, at the places that `game.txt` names | yes, never given away |
 | `game/disc`, `game/update` | the player's copy. `TMX_DISC` and `TMX_UPDATE` name other places. A large file that lies there in pieces (`NAME.66600`, `NAME.66601` ...) is one file `NAME` for the game that runs; the setup and the search for shaders do not know that yet | to start it, never given away |
 | `updates or DLC` | made by `make_exe.py` and at the start: packages (.pkg) and folders that the player puts there are added to the game (`TMX_CONTENT`, `runtime/src/brought.cpp`). Licences of bought DLC (`CONTENTID.rap`) go there too: the player's RPCS3 unlocks the DLC with them, into `user/unlocked`. An update that changes the program has to be in `[update]`, or it is refused | no, never given away |
+| `dev_hdd0` of the player's RPCS3 | not ours and only read: what is installed there for this game comes to the game in the same way (`TMX_RPCS3_HDD`, `runtime/src/rpcs3_drive.h`). The setup finds it (`launcher/src/sources.cpp`), or `--prepare ... --hdd PATH` says it, `-` for none; `hdd` in `user/setup.ini` | no |
 | `Saved Games\PROGRAM` of the Windows user | not in this folder: saved games and trophies, if PROGRAM.exe starts the game (`TMX_SAVES`) and RecompLauncher has never set up or started this installation | made at the start |
 | `src/*.cpp`, `src/*.h` | sources of the game. A file here hides one of the same name in the kit | no |
 | `hooks.txt`, `patches.txt`, `states.inc`, `sizes.json`, `natives.txt`, `repairs.txt`, `images.txt` | the lists, see below. `game.txt` gives them their names | no |
@@ -61,6 +62,7 @@ A list that is named has to be there, else every script stops.
 | `sounds_like` | 0..1 | words of small letters and digits. A file that cannot be looked into (an archive) is noticed if its name holds one of them; blanks, `_`, `-` and dots are left out before that |
 | `profile` | 0..1 | list: how often each part of the translated program runs, from `llvm-profdata merge --function=NAMES` of runs with a build that counts (`TMX_FLAGS_MORE`, `TMX_PROFILE`). The compiler on the player's PC uses it. Names of functions and numbers, no code |
 | `careful_waits` | 0..1 | `yes`: a loop that waits through a small function (is it done yet?, a short delay) is protected from the compiler, which else takes it out. For every new game. The first game was translated without it and keeps its code; `ppu.exe` says how many such loops there are |
+| `scratch` | 0..1 | `yes`: a look at the whole program finds what nobody reads any more of r0, r11, r12, f0, v0, v1, CTR, CA and the fields 0, 1, 5, 6, 7 of the condition register, and keeps it out of memory. Without it every comparison is stored. The choice is the translator's (`ppu.exe --scratch`), so the program is translated and compiled anew when it changes. Play with a build of `ppu.exe --scratch --poison` first: there everything that the look calls dead is filled with nonsense, and a mistake in it shows at once. That build is slow and for tests only |
 | `lost_by_leaving` | 0..1 | one sentence for the question when a player leaves in the middle of something (`in_match`) |
 | `copy_size` | 0..1 | what is saved when the disc's copy is used where it lies, like `13 GB` |
 | `storage` | 0..1 | the free space that the game needs, in the same words as the README, for recomplauncher.json. Without it that is worked out from `copy_size` |
@@ -123,11 +125,14 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 | `must_have` | any | length and path of a file that the installed update has |
 | `package` | any | version, length and SHA-1 of a package of the update, oldest first |
 
+**A game that has no disc.** One from the PlayStation Store is installed in `dev_hdd0/game/TITLE_ID` as a whole (its `PARAM.SFO` has the category `HG`, a disc's has `DG`, and updates and DLC of a disc game have `GD`). Nothing but two lines says it: `start = /dev_hdd0/game/TITLE_ID/USRDIR/EBOOT.BIN` and, for the first program, `from = disc USRDIR/EBOOT.BIN`. "disc" then means that folder everywhere (`sample`, `[disc]`, `TMX_DISC`), there is no `/dev_bdvd`, and the game is told that it was started from the hard disk. Its bought program needs the player's licence (`CONTENTID.rap`): the setup takes it from the same `dev_hdd0` or from `updates or DLC`, and gives it to the player's RPCS3 for the one run that decrypts. No port of such a game has been made yet: finding it, its files and the system's answers are tested with made-up files, the step with the licence was tried with a real program, but not through a setup.
+
 **An update that the game can do without: `game_update.txt`.** With `[update]` in `game.txt` every player needs the update. If the game also runs without it, `game.txt` stays the version of the disc, and `game_update.txt` beside it says what is different with the update: `[update]`, and whole sections that take the place of those with the same head (`[program ...]`, `[spu]`). Files, `code` and `spu` of its programs need names of their own (`exe/update/...`, `generated/ppu_update`), and so do its lists (`hooks_101.txt`): a player can change from one to the other. The package for players holds one program and two recipes (`prepare.txt`, `prepare_update.txt`). The setup makes the version that fits the player's files, asks at a later start when the update was put into `updates or DLC`, and can leave it out again.
 
 - In C++: `plays_update()` says which version runs, `can_update()` whether there are two (`runtime/src/game_file.h`). Addresses in the game's program belong into a table with a column for each; choose it in `code_ready`, the first moment when the version is certain.
 - `parts.inc`, `spu_natives.inc`, `pictures.inc` and `launcher_names.h` are compiled into the one program and have to be the same for both; `game_file.py made` stops if they are not.
 - `PORT_UPDATE=1` lets the scripts and the program built with it work with the version with the update. `TMX_GAME_VERSION=disc` or `update` says it to a program that has both.
+- While you work on the port both programs can lie beside each other: `PORT_UPDATE=1` with `TMX_GEN=generated/spu_update`, `TMX_GAME_OUT=build/game_update`, `TMX_SPU_OUT=build/spu_update` and `TMX_OUT=build/runtime_update` (for `build_spu.py`: `TMX_OUT=build/spu_update`). The start program of `tools/make_exe.py` takes `build/runtime_update/tmx.exe` if it is there and the update lies in `game/update` or `updates or DLC`, known by the files and lengths of `must_have`; else `build/runtime/tmx.exe`. Not both builds at once: they share `build/made`.
 - Without `package` lines one package of the right version is taken that needs no other one before it.
 - Tests: `tests/game_file/two_versions_test.py [--mutate]`.
 
@@ -138,6 +143,9 @@ Without this section the runtime reads the disc's `PARAM.SFO` and tells the game
 | `longest_name` | 1 | letters of the longest path on the disc: the setup refuses a folder that is too deep |
 | `installs` | 0..1 | megabytes (1024 x 1024 bytes) that the game copies to the console's hard disk by itself at its first start: the setup asks for that much more room, and recomplauncher.json says it. Measure `user/dev_hdd0/game/TITLE_ID` after a first start |
 | `sample` | any | length and path of a file that every good copy has |
+| `needed` | any | path of a file without which the game comes to a stop, of any size. The setup refuses a copy without it, and the program looks at each start. Good for what the game itself wants to see before its menu: read the log of a first start. Better is a stand-in, if the game can be played with one: the next two |
+| `borrowed` | any | `OTHER > PATH`: if the player's copy lacks PATH, the game reads OTHER instead, another file of the disc. The first line whose OTHER is there counts. Good for files of one language: some discs hold the same file under two names |
+| `blank` | any | length and path. If the player's copy lacks the file, and nothing can be borrowed, the game gets one of this length that is full of zeros. Give the length that the disc has. Zeros are right for some files only (sound, icons): try it, the game has to get into a level with it. Nothing is written to the player's disk. With a stand-in the setup does not refuse the copy, it says what is missing. An empty file counts as missing, for `needed` too. A list of a folder (`cellFsReaddir`, `cellFsGetDirectoryEntries`) still shows what really lies there |
 
 #### [pictures]
 
@@ -229,6 +237,15 @@ Pictures:
 | `standard` | at every start, for every setting of the kit's table: it counts where `user/settings.ini` says nothing that can be used, goes into the first file, and is the menu's default | the value that this game wants there; nullptr, or one that the setting does not take: the kit's |
 | `option` | a setting of `[picture]` that the kit does not know was changed while the game runs. On any thread: a menu, "graphics" in tests | false: there is no such option or value |
 
+Places that the game names for the renderer, so that the drawing does not wait for the card (`runtime/src/gpu.h`, where each is described in full; filled before `main` begins; empty: every older game is as it was). How to find them: `PLAYBOOK.md`, step 9.
+
+| Name | What it is for | Name it only if | Off, to compare |
+|---|---|---|---|
+| `gpu::scratch_memory` | two offsets in graphics memory, first byte and first byte behind it. In between the game makes small pictures (glow, halves and quarters, a shadow map), one over the other in other shapes. An old one is not saved when a new one is drawn over it | nothing in there is still needed once something of another shape lies over it | `TMX_SCRATCH=0` |
+| `gpu::late_pixels` | up to 4 offsets in main memory with a picture of one pixel to 4x4, such as the mean brightness. The processor gets it a picture or so later | only the card writes there, and no label guards it for somebody who needs this picture's number. See what the game does with a zero: some divide by it | `TMX_LATE_PIXELS=0` |
+| `gpu::fence_pixels` | up to 4 offsets of a pixel with a counter that the processor looks at again and again until the card has come that far. It is copied at once and written by a thread of its own, and the drawing goes on | the processor does wait for it in such a loop | `TMX_FENCE_PIXELS=0` |
+| `gpu::chip_alone` | targets in main memory that only the card reads, each drawn out of the last one, or left bound while the depth is drawn in parts (find them with `TMX_GIVEN_BACK`) | neither the processor nor an SPU holds their address | `TMX_CHIP_ALONE=0` |
+
 Players. A port is a controller of the console, 0 to 6:
 
 | Name | When, on which thread | Notes |
@@ -263,6 +280,10 @@ Lines in the `.txt` lists: what stands behind `;` is explanation, empty lines co
 | images | `ADDRESS BYTES SHA-1 module PLACE ENTRY` or `ADDRESS BYTES SHA-1 policy A00 A00`, hexadecimal: a raw image without a header, as the jobs of a game's own scheduler are. `ADDRESS BYTES SHA-1 job 0 0`: a SPURS job without a JOBCRT header, which may stand anywhere (BYTES: a multiple of 10). PLACE and ENTRY (local store) have to be read in the code that loads it | `tools/scan/spu_programs.py --images` | another image at that address, a place that makes no sense, or an image that overlaps another program, is refused |
 
 Each program has its own hooks and patches. Addresses hold for one version of one program.
+
+**Two switches for the SPU programs**, both set while building:
+- `TMX_SPU_TABLES=0` for `tools/translate_game.py` (or `tools/spu/translate.py`): the tables of a compiler's `switch` are not followed. The results are the same with and without; it is there to find out whether a fault comes from that.
+- `TMX_FLAGS=-DTMX_SPU_DIVIDE` for `tools/build_spu.py`: an estimate of 1 / x with its second step (`frest`, `fi`) is one true division. Off as made, because the last bits of results become others: the kit's own table is not used then, but the exact version of the code and the interpreter go on using it. Don't use it where two copies of the game have to calculate the same.
 
 **The line at the start of the log** (`runtime/src/brings.cpp`) says what is at work:
 
