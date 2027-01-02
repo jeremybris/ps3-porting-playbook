@@ -61,6 +61,7 @@ struct GameFunctions {
     // players and devices. A port is a controller of the console, 0 to 6
     int (*first_port)() = nullptr;                                    // the port of the first player on this PC, -1: nobody plays
     u32 (*where)(u32 port) = nullptr; u32 (*scheme)(u32 port) = nullptr;      // what this player does now, and which of the game's button layouts is chosen: numbers of the game's input tables
+    void (*keys_go)(u32 port, u8* to) = nullptr;                      // the player has moved the buttons in the game's menu: where each of the 16 went, so that the keys of own_keys keep their job (input.h)
     bool (*in_match)(u32 port) = nullptr;                             // this player is in the middle of something that is lost when the game is left
     u32 (*players)() = nullptr;                                       // the ports that have a player of this PC in the game now, a bit for each; 0 = not known. From the thread of the devices
     void (*triggers)(u32 port, input::Feels& out) = nullptr;          // what lies in the triggers of this player now, for a DualSense. About a hundred times a second from the thread of the devices, while "adaptive_triggers" is on

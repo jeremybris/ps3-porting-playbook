@@ -49,6 +49,7 @@ struct Host {                                                         // what th
     void (*leads)(bool mouse);                                        // the mouse or a controller has taken the lead: show or hide the pointer now (nothing). Any thread, must come back at once
     uint32_t (*players)();                                            // the ports that have a player of this PC in the game now, a bit for each, 0 = not known (0). From the thread of the devices
     void (*triggers)(uint32_t port, Feels& out);                      // what lies in the triggers of this player now, for a DualSense (nothing). About a hundred times a second from the thread of the devices, while the option "adaptive_triggers" is on
+    void (*keys_go)(uint32_t port, uint8_t* to);                      // a game with own_keys whose player can move the buttons in the game's menu: to[i], for the 16 buttons, is i before; the button that has the job of button i now is to be put there. Then a key keeps its job wherever the button went. Controllers and menus do not ask (null: nothing moves)
     void (*happens)(uint32_t port, Happens& out);                     // what is happening to this player now, for real haptics (nothing; haptics.h). About a hundred times a second from the thread of the devices, while the option "haptics" is on full
 };
 extern Host host;                                                     // to be filled before start()

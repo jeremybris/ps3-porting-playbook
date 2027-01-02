@@ -53,12 +53,18 @@ void give_ports() {  // a controller keeps its port; one that comes back gets it
     for (uint32_t p = 0; p < PORTS; p++) if (!stands_in(p)) if (!keys_at(p)) lost[p] = false;
     changes++;
 }
+static uint32_t owed; static double owed_since;                        // ports whose controller could not move because its player was in the game
+void shares_again() {  // the keyboard was a player of its own and is not any more: the controllers move up to its place, without gaps. Whoever plays stays there, until that player has left
+    owed = 0; owed_since = 0; const int k = config.keyboard_port; if (one || k < 0 || !config.keyboard_shares) return;
+    for (int p = k + 1; p < (int)PORTS; p++) if (Slot* s = pad_at((uint32_t)p)) { if (playing >> p & 1) { owed |= 1u << p; continue; } for (int q = k; q < p; q++) if (!pad_at((uint32_t)q) && (q == k || !(playing >> q & 1))) { s->info.port = q; break; } }
+}
 bool twins(int c, int r) {  // the pretended one goes: the real one has its own pictures, light and motion
     if (slots[c].info.twin || slots[r].info.twin || slots[c].lent || slots[r].lent) return false; const int p = slots[c].info.port, q = slots[r].info.port; auto plays = [](int x) { return x >= 0 && playing >> x & 1; }; if (plays(p) && plays(q)) return false;      // two players: whatever their controllers do, nobody loses their place in the middle of the game
     Slot& s = slots[c]; s.info.twin = true; s.twin_of = r; s.info.port = -1; if (p >= 0 && (q < 0 || plays(p) || (!plays(q) && p < q))) slots[r].info.port = p; for (auto& x : shown_port) if (x == c) x = r; if (shown == c) shown = r; say("controls: \"%s\" is \"%s\" once more, shown by another program: it is left out", s.info.name.c_str(), slots[r].info.name.c_str()); give_ports(); return true;
 }
 void apart(int c) { Slot& s = slots[c]; if (!s.there || !s.info.twin) return; s.info.twin = false; s.twin_of = -1; memcpy(s.peak, s.value, sizeof s.peak); s.flick = false; }      // what it did as a copy was not for the game; what it holds now is
-void players_are(uint32_t m) { Lock l; playing = m; if (m) for (uint32_t p = 0; p < PORTS; p++) if (!(m >> p & 1)) { orphan[p] = false; if (lost_now >> p & 1) tell_lost(p, false); } }      // nobody waits for a player who has left the game
+void players_are(uint32_t m) { Lock l; playing = m; if (m) for (uint32_t p = 0; p < PORTS; p++) if (!(m >> p & 1)) { orphan[p] = false; if (lost_now >> p & 1) tell_lost(p, false); }      // nobody waits for a player who has left the game
+    static bool nobody; if (!(owed & ~m) || nobody != !m) { nobody = !m; owed_since = 0; } else if (!owed_since) owed_since = now(); else if (now() - owed_since > (m ? 2 : 10)) { shares_again(); give_ports(); } }      // two seconds: between two levels players are gone for a moment. Nobody is there at all: in the main menu, or a level is loading, which takes longer
 static void takes_over(int d) {  // this controller is used. If nobody plays with it and a player waits for one, it is theirs
     const int mine = slots[d].info.port; if (!playing || slots[d].info.twin || (mine >= 0 && playing >> mine & 1)) return;
     for (int p = 0; p < (int)PORTS; p++) if (orphan[p] && playing >> p & 1 && !pad_at((uint32_t)p)) { slots[d].info.port = p; say("controls: \"%s\" goes on for player %d", slots[d].info.name.c_str(), p + 1); if (mine >= 0) shown_port[mine] = -2; shown_port[p] = d; give_ports(); return; }
@@ -169,8 +175,11 @@ static uint8_t pad_stick(int16_t v) {
 static void rest(Pad& o) { memset(&o, 0, sizeof o); memset(o.stick, 128, 4); o.motion[0] = o.motion[2] = o.motion[3] = 512; o.motion[1] = 399; }   // a controller that lies still: only gravity
 static void clear_taps(Slot* s, bool keyboard) { if (s) memset(s->peak, 0, sizeof s->peak); if (keyboard) { memset(keys.taps, 0, sizeof keys.taps); keys.dx = keys.dy = 0; } }
 
+struct Goes { uint8_t to[16]; bool any; };                            // where the buttons went (Host::keys_go). Asked before the lock is taken: it reads the game's memory
+static Goes goes_of(uint32_t p, Where w) { Goes g{}; for (int i = 0; i < 16; i++) g.to[i] = (uint8_t)i; if (host.keys_go && own && w != IN_MENU) { host.keys_go(p, g.to); for (int i = 0; i < 16; i++) { if (g.to[i] >= 16) g.to[i] = (uint8_t)i; g.any |= g.to[i] != i; } } return g; }
+
 void read(uint32_t port, Pad& o) {
-    rest(o); if (port >= PORTS || (one && port)) return; Where w = where_of(port); Scheme scheme = scheme_of(port); bool front = in_front(); const Keys go = keys_go(); const bool here = go.port == (int)port; Lock l;
+    rest(o); if (port >= PORTS || (one && port)) return; Where w = where_of(port); Scheme scheme = scheme_of(port); bool front = in_front(); const Keys go = keys_go(); const bool here = go.port == (int)port; const Goes goes = goes_of(port, w); Lock l;
     Slot* pad = pad_at(port); bool keyboard = here && front; if (!front && !config.background && here) clear_taps(nullptr, true);
     if (paused_by_us || capturing || lesson.on) { clear_taps(pad, here); players[port] = Player{}; if (here) keys_menu = -1; return; }
     Player& me = players[port]; double t = now(), dt = std::clamp(t - me.looked_at, 0.001, 0.1); me.looked_at = t; Source src{ pad, keyboard };
@@ -183,6 +192,7 @@ void read(uint32_t port, Pad& o) {
     const bool drives = own_drives && w == IN_CAR; const Target left = drives ? (Target)LX_MINUS : T_LEFT, right = drives ? (Target)LX_PLUS : T_RIGHT;      // the keys that turn a wheel
     const uint8_t* const at = w < WHERES ? own_at[w] : nullptr;
     for (int x = 0; x < TARGETS; x++) { auto tx = (Target)x; if (tx == left || tx == right || tx == T_LEFT || tx == T_RIGHT || tx == T_TURBO || tx == T_DASH) continue;
+        if (goes.any && x < 16) { const int job = at ? at[x] : x; if (job < (int)INPUTS && (go.all || tx == T_PAUSE)) press(job < 16 ? goes.to[job] : job, value(tx, Source{ nullptr, keyboard }, open, w)); press(x, value(tx, Source{ pad, false }, open, w)); continue; }      // the player has moved the buttons
         if (at && x < INPUTS) { if (at[x] < INPUTS && go.all) press(at[x], value(tx, Source{ nullptr, keyboard }, open, w)); press(x, value(tx, Source{ pad, false }, open, w)); continue; }      // own_keys_at
         if (uint8_t v = on(tx)) { Presses p = presses(tx, w, scheme); press(p.a, v); press(p.b, v); } }
     if (keyboard && w != IN_MENU) for (int c : config.key[T_MENU_OK]) if (key_value(c, false)) { bool other = false; for (int x = 0; x < T_MENU_UP; x++) if (active((Target)x, w)) for (int k : config.key[x]) other |= k == c; if (!other) press(CROSS, 255); }   // Enter says yes to screens within a match, unless it has a job there
@@ -283,7 +293,9 @@ Input stands_on(Input i) {
     static const Input k[15] = { CROSS, CIRCLE, SQUARE, TRIANGLE, SELECT, INPUTS, START, L3, R3, L1, R1, UP, DOWN, LEFT, RIGHT }; if (i >= 16) return i; Lock l; if (config.pad[i].empty()) return i; const int c = config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0]; return c == PAD_L2 ? L2 : c == PAD_R2 ? R2 : c >= PAD_CODE && c < PAD_CODE + 15 && k[c - PAD_CODE] != INPUTS ? k[c - PAD_CODE] : INPUTS;
 }
 int pad_code(Input i) { if (i >= 16) return 0; Lock l; return config.pad[i].empty() ? 0 : config.swap_shoulders ? shoulder_other(config.pad[i][0]) : config.pad[i][0]; }
-int prompt_key(Input i, uint32_t port) { return prompt_key(i, where_of(port), scheme_of(port)); }
+int prompt_key(Input i, uint32_t port) {
+    const Where w = where_of(port); if (const Goes g = goes_of(port, w); g.any && i < 16) for (int t = 0; t < 16; t++) if (g.to[t] == i) return prompt_key((Input)t, w, scheme_of(port));
+    return prompt_key(i, w, scheme_of(port)); }
 int prompt_key(Input i, Where w, Scheme s) {
     Lock l; auto first = [&](int t) { return config.key[t].empty() ? 0 : config.key[t][0]; };
     for (int t = INPUTS; t < TARGETS; t++) if (active((Target)t, w)) { Presses p = presses((Target)t, w, s); if ((p.a == (int)i && p.b < 0) || ((t == T_FIRE || t == T_SIDEARM) && (p.a == (int)i || p.b == (int)i))) if (int c = first(t)) return c; }

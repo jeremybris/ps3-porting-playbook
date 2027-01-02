@@ -34,19 +34,20 @@ static void hush() { for (u32 p = 0; p < PORTS; p++) input::rumble(p, 0, 0); }
 // Buttons without hands, for automatic runs: TMX_PRESS="12:start,14.5:cross/0.3,20:lx-/2" = { seconds since the start : name / seconds held (0.2) }. TMX_PRESS=@file: the file may grow while
 // the game runs, and what is new in it counts from the moment it is read. "20:mouse=300=-50" moves the mouse that way at once, for a game that asks pads_mouse. They work with any window in front.
 // "20:lx-=25/3": a stick that is pushed only so many percent (a stick that drifts, a game's own dead zone).
-// "20:p2.cross" is a second player too, but one whose controller is plugged in with the first such press, from a text or a file.
+// "20:p2.cross" is a second player too, but one whose controller is plugged in with the first such press, from a text or a file. "22:p2.out" pulls it out, once in a run, and the next such press plugs it in again.
 // "20:p2=cross" is a second player, who is there from the start when the text (not a file) has such a press. The file is looked at every 100 ms, with TMX_PRESS_MS=8 every 8: for a player outside the game that has to aim.
-struct Press { double from, to; PadInput input; u32 port; int percent = 100; }; static double second_from = 1e30;      /* when p2. plugs the second controller in */ static std::vector<Press> presses; struct Move { double at; float right, down; }; static std::vector<Move> moves; static const char* press_text = getenv("TMX_PRESS"); static long press_seen;
+struct Press { double from, to; PadInput input; u32 port; int percent = 100; }; static double second_from = 1e30, second_out = 1e30;      /* when p2. plugs the second controller in, and p2.out pulls it out */ static std::vector<Press> presses; struct Move { double at; float right, down; }; static std::vector<Move> moves; static const char* press_text = getenv("TMX_PRESS"); static long press_seen;
+static double second_back = 1e30; static bool second_in(double t) { return t >= second_from && (t < second_out || t >= second_back); }      // one p2.out in a run; the next p2. press after it plugs the controller in again
 static void add_presses(const std::string& s, double since) {
     for (size_t a = 0, b; a < s.size(); a = b + 1) {
         b = std::min(s.find_first_of(", \r\n", a), s.size()); std::string x = s.substr(a, b - a), n = x; if (x.empty()) continue; double at = 0, held = 0.2; if (size_t k = n.find(':'); k != n.npos) { at = atof(n.c_str()); n = n.substr(k + 1); } if (size_t k = n.find('/'); k != n.npos) { held = atof(n.c_str() + k + 1); n.resize(k); }
         if (float r, d; sscanf(n.c_str(), "mouse=%f=%f", &r, &d) == 2) { moves.push_back({ since + at, r, d }); continue; }
-        u32 port = 0; const bool later = n.starts_with("p2."); if (later || n.starts_with("p2=")) { port = 1; n.erase(0, 3); }
+        u32 port = 0; const bool later = n.starts_with("p2."); if (later || n.starts_with("p2=")) { port = 1; n.erase(0, 3); } if (later && n == "out") { second_out = since + at; continue; }
         int percent = 100; if (size_t k = n.find('='); k != n.npos) { percent = std::clamp(atoi(n.c_str() + k + 1), 0, 100); n.resize(k); }
-        if (int i = pad_input_named(n); i >= 0) { presses.push_back({ since + at, since + at + held, (PadInput)i, port, percent }); if (later) second_from = std::min(second_from, since + at); } else log("TMX_PRESS: %s is not known", x.c_str());
+        if (int i = pad_input_named(n); i >= 0) { presses.push_back({ since + at, since + at + held, (PadInput)i, port, percent }); if (later) { second_from = std::min(second_from, since + at); if (since + at > second_out) second_back = std::min(second_back, since + at); } } else log("TMX_PRESS: %s is not known", x.c_str());
     }
 }
-void pads_script(const char* text) { Lock l; press_text = text; press_seen = 0; presses.clear(); second_from = 1e30; }      // for tests: another TMX_PRESS while the program runs, or none
+void pads_script(const char* text) { Lock l; press_text = text; press_seen = 0; presses.clear(); second_from = second_out = second_back = 1e30; }      // for tests: another TMX_PRESS while the program runs, or none
 static std::atomic<u32> send_mask; static u32 sending; static double send_until;       // pads_send: what is asked for, what is just pressed
 void pads_send(PadInput i) { send_mask |= 1u << i; }
 static std::atomic<u32> guard_mask, guard_seen; static std::atomic<double> guard_until; static u32 guard_held;       // guard_held: for two ports, 16 bits each
@@ -75,7 +76,7 @@ static void plug(u32 port) {
 static struct { u32 port; PadInput input; u64 from; } tap{ ~0u, PAD_START, 0 }; static int tapped(u32 port) { if (tap.port != port) return 0; u64 t = micros() - tap.from; if (t > 300000) tap.port = ~0u; return t < 120000 ? 2 : t <= 300000 ? 1 : 0; }      // 2: down, 1: let go, which the game has to be told too
 void pads_tap(PadInput i, u32 port) { Lock l; tap = { port, i, micros() }; if (port < PORTS) ports[port].resend = true; }
 static void look() {                                                  // what is connected now
-    static const u32 there_too = [] { const char* e = getenv("TMX_PRESS_PADS"); const int n = std::max(e ? atoi(e) : 1, press_text && strstr(press_text, "p2=") ? 2 : 1); return (1u << (n > 0 && n < 8 ? n : 1)) - 1; }();      /* so many controllers are there for a machine that presses; the first one is pressed, and the second one where the text says p2= */ u32 now = input::connected() | (press_text ? there_too : 0) | (seconds() >= second_from ? 2 : 0) | (tap.port < PORTS && tapped(tap.port) ? 1u << tap.port : 0); for (u32 p = 0; p < std::min<u32>(most, PORTS); p++) { bool there = now >> p & 1; if (there != ports[p].there) { ports[p].there = there; ports[p].news = ports[p].resend = true; } }
+    static const u32 there_too = [] { const char* e = getenv("TMX_PRESS_PADS"); const int n = std::max(e ? atoi(e) : 1, press_text && strstr(press_text, "p2=") ? 2 : 1); return (1u << (n > 0 && n < 8 ? n : 1)) - 1; }();      /* so many controllers are there for a machine that presses; the first one is pressed, and the second one where the text says p2= */ u32 now = input::connected() | (press_text ? there_too : 0) | (second_in(seconds()) ? 2 : 0) | (tap.port < PORTS && tapped(tap.port) ? 1u << tap.port : 0); for (u32 p = 0; p < std::min<u32>(most, PORTS); p++) { bool there = now >> p & 1; if (there != ports[p].there) { ports[p].there = there; ports[p].news = ports[p].resend = true; } }
 }
 // Until a window of ours has been in front for the first time there is nothing to compare with, and controllers count. Later another program in front is like the console's own menu: the game gets nothing.
 static bool taken, letting_go; static u64 let_go_since;               // the press that answered a question must not reach the game
@@ -134,7 +135,7 @@ static void controller_lost(uint32_t, bool gone) {                    // the thr
 }
 LIB(cellPadInit) {
     Lock l; if (most) return PAD_ALREADY; if (!A(0) || A(0) > MOST_PADS) return PAD_BAD;
-    input::host = { [] { return plug_text || pad_host.in_front(); }, where_is, scheme_of, first_port, [](const char* s) { log("%s", s); }, input::host.menu, controller_lost, [] { static const std::string f = paths.user + "/controllers.txt"; return f.c_str(); }, input::host.leads, players_of, triggers_of, happens_of }; if (!input::start()) log("controllers and keys do not work: no thread"); if (plug_text) { std::thread(plug, 0).detach(); if (*plug_text == '@' || strstr(plug_text, "p2=")) std::thread([] { Sleep(1500); plug(1); }).detach(); }
+    input::host = { [] { return plug_text || pad_host.in_front(); }, where_is, scheme_of, first_port, [](const char* s) { log("%s", s); }, input::host.menu, controller_lost, [] { static const std::string f = paths.user + "/controllers.txt"; return f.c_str(); }, input::host.leads, players_of, triggers_of, game.keys_go, happens_of }; if (!input::start()) log("controllers and keys do not work: no thread"); if (plug_text) { std::thread(plug, 0).detach(); if (*plug_text == '@' || strstr(plug_text, "p2=")) std::thread([] { Sleep(1500); plug(1); }).detach(); }
     most = A(0); for (auto& p : ports) p = Port{}; return OK;
 }
 LIB(cellPadEnd) { Lock l; if (!most) return PAD_NOT_STARTED; most = 0; hush(); return OK; }

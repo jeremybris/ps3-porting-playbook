@@ -252,6 +252,7 @@ Players. A port is a controller of the console, 0 to 6:
 |---|---|---|
 | `first_port` | often: when the game reads controllers, and from the kit's own threads for keys and pictures of buttons | -1: nobody plays |
 | `where` | the same | what this player does now: a number of the table in `input.h`. The table still is the first game's, see `STILL_OF_TM.md` |
+| `keys_go` | the same, once for every look of the game at its controller, not in menus | the player has moved the buttons in the game's menu: `to[i]` is the button that has the job of button `i` now (16 of them, filled with `i` before). For `input::own_keys` |
 | `scheme` | the same | which button layout is chosen: a number of the same tables |
 | `in_match` | at every picture on "graphics" until it was true once, and on the window's thread when the player closes the window | true: something is lost by leaving. Then the player is asked |
 | `players` | from the thread of the devices, before every look at the controllers | the ports that have a player of this PC in the game now, a bit for each; 0: not known. Two controllers that both have a player are never taken for one |
