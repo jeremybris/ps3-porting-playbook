@@ -558,8 +558,8 @@ extern thread_local u32 spu_count_why;
 #define SPU_COUNT(p, pc) spu_count(p, pc - (p.relocatable ? c.bias : 0));      // the address in the program, wherever it was loaded
 struct SpuSite { const char *program, *who; u32 r; u64 n, huge; SpuSite* next; }; extern SpuSite* spu_sites;
 struct SpuSize { const char* program; u32 pc, r; u32 n[64]; SpuSize* next; bool in; }; extern SpuSize* spu_sizes;
-template <class T> void spu_listed(T*& list, T& q) { q.next = __atomic_load_n(&list, __ATOMIC_ACQUIRE); while (!__atomic_compare_exchange_n(&list, &q.next, &q, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {} }      // several SPUs come here at once: each place gets into the list one time
-inline void spu_size(SpuSize& q, V x) { if (!q.in && !__atomic_exchange_n(&q.in, true, __ATOMIC_ACQ_REL)) spu_listed(spu_sizes, q); alignas(16) u32 y[4]; _mm_store_si128((V*)y, x); u32 m = 0; for (u32 z : y) if ((z >> 23 & 255) > m) m = z >> 23 & 255; q.n[m >> 2]++; }
+template <class T> static void spu_listed(T*& list, T& q) { q.next = __atomic_load_n(&list, __ATOMIC_ACQUIRE); while (!__atomic_compare_exchange_n(&list, &q.next, &q, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {} }      // several SPUs come here at once: each place gets into the list one time. static, here and below: this file is compiled for AVX-512 and for AVX2, and of two functions with one name the linker keeps either
+static inline void spu_size(SpuSize& q, V x) { if (!q.in && !__atomic_exchange_n(&q.in, true, __ATOMIC_ACQ_REL)) spu_listed(spu_sizes, q); alignas(16) u32 y[4]; _mm_store_si128((V*)y, x); u32 m = 0; for (u32 z : y) if ((z >> 23 & 255) > m) m = z >> 23 & 255; q.n[m >> 2]++; }
 #define SPU_SIZE(p, pc, r, x) { static SpuSize q_{ p, pc, r }; spu_size(q_, x); }
 struct SpuHit { const char* program; u32 pc, count, plain; u64 n; SpuHit* next; }; extern SpuHit* spu_hits;
 #define SPU_HIT(p, pc, count, plain) { static SpuHit q_{ p, pc, count, plain }; if (!__atomic_fetch_add(&q_.n, 1, __ATOMIC_RELAXED)) spu_listed(spu_hits, q_); }
