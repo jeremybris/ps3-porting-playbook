@@ -296,6 +296,7 @@ Goal: any rate and a changing rate, real frames, the right game speed.
 | Things that a short frame falls through | an age of 0 stopped the game above 60 FPS |
 | The step of the physics | give it the real time, not a smoothed one |
 | Loading that waits N frames instead of for the chip | pink textures |
+| "Is all loaded?" asked after N frames | asked too early nothing has been asked for yet, so the answer is yes: behind a loading screen the player fell through a world that was not there |
 | Loading that does one piece per frame | a limit of 30 in a game that runs at up to 60: the start took 42 s instead of 15. Lift the limit while the game loads, and time the start at every rate you offer |
 | Memory used again after N frames while a job may still read it | a rare freeze |
 | Recorded input or movement, one entry per frame | a scripted scene that is over after a quarter of the time |
