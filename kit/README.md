@@ -58,6 +58,7 @@ Each `[program NAME]` has its own code table, hooks, patches and SPU programs. T
     python tests/gpu/run.py gone                (a lost graphics card, lists of commands, images that rest until the card is done with them, all without a card; --mutate gone. In the folder of a game)
     python tests/disc_names/disc_names_test.py --mutate      (disc images as the setup reads them: names, incomplete copies, .chd; Windows, two minutes)
     python tests/where_test.py                  (where the build program ninja is looked for)
+    python tests/disk_test.py --mutate          (old test runs are cleared from the drive: what goes, and what never does)
     python tests/built_with_test.py             (libraries of an older kit are noticed before they are linked)
     python tests/film_script_test.py           (scripts of a port's own for Flash menus, run in a small reader of their bytecode)
     python tests/film_read_test.py             (the reader for the scripts of a game's Flash menus)

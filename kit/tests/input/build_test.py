@@ -1,6 +1,6 @@
 """Tests of the input layer and of the button pictures, with pretended devices and without the game: python ../kit/tests/input/build_test.py input|buttons [--mutate] [TEST ...]   (about 25 s; --mutate plants mistakes that the tests have to notice, 2 minutes)
 Other places by the environment: TMX_SRC (changed sources), TMX_SDL (folder with include/ and SDL3-static.lib), TMX_MAPPINGS (gamecontrollerdb.txt), TMX_TEST_OUT (build/tests/input). "buttons" reads the player's game."""
-import os, shutil, subprocess, sys
+import os, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 H = Path(__file__).resolve().parent; sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools')); import game_file, where; K = where.KIT; R = where.need_game(); game_file.make(R); SRC = where.sources(K, R / 'src'); TESTS = where.Both(R / 'tests/input', H);      # "buttons" tests the words and pictures of the game: its test is the game's
@@ -26,7 +26,14 @@ def command(exe, out, args):
     if what == 'input': return [str(exe), *args]
     for d in ('user', 'files'): shutil.rmtree(out / d, ignore_errors=True); (out / d).mkdir(parents=True)
     return [str(exe), 'game', str(out / 'user'), str(out / 'files'), *args]
-def mutant(m):
+def mutant(m):                                                         # its folder goes again, unless the mistake was not noticed
+    r = planted(m); d = O / f'm_{what}{m[0]}'
+    for _ in range(20 if r[2] else 0):                                 # Windows holds a program that was ended for a moment longer
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists(): break
+        time.sleep(0.1)
+    return r
+def planted(m):
     k, (f, a, b, test) = m; s = (SRC / f'{f}').read_text(encoding='utf8')
     if s.count(a) != 1: return k, f'text found {s.count(a)} times', False
     d = O / f'm_{what}{k}'; d.mkdir(exist_ok=True); (d / f).write_text(s.replace(a, b), encoding='utf8'); own = f if f.endswith('.cpp') else 'button_pictures.cpp'

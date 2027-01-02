@@ -32,7 +32,7 @@ Words used here: **PPU** is the PS3's main processor, **SPUs** are its helper pr
 | Step | In `kit/` | Still your work |
 |---|---|---|
 | 0 | `tools/scan`: survey of the program, SPU programs, raw SPU use | the judgement |
-| 1 | `template`, `tools/run_queue.py` | your folders and rules |
+| 1 | `template`, `tools/run_queue.py`, `tools/disk.py` (old test runs do not fill the drive) | your folders and rules |
 | 2 | `tools/game_file.py` checks `game.txt`; the setup finds and checks copies | the list of your game's files |
 | 3 | `tools/ppu`, `tools/spu`, `tools/translate_game.py`, tests of every instruction | new instruction forms |
 | 4 | `runtime`: memory, threads, files, SPUs, sound, saves, films, offline answers | the calls your game needs that nobody has written |
